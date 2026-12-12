@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+@testable import StudioKit
+
+@Test func floodFillsBasinAndDrainsFlats() {
+    let n = 9
+    var data = [UInt16](repeating: 20, count: n * n)
+    for z in 2...6 { for x in 2...6 { data[n * z + x] = 2 } }
+    let flow = Drainage(data, size: n)
+    #expect(flow.level.allSatisfy { $0 == 20 })
+    #expect(flow.lakes(heights: data).count == 5)
+    #expect(flow.area.indices.filter { flow.downstream($0) == nil }.reduce(0) { $0 + Int(flow.area[$1]) } == 81)
+    for i in data.indices {
+        var p = i, steps = 0
+        while let next = flow.downstream(p), steps < data.count {
+            #expect(flow.area[next] > flow.area[p])
+            p = next
+            steps += 1
+        }
+        #expect(steps < data.count)
+    }
+    #expect(flow.direction == Drainage(data, size: n).direction)
+}
+
+@Test func conservationAndProtection() throws {
+    var project = Project()
+    project["plateau"] = 0.13
+    let result = try Landscape(project, size: 65)
+    #expect(result.height != result.original)
+    let total = result.height.reduce(0) { $0 + Int($1) }
+    let start = result.original.reduce(0) { $0 + Int($1) }
+    #expect(total == start)
+    #expect(result.protected.contains(true))
+    #expect(result.height.indices.allSatisfy {
+        !result.protected[$0] || result.original[$0] == result.height[$0]
+    })
+    #expect(result.height.indices.allSatisfy { result.soil[$0] + result.sediment[$0] <= result.height[$0] })
+}
+
+@Test func importsSixteenBitAndRejectsTruncation() throws {
+    let pgm = Data("P5\n# binary\n2 2\n65535\n".utf8) + Data([0,0,255,255,0,128,1,0])
+    let map = try HeightMap(bytes: pgm, name: "source.pgm")
+    #expect(map.samples == [0,65535,128,256])
+    #expect(map.value(0.5,0) == 0.5)
+    let r16 = try HeightMap(bytes: Data([0,0,255,255,128,0,0,1]), name: "source.r16")
+    #expect(map.samples == r16.samples)
+    #expect(throws: StudioError.self) { try HeightMap(bytes: pgm.dropLast(), name: "truncated.pgm") }
+    #expect(throws: StudioError.self) { try HeightMap(bytes: Data([0,1,2,3,4]), name: "bad.r16") }
+}
+
+@Test func exportAndRecomputeHydrology() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let folder = dir.appendingPathComponent("valley.terrain")
+    let water = dir.appendingPathComponent("water")
+    _ = try Engine.run(["build","--size","65","--out",folder.path])
+    let height = folder.appendingPathComponent("height.u16")
+    #expect(try Data(contentsOf: height).count == 65 * 65 * 2)
+    _ = try Engine.run(["hydro",height.path,"--out",water.path])
+    for file in ["flow_direction.u8","flow_accumulation.u32","filled.u16"] {
+        let original = try Data(contentsOf: folder.appendingPathComponent(file))
+        #expect(try Data(contentsOf: water.appendingPathComponent(file)) == original)
+    }
+    for file in ["manifest.json","scene.gltf","rivers.json","lakes.json"] {
+        _ = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent(file)))
+    }
+    #expect(throws: StudioError.self) { try Engine.run(["build","--size","65","--out",folder.path]) }
+}
+
+@Test func learnedPreviewStaysSeparateFromExport() throws {
+    let model = try ErosionNetwork.trained.get()
+    let project = Project()
+    let reference = try Landscape(project, size: 65)
+    let learned = try Landscape(project, size: 65, model: model)
+    #expect(learned.height != reference.original)
+    #expect(learned.height != reference.height)
+    #expect(try Landscape(project,size:65).height == reference.height)
+    let report = try model.report(project:project)
+    #expect(report.contains("learnedRMSEcm"))
+    #expect(report.contains("unmodifiedRMSEcm"))
+}
+
+@Test func orderedBrushLayersAreReplayable() throws {
+    let center = SIMD2<Double>(0.5,0.5)
+    let raise = BrushLayer(kind:.raise,path:[center],radius:0.1,strength:0.6)
+    let protect = BrushLayer(kind:.protect,path:[center],radius:0.06,strength:1)
+    var project = Project()
+    project["iterations"] = 0
+    let base = try Landscape(project,size:65)
+    let i = 32 * 65 + 32
+    project.brushes = [raise,protect]
+    let raised = try Landscape(project,size:65)
+    #expect(raised.height[i] > base.height[i])
+    #expect(raised.protected[i])
+    project.brushes = [protect,raise]
+    let locked = try Landscape(project,size:65)
+    #expect(locked.height[i] == base.height[i])
+    #expect(try Project.read(project.encoded()) == project)
+    for kind in BrushKind.allCases {
+        let stroke = BrushLayer(kind:kind,path:[.zero,center,SIMD2(1,1)],radius:0.05,strength:1)
+        project.brushes = [stroke]
+        let a = try Landscape(project,size:65)
+        #expect(try Landscape(project,size:65).height == a.height)
+    }
+    project.brushes = [raise,raise]
+    #expect(throws:StudioError.self) { try Project.read(project.encoded()) }
+}

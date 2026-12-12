@@ -1,0 +1,143 @@
+import Foundation
+
+public enum Engine {
+    public static let controls: [Control] = [
+        Control("seed", "Landscape seed", 0...999, 19, 1),
+        Control("relief", "Relief (m)", 5...500, 82, 1),
+        Control("iterations", "Erosion passes", 0...40, 8, 1),
+        Control("rain", "Stream power", 0...4, 1.2, 0.05),
+        Control("talus", "Talus slope", 0...2, 0.56, 0.01),
+        Control("plateau", "Protected radius", 0...0.22, 0, 0.005),
+        Control("catchment", "River threshold (%)", 0.05...4, 0.75, 0.05),
+        Control("power", "Grid exponent", 6...11, 8, 1)
+    ]
+    public static let modes = ["Relief", "Flow", "Strata", "Changes", "Learned"]
+    public static let inputExtensions = ["pgm", "r16"]
+    public static let outputExtension = "terrain"
+    public static let help = """
+    build [map.pgm|map.r16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
+    train --out model.json                  Fit a local erosion predictor on six generated terrains.
+    compare <model.json> [project.terrainproject]   Evaluate height error against the erosion solver.
+    hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
+    """
+    public static func preview(_ project: Project, mode: Int, time: Double) throws -> Preview {
+        let model = mode == 4 ? try ErosionNetwork.trained.get() : nil
+        let map = try Landscape(project, size: 65, model: model)
+        let n = map.n, wet = map.wetness
+        var mesh = Mesh()
+        typealias V = SIMD3<Float>
+        func point(_ i: Int) -> V {
+            let x = Float(i % n) / Float(n - 1), z = Float(i / n) / Float(n - 1)
+            let h = Float(map.height[i]) / (Float(map.relief) * 100)
+            return V((x - 0.5) * 2.15, h * 0.98 - 0.35, (z - 0.5) * 2.15)
+        }
+        func color(_ i: Int) -> V {
+            let h = Float(map.height[i]) / (Float(map.relief) * 100)
+            let moisture = Float(wet[i]) / 255
+            switch mode {
+            case 1: return V(0.21, 0.23, 0.28) + V(-0.14, 0.51, 0.65) * moisture
+            case 2:
+                if map.protected[i] { return V(0.98, 0.78, 0.26) }
+                let soil = Float(map.soil[i]) / 160
+                let sand = min(1, Float(map.sediment[i]) / 160)
+                return V(0.33,0.33,0.34) + V(0.08,0.25,-0.04) * soil + V(0.45,0.25,0.02) * sand
+            case 3:
+                let delta = max(-1, min(1, (Float(map.height[i]) - Float(map.original[i])) / 80))
+                return V(repeating: 0.48) + V(-0.4,0.13,0.41) * delta
+            default:
+                if map.water.level[i] > map.height[i] { return V(0.09, 0.53, 0.76) }
+                let ramp = max(0, min(1, (h - 0.32) * 2))
+                return V(0.23,0.48,0.30) + V(0.50,0.19,0.30) * ramp + V(0.13,0.07,0.02) * (1 - moisture)
+            }
+        }
+        for z in 0..<(n - 1) {
+            for x in 0..<(n - 1) {
+                let i = z * n + x, c = color(i)
+                mesh.triangle(point(i), point(i + n), point(i + 1), c)
+                mesh.triangle(point(i + 1), point(i + n), point(i + n + 1), c)
+            }
+        }
+        if mode == 0 || mode == 1 || mode == 4 {
+            for i in map.height.indices where map.water.area[i] >= map.threshold {
+                guard let j = map.water.downstream(i) else { continue }
+                let lift = V(0,0.006,0)
+                let width = min(0.021, 0.005 * sqrt(Float(map.water.area[i]) / Float(map.threshold)))
+                mesh.line(point(i) + lift, point(j) + lift, V(0.10,0.69,0.95), width: width)
+            }
+        }
+        let profile = (0..<n).map { ($0 * n) + n / 2 }
+        let size = (1 << Int(project["power"])) + 1
+        var preview = Preview(mesh: mesh, metrics: [
+            (model == nil ? "Preview" : "Learned", "65 × 65"), ("Export", "\(size)²"),
+            ("Peak", String(format: "%.1f m", Double(map.height.max() ?? 0) / 100)),
+            ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
+        ], curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
+           labels: ["Start · m", model == nil ? "Eroded · m" : "Estimate · m"])
+        preview.mapColors = map.height.indices.map { i in
+            if map.protected[i] { return V(0.98, 0.78, 0.26) }
+            if map.water.area[i] >= map.threshold { return V(0.09, 0.53, 0.76) }
+            return color(i)
+        }
+        return preview
+    }
+
+    public static func export(_ project: Project, to url: URL) throws {
+        let size = (1 << Int(project["power"])) + 1
+        let terrain = try Landscape(project, size: size)
+        try TerrainWriter.write(terrain, to: url)
+    }
+
+    public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "train", arguments.count == 3, arguments[1] == "--out" {
+            let model = try ErosionNetwork.trained.get()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(model).write(to: URL(fileURLWithPath: arguments[2]), options: .atomic)
+            return try model.report(project: Project())
+        }
+        if arguments.first == "compare", (2...3).contains(arguments.count) {
+            let model = try ErosionNetwork.load(arguments[1])
+            let project = arguments.count == 3 ? try Project.read(Data(contentsOf: URL(fileURLWithPath: arguments[2]))) : Project()
+            return try model.report(project: project)
+        }
+        guard let command = arguments.first, ["build", "hydro"].contains(command),
+              let output = arguments.firstIndex(of: "--out"), output + 1 < arguments.count else {
+            throw StudioError(help)
+        }
+        let destination = URL(fileURLWithPath: arguments[output + 1])
+        if command == "hydro" {
+            guard output > 1 else { throw StudioError(help) }
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: arguments[1]))
+            let map = try HeightMap(bytes: bytes, name: "height.r16")
+            try TerrainWriter.stage(destination) { folder in
+                let hydro = Drainage(map.samples, size: map.n)
+                try TerrainWriter.hydro(hydro, to: folder)
+            }
+            return "Computed \(map.n)² integer drainage."
+        }
+        var project = Project()
+        var i = 1
+        if i < arguments.count && !arguments[i].hasPrefix("--") {
+            project.input = try Data(contentsOf: URL(fileURLWithPath: arguments[i]))
+            project.inputName = URL(fileURLWithPath: arguments[i]).lastPathComponent
+            i += 1
+        }
+        while i < arguments.count {
+            guard i + 1 < arguments.count else { throw StudioError(help) }
+            let value = arguments[i + 1]
+            switch arguments[i] {
+            case "--out": break
+            case "--size":
+                guard let number = Int(value), let k = (6...11).first(where: { (1 << $0) + 1 == number }) else { throw StudioError(help) }
+                project["power"] = Double(k)
+            case "--seed":
+                guard let seed = Int(value), (0...999).contains(seed) else { throw StudioError(help) }
+                project["seed"] = Double(seed)
+            default: throw StudioError(help)
+            }
+            i += 2
+        }
+        try export(project, to: destination)
+        return "Exported \(destination.lastPathComponent)."
+    }
+}

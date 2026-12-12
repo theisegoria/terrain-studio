@@ -1,0 +1,15 @@
+{
+  "format" : "io.github.theisegoria.terrainstudio",
+  "name" : "River valley",
+  "values" : {
+    "catchment" : 0.75,
+    "iterations" : 8,
+    "plateau" : 0,
+    "power" : 8,
+    "rain" : 1.2,
+    "relief" : 82,
+    "seed" : 19,
+    "talus" : 0.56
+  },
+  "version" : 1
+}
