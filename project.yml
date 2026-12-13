@@ -63,8 +63,7 @@ targets:
         OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit"
     scheme:
       testTargets: [TerrainStudioTests]
-      gatherCoverageData: true
-      coverageTargets: [TerrainStudioKit]
+      gatherCoverageData: false
   TerrainStudioKit:
     type: library.static
     platform: macOS
@@ -75,6 +74,7 @@ targets:
         SKIP_INSTALL: YES
         PRODUCT_MODULE_NAME: TerrainStudioKit
         DEFINES_MODULE: YES
+        SWIFT_INSTALL_OBJC_HEADER: NO
   TerrainStudioCLI:
     type: tool
     productName: "terrain-studio"
@@ -94,8 +94,7 @@ targets:
       commandLineArguments:
         '--help': true
       testTargets: [TerrainStudioTests]
-      gatherCoverageData: true
-      coverageTargets: [TerrainStudioKit]
+      gatherCoverageData: false
   TerrainStudioTests:
     type: bundle.unit-test
     platform: macOS

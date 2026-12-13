@@ -372,7 +372,6 @@
 			buildConfigurationList = 32DF05820233027FF61FB490 /* Build configuration list for PBXNativeTarget "TerrainStudioKit" */;
 			buildPhases = (
 				7A5EEDC49CF10C32E323F606 /* Sources */,
-				04A8505F08D730F6CDF97C2C /* Copy Swift Objective-C Interface Header */,
 			);
 			buildRules = (
 			);
@@ -485,25 +484,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		04A8505F08D730F6CDF97C2C /* Copy Swift Objective-C Interface Header */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"$(DERIVED_SOURCES_DIR)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
-			);
-			name = "Copy Swift Objective-C Interface Header";
-			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/include/$(PRODUCT_MODULE_NAME)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		5F72152D880EDACC2B1652B2 /* Sources */ = {
@@ -618,6 +598,7 @@
 				PRODUCT_MODULE_NAME = TerrainStudioKit;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
+				SWIFT_INSTALL_OBJC_HEADER = NO;
 			};
 			name = Debug;
 		};
@@ -678,6 +659,7 @@
 				PRODUCT_MODULE_NAME = TerrainStudioKit;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
+				SWIFT_INSTALL_OBJC_HEADER = NO;
 			};
 			name = Release;
 		};
