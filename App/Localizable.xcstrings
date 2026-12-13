@@ -35,6 +35,40 @@
         }
       }
     },
+    "Add scatter layer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add scatter layer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配置レイヤーを追加"
+          }
+        }
+      }
+    },
+    "Allow protected areas": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow protected areas"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "保護区域に配置"
+          }
+        }
+      }
+    },
     "Apply": {
       "extractionState": "manual",
       "localizations": {
@@ -222,6 +256,23 @@
         }
       }
     },
+    "Clustering": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clustering"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "集中度"
+          }
+        }
+      }
+    },
     "Computing…": {
       "extractionState": "manual",
       "localizations": {
@@ -273,6 +324,23 @@
         }
       }
     },
+    "Density per hectare": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Density per hectare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "密度（本／ha）"
+          }
+        }
+      }
+    },
     "Deposition": {
       "extractionState": "manual",
       "localizations": {
@@ -320,6 +388,23 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "1 ステップで 50 ミリ秒進みます。計算後の水深も書き出されます。"
+          }
+        }
+      }
+    },
+    "Edit scatter layer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit scatter layer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配置レイヤーを編集"
           }
         }
       }
@@ -528,6 +613,23 @@
         }
       }
     },
+    "Full shows export placement. Markers represent prototype IDs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full shows export placement. Markers represent prototype IDs."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "「フル」で書き出し時の配置を確認できます。マーカーは原型 ID を表します。"
+          }
+        }
+      }
+    },
     "Full simulation": {
       "extractionState": "manual",
       "localizations": {
@@ -664,6 +766,23 @@
         }
       }
     },
+    "Instances": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instances"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配置数"
+          }
+        }
+      }
+    },
     "Invalid terrain brush layers or points outside the map.": {
       "extractionState": "manual",
       "localizations": {
@@ -677,6 +796,23 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "ブラシレイヤーが無効か、座標が地図の範囲外です。"
+          }
+        }
+      }
+    },
+    "Keep height changes under (m)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep height changes under (m)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "地表変位の許容値（m）"
           }
         }
       }
@@ -779,6 +915,40 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "掘削"
+          }
+        }
+      }
+    },
+    "Max slope (°)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max slope (°)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "最大傾斜（度）"
+          }
+        }
+      }
+    },
+    "Max water (mm)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max water (mm)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "最大水深（mm）"
           }
         }
       }
@@ -932,6 +1102,57 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "土砂の取り込み"
+          }
+        }
+      }
+    },
+    "Placement seed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Placement seed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配置シード"
+          }
+        }
+      }
+    },
+    "Plants": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plants"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "植生"
+          }
+        }
+      }
+    },
+    "Plants and rocks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plants and rocks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "植生と岩"
           }
         }
       }
@@ -1106,6 +1327,23 @@
         }
       }
     },
+    "Prototype radius (m)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prototype radius (m)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "原型の半径（m）"
+          }
+        }
+      }
+    },
     "Radius": {
       "extractionState": "manual",
       "localizations": {
@@ -1238,6 +1476,23 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "削除"
+          }
+        }
+      }
+    },
+    "Remove layer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove layer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "レイヤーを削除"
           }
         }
       }
@@ -1395,6 +1650,23 @@
         }
       }
     },
+    "River setback (m)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "River setback (m)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "河川からの距離（m）"
+          }
+        }
+      }
+    },
     "River threshold (%)": {
       "extractionState": "manual",
       "localizations": {
@@ -1425,6 +1697,57 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "川の谷"
+          }
+        }
+      }
+    },
+    "Rocks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rocks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "岩"
+          }
+        }
+      }
+    },
+    "Scatter layer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scatter layer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配置レイヤー"
+          }
+        }
+      }
+    },
+    "Scatter uses the solver preview.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scatter uses the solver preview."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配置にはソルバーのプレビューを使用します。"
           }
         }
       }

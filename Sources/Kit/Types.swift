@@ -29,6 +29,7 @@ public struct Project: Codable, Sendable, Equatable {
     public var name: String
     public var values: [String: Double]
     public var brushes: [BrushLayer]?
+    public var scatterLayers: [ScatterLayer]?
     public var input: Data?
     public var inputName: String?
     public init() {
@@ -55,6 +56,7 @@ public struct Project: Codable, Sendable, Equatable {
             throw StudioError("Water controls must use whole numbers.")
         }
         try BrushLayer.validate(project.brushes ?? [])
+        try ScatterLayer.validate(project.scatterLayers ?? [])
         return project
     }
 

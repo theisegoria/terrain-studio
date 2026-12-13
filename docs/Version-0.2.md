@@ -21,6 +21,8 @@ First establish a reproducible top-down dig, its removed volume and the steady d
 
 ### 0.2-P0-2 · Plants and rocks
 
+**Implemented preview.** See the [placement guide and measured fixture](Engine.md#plants-and-rocks), [1.2 bundle](BUNDLE_FORMAT.md) and [host contract](DEFORMATION_CONTRACT.md#plants-and-rocks). The kit accepts a tile subset. Editor refresh still evaluates the entire field. Game-specific assets and live host integration remain outside this preview.
+
 After verifying protection, mask generation and bundle validation, add scatter layers with prototype IDs, radii, scale and yaw ranges. Combine density and clustering with height, slope, wetness, flow, sediment and user masks. Use multi-class Poisson sampling on 64 m tiles seeded by coordinates and layer seed. Resolve shared margins deterministically. Exclude excessive water depth, river setbacks and protected cells unless explicitly permitted.
 
 Store classes, rules, seed and counts in `scatter/<layer>.json` with matching `.instances.f32` for XYZ, yaw and scale, `.class.u16` and `.cell.u32`. Preserve the support height with the instance. The host supplies meshes and decides when to remove or tip an instance after ground movement exceeds the documented threshold.

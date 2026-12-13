@@ -72,3 +72,30 @@ clang++ -std=c++23 -O2 Tests/Runtime/parity.cpp -o /tmp/terrain-parity
 ```
 
 The parity program reads `height.u16` through `Runtime/terrain_hydro.hpp`, recomputes the drainage and compares every direction, filled level and accumulation value.
+
+## Plants and rocks
+
+Choose **Plants and rocks → Add scatter layer**. Seed, density in instances per hectare, clustering, maximum slope and depth, river setback, protected-region access, ground-change tolerance and class radii are editable. Undo works on layer changes. **Full** evaluates the actual export grid. The small preview evaluates a 65 × 65 grid, so placement and counts can differ. Both use the physical solver. Green upright and tan low markers stand in for plant and rock prototypes. The viewport samples at most 12,000 markers and reports the full count. Actual meshes belong to the host game.
+
+```sh
+swift build -j 3
+cli="$(swift build --show-bin-path)/terrain-studio"
+"$cli" scatter Examples/Sample.terrainproject --rules Examples/Forest.json --out Forest.terrainproject
+"$cli" export Forest.terrainproject --out Forest.terrain
+"$cli" scatter-check Forest.terrain
+./script/test_scatter.sh
+```
+
+The `scatter` command can write a new project with embedded settings or directly export a new bundle. See [Forest.json](../Examples/Forest.json) for the complete rule schema. A JSON array defines up to eight layers of up to 32 classes each. CLI overrides apply to the first layer. Use `--mask mask.pgm` for a binary gate or `--density-map multiplier.pgm` for continuous weighting. Both accept square P2/P5 images up to 8 MB each, embedded in the saved project as base64. Values are bilinearly sampled across the full extent. Gate values below 0.5 exclude a sample. A density value of 0 suppresses it and 1 preserves full density. Use lowercase ASCII alphanumerics, hyphens or underscores for layer and prototype identifiers.
+
+### Placement
+
+Each 1 m² ground cell proposes its minimum-X, minimum-Z sample. Eligibility applies the authored height range, slope from finite differences, wetness, upstream area in cells, sediment thickness, protection, depth and river filters. Without transient water the filled level minus height supplies lake depth. With it, the authored tick result supplies depth. Setback measures distance to D8 river segments. At integer sample positions the closest point is an endpoint or the midpoint of a diagonal.
+
+Each 64 m tile has a coordinate-derived seed per layer. The integral of eligible density determines its stochastically rounded target. A weighted random order favours denser samples and, with clustering enabled, selected 8 m patches. The sampler accepts candidates until it reaches the target or exhausts the tile. Classes use relative weights. Each footprint reserves its nominal radius multiplied by the larger of one and the stored uniform scale. Neighbours closer than the sum of those radii conflict, including across layers. Earlier layers have first choice inside a tile.
+
+A single priority comparison against all original neighbouring proposals settles cross-tile conflicts. This prevents chains of replacements spreading beyond the affected margin. The kit can regenerate selected tile IDs with sufficient surrounding proposals for their maximum footprint. The editor currently recalculates the whole field. A brush can alter downstream water, so the affected region includes any changed physical masks. Where inputs remain unchanged beyond this margin, records remain identical, although offsets in concatenated arrays can shift. Dense or oversized footprints may prevent the requested count. The proposal limit is one million.
+
+### Measured fixture
+
+The default 257² sample and Forest rules produced 906 plants and 325 rocks against an integral of 1,245.895, a 1.20% shortfall. The package and native CLI produced byte-identical bundles. The portable reader matched all 1,231 support samples and kept each instance at exactly 15 cm of displacement while rejecting 16 cm. The tests cover spacing across layers and tile edges, zero density, a 70 m radius, individual physical gates, rain, partial regeneration and CRC corruption. The 5% density target is a fixture result. It cannot hold when the requested footprints exceed available space.

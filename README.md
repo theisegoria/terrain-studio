@@ -26,6 +26,18 @@ swift run terrain-studio water-check Rain.terrain
 
 See the [crater example](Examples/Water/crater.c), [deformation contract](docs/DEFORMATION_CONTRACT.md) and [bundle format](docs/BUNDLE_FORMAT.md).
 
+## Plants and rocks
+
+Choose **Plants and rocks → Add scatter layer** to place prototype markers. Set spacing, density and exclusions, then choose **Full** to inspect the export grid. The exported [1.2 bundle](docs/BUNDLE_FORMAT.md) contains transforms, classes and ground support records. A host supplies meshes. Without active scatter, existing exports retain the original format.
+
+```sh
+swift run terrain-studio scatter Examples/Sample.terrainproject --rules Examples/Forest.json --out Forest.terrain
+swift run terrain-studio scatter-check Forest.terrain
+./script/test_scatter.sh
+```
+
+See the [placement guide](docs/Engine.md#plants-and-rocks) and [portable reader](Runtime/terrain_scatter.h).
+
 ## Interoperability
 
 [One terrain, two consumers](Examples/Interop/README.md) exports a 65 × 65 landscape as glTF, trains an indirect-light field with Neural Light Studio and bakes 25 cm cells with Voxel Octree Baker. The optional C++ checker compares both runtime outputs against the source.

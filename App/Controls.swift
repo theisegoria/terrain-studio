@@ -4,11 +4,12 @@ import StudioKit
 enum TerrainSection: String, CaseIterable, Hashable {
     case base = "fBm base", ridge = "Ridged noise", strokes = "Brush strokes", plateau = "Plateau, protected"
     case thermal = "Thermal erosion", hydraulic = "Hydraulic erosion", fluvial = "Fluvial erosion", water = "Hydrology solve"
+    case scatter = "Plants and rocks"
     var keys: [String] {
         switch self {
         case .base: ["seed","relief","power"]
         case .ridge: ["ridges","seed"]
-        case .strokes: []
+        case .strokes,.scatter: []
         case .plateau: ["plateau"]
         case .thermal: ["thermalEnabled","talus","iterations"]
         case .hydraulic: ["hydraulicEnabled","pickup","transport","deposition","iterations"]
@@ -20,6 +21,7 @@ enum TerrainSection: String, CaseIterable, Hashable {
         switch self {
         case .base,.ridge:"mountain.2"
         case .strokes:"paintbrush.pointed"
+        case .scatter:"leaf"
         case .plateau:"square.3.layers.3d"
         case .thermal:"waveform"
         case .hydraulic,.fluvial,.water:"drop"
@@ -126,6 +128,7 @@ struct Controls: View {
             VStack(alignment:.leading,spacing:12) {
                 header(selected.rawValue)
                 parameters(selected.keys)
+                if selected == .scatter { ScatterControls(document:document) }
                 if selected == .water && document.project["waterEnabled"] == 1 {
                     parameters(["waterTicks", "waterRain"])
                     Text("Each tick advances 50 ms. Export includes the resulting water depth.")
@@ -155,8 +158,10 @@ struct Controls: View {
                 Toggle("Protected regions",isOn:$overlays.protection)
                 header("Simulation")
                 Toggle("U-Net preview",isOn:$learned)
-                    .disabled(document.project["waterEnabled"] == 1)
-                if document.project["waterEnabled"] == 1 {
+                    .disabled(document.project["waterEnabled"] == 1 || !document.project.activeScatter.isEmpty)
+                if !document.project.activeScatter.isEmpty {
+                    Text("Scatter uses the solver preview.").font(.caption).foregroundStyle(.secondary)
+                } else if document.project["waterEnabled"] == 1 {
                     Text("Transient water uses the solver preview.").font(.caption).foregroundStyle(.secondary)
                 } else if learned && !Engine.supportsNeuralPreview(document.project) {
                     Text("Custom erosion controls use the solver preview.").font(.caption).foregroundStyle(.secondary)

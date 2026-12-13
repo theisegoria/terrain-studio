@@ -55,13 +55,13 @@ struct TransientWater {
         let json = try Data(contentsOf: folder.appendingPathComponent("manifest.json"))
         guard let m = try JSONSerialization.jsonObject(with: json) as? [String: Any],
               m["format"] as? String == "terrain", m["version"] as? Int == 1,
-              m["versionMinor"] as? Int == 1, let n = m["width"] as? Int, (2...4097).contains(n),
+              let minor = m["versionMinor"] as? Int, (1...2).contains(minor), let n = m["width"] as? Int, (2...4097).contains(n),
               m["height"] as? Int == n, m["byteOrder"] as? String == "little",
               m["layout"] as? String == "row-major-zx", m["water_unit_m"] as? Double == 0.001,
               m["water_step_s"] as? Double == 0.05, m["water_bytes"] as? Int == n*n*2,
               let ticks = m["water_ticks"] as? Int, (0...120).contains(ticks),
               let crc = m["water_crc32"] as? UInt32 else {
-            throw StudioError("Expected a terrain 1.1 bundle with millimetre water depths.")
+            throw StudioError("Expected a terrain 1.1 or 1.2 bundle with millimetre water depths.")
         }
         let file = folder.appendingPathComponent("water_depth.u16")
         guard try file.resourceValues(forKeys: [.fileSizeKey]).fileSize == n*n*2 else {
@@ -93,7 +93,8 @@ struct TransientWater {
         let url = URL(fileURLWithPath: path)
         let map = try Landscape(project, size: (1 << Int(project["power"])) + 1)
         let water = try Self(map, project: project)
-        try TerrainWriter.write(map, to: url, transient: water)
+        let scatter = try Scatter.generate(map,water:water,layers:project.activeScatter)
+        try TerrainWriter.write(map, to: url, transient: water, scatter: scatter)
         return "Water after \(water.ticks) ticks: \(water.initial) L + \(water.added) L rain = \(water.total) L."
     }
 }

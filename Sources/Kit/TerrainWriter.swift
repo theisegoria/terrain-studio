@@ -28,7 +28,8 @@ enum TerrainWriter {
         try binary(flow.level).write(to: folder.appendingPathComponent("filled.u16"))
     }
 
-    static func write(_ landscape: Landscape, to url: URL, transient: TransientWater? = nil) throws {
+    static func write(_ landscape: Landscape, to url: URL, transient: TransientWater? = nil,
+                      scatter: [ScatterResult] = []) throws {
         try stage(url) { folder in
             func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
             let t = landscape
@@ -60,7 +61,12 @@ enum TerrainWriter {
                 manifest["water_bytes"] = bytes.count
                 manifest["water_crc32"] = TransientWater.checksum(bytes)
             }
+            if !scatter.isEmpty {
+                manifest["versionMinor"] = 2
+                manifest["scatter"] = try ScatterBundle.write(scatter, in: folder)
+            }
             try json(manifest, to: file("manifest.json"))
+            if !scatter.isEmpty { _ = try ScatterBundle.verify(folder) }
             if transient != nil { _ = try TransientWater.verify(folder) }
             try validate(folder, width:t.n, drainage:t.water)
         }

@@ -26,3 +26,9 @@ Run `./script/test_water.sh` for unoptimised, optimised and AddressSanitizer plu
 A one-cubic-metre lake beside a one-cell crater settled to 500 mm on each cell, the equal-floor volume-balance reference. The 65² rain fixture wetted 2,079 of 2,079 reference river cells, with 2,040 transferring whole millimetres. Uniform rain also wets non-river cells. The optimised run measured about 3,731 steps/s on 1,025² with a forced 128² region plus neighbour rings over 200 ticks. Results vary by hardware and load. These small cases do not establish agreement on arbitrary basins or physical accuracy.
 
 The app and CLI replay up to 120 ticks from steady-state seeds with optional uniform rain. Use the host API for continuous play, local sources, evaporation and live digs. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only. A 65² legacy export with water disabled matched the earlier CLI output byte for byte.
+
+## Plants and rocks
+
+The host resolves a prototype by layer and class ID. Keep the instance’s original Y and support cell even if the ground changes. After an authoritative edit, compare the current height in centimetres to the original Y rounded back to centimetres. If the absolute change exceeds the layer’s `displacementM`, remove the instance or tip it according to the host’s gameplay rules. Equality keeps the instance. The default is 0.15 m. Movement caused only by water has no effect on this ground-height test.
+
+[terrain_scatter.h](../Runtime/terrain_scatter.h) is a self-contained C99 view. Check the bundle version, declared counts, CRCs and paths, then pass the three arrays to `terrain_scatter_init`. Retain their storage. Resolve each `terrain_scatter_read` result using the corresponding `rules.classes` entry. Call `terrain_scatter_displaced` with its current support height and the layer tolerance. The [portable fixture](../Tests/Runtime/scatter.cpp) exercises the exact threshold boundary.

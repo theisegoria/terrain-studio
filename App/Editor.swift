@@ -160,6 +160,10 @@ struct Editor: View {
             if showMetrics, preview != nil {
                 VStack(alignment:.leading,spacing:5) {
                     if overlays.flow { key("River (D8)",0x19B0F2) }
+                    if !document.project.activeScatter.isEmpty {
+                        key("Plants",0x12663D)
+                        key("Rocks",0xC2A387)
+                    }
                     key("Lake (filled)",0x2789B8)
                     key("Steep rock",0x9D9285)
                     key("Soil",0x7EA551)
@@ -183,8 +187,8 @@ struct Editor: View {
             else if let output {
                 Button("Validated · Show export") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
             } else if let preview, preview.metrics.count >= 4 {
-                if preview.metrics.count > 4 {
-                    HStack(spacing: 4) { Text("Water"); Text(verbatim: preview.metrics[4].1) }
+                ForEach(Array(preview.metrics.dropFirst(4)),id:\.0) { item in
+                    HStack(spacing: 4) { Text(LocalizedStringKey(item.0)); Text(verbatim: item.1) }
                 }
                 Text(String(format:NSLocalizedString("Peak %@  ·  %@ river reaches",comment:"Elevation and river count"),preview.metrics[2].1,preview.metrics[3].1))
             }

@@ -37,6 +37,10 @@ public enum Engine {
     compare <model.json> [project.terrainproject]   Evaluate height error against the erosion solver.
     water <project.terrainproject> [--ticks 0...120] [--rain-mm 0...10] --out folder.terrain
     water-check <folder.terrain>             Validate transient water units, length and CRC.
+    scatter <project.terrainproject> [--rules layers.json] [--seed N] [--density instances-per-hectare]
+        [--clustering 0...1] [--setback-m 0...32] [--max-slope degrees] [--max-water-mm N]
+        [--mask gate.pgm] [--density-map density.pgm] --out folder.terrain|new.terrainproject
+    scatter-check <folder.terrain>         Verify counts, transforms, support samples and CRCs.
     hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
     """
     /// Decode the source raster before replacing the active document.
@@ -50,7 +54,7 @@ public enum Engine {
     }
 
     public static func supportsNeuralPreview(_ project: Project) -> Bool {
-        guard project["waterEnabled"] == 0 else { return false }
+        guard project["waterEnabled"] == 0, project.activeScatter.isEmpty else { return false }
         return layerControls.allSatisfy { control in
             control.key == "ridges" || control.key.hasPrefix("water") || project[control.key] == control.initial
         }
@@ -65,6 +69,7 @@ public enum Engine {
         let paint = project.values["overlay.strata"] == 1 ? 2 : (project.values["overlay.wet"] == 1 ? 1 : mode)
         let map = try Landscape(project, size: width, model: model)
         let transient = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
+        let scatter = try Scatter.generate(map,water:transient,layers:project.activeScatter)
         let n = map.n, wet = map.wetness
         var mesh = Mesh()
         typealias V = SIMD3<Float>
@@ -125,6 +130,26 @@ public enum Engine {
                 mesh.line(point(i) + lift, point(j) + lift, V(0.10,0.69,0.95), width: width)
             }
         }
+        let instanceCount = scatter.reduce(0) { $0 + $1.points.count }
+        let interval = max(1,(instanceCount+11999)/12000)
+        var drawn = 0
+        for layer in scatter {
+            for site in layer.points {
+                defer { drawn += 1 }
+                guard drawn % interval == 0 else { continue }
+                let plant = layer.rules.classes[site.classIndex].kind == .plant
+                let base = point(site.cell) + V(0,0.003,0)
+                let radius = max(0.003,min(0.035,Float(site.radius)*1.7/Float(n-1)))
+                let apex = base + V(0,radius*(plant ? 3.4 : 1.15),0)
+                let tint = plant ? V(0.07,0.40,0.24) : V(0.76,0.64,0.53)
+                let u = V(cos(site.yaw),0,sin(site.yaw))*radius
+                let v = V(-u.z,0,u.x)
+                mesh.triangle(base+u,apex,base+v,tint)
+                mesh.triangle(base+v,apex,base-u,tint)
+                mesh.triangle(base-u,apex,base-v,tint)
+                mesh.triangle(base-v,apex,base+u,tint)
+            }
+        }
         let profile = (0..<n).map { ($0 * n) + n / 2 }
         var metrics: [(String, String)] = [
             (mode == 5 ? "Full" : (model == nil ? "Preview" : "U-Net"), "\(width) × \(width)"), ("Export", "\(size)²"),
@@ -132,6 +157,7 @@ public enum Engine {
             ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
         ]
         if let transient { metrics.append(("Water", "\(transient.total) L")) }
+        if !scatter.isEmpty { metrics.append(("Instances", String(instanceCount))) }
         var preview = Preview(mesh: mesh, metrics: metrics, curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
            labels: ["Start · m", model == nil ? "Eroded · m" : "Estimate · m"])
         let mapStep = max(1,(n-1)/128), mapSize = (n-1)/mapStep + 1
@@ -148,10 +174,15 @@ public enum Engine {
         let size = (1 << Int(project["power"])) + 1
         let terrain = try Landscape(project, size: size)
         let water = project["waterEnabled"] == 1 ? try TransientWater(terrain, project: project) : nil
-        try TerrainWriter.write(terrain, to: url, transient: water)
+        let scatter = try Scatter.generate(terrain,water:water,layers:project.activeScatter)
+        try TerrainWriter.write(terrain, to: url, transient: water, scatter: scatter)
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "scatter" { return try ScatterBundle.command(arguments) }
+        if arguments.first == "scatter-check", arguments.count == 2 {
+            return try ScatterBundle.verify(URL(fileURLWithPath:arguments[1]))
+        }
         if arguments.first == "water" { return try TransientWater.command(arguments) }
         if arguments.first == "water-check", arguments.count == 2 {
             return try TransientWater.verify(URL(fileURLWithPath: arguments[1]))
