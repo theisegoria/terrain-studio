@@ -124,3 +124,18 @@ import Testing
     let hidden = try Engine.preview(p,mode:5,time:0)
     #expect(hidden.mesh.vertices.count < full.mesh.vertices.count)
 }
+
+@Test func failedRasterImportAndCustomErosionDoNotCorruptPreview() throws {
+    let base = Project()
+    let original = try Engine.importing(Data("P2\n2 2\n255\n0 20 50 220".utf8),named:"input.pgm",into:base)
+    #expect(throws: StudioError.self) { try Engine.importing(Data([1,2,3]),named:"broken.r16",into:original) }
+    #expect(original.inputName == "input.pgm")
+    #expect(Engine.supportsNeuralPreview(original))
+    var adjusted = original
+    adjusted["pickup"] = 0.2
+    #expect(!Engine.supportsNeuralPreview(adjusted))
+    let preview = try Engine.preview(adjusted,mode:4,time:0)
+    let physical = try Engine.preview(adjusted,mode:0,time:0)
+    #expect(preview.metrics.first?.0 == "Preview")
+    #expect(preview.curves == physical.curves)
+}

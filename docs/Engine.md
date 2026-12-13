@@ -24,7 +24,7 @@ Choose **U-Net** for the experimental Metal preview. On first use the app trains
 
 The MPSGraph encoder operates at four resolutions with 24, 48, 96 and 192 channels. Strided convolutions reduce resolution. The decoder duplicates rows and columns, concatenates the corresponding encoder features, then applies two convolutions per level. A final 1 × 1 convolution predicts the change in elevation. The model receives eight local height differences, stream power, talus slope, erosion passes and the protection mask. It trains all 15 convolution kernels using Adam, with a default of 64 steps on 64 × 64 patches. The loss uses squared residual errors in units of two metres.
 
-At inference, 256 × 256 tiles overlap by 32 samples along each shared edge. The engine blends predicted residuals with complementary weights on both axes. Edge tiles repeat border samples and the solver restores protected heights exactly. An iteration count of zero bypasses inference. The model predicts heights only. Its approximation can change material volume, so **exports always run the conservative simulation independently**.
+At inference, 256 × 256 tiles overlap by 32 samples along each shared edge. The engine blends predicted residuals with complementary weights on both axes. Edge tiles repeat border samples and the solver restores protected heights exactly. An iteration count of zero bypasses inference. When editing custom erosion or hardness settings outside the network inputs, the app switches to the physical solver preview and labels the change. The model predicts heights only. Its approximation can change material volume, so **exports always run the conservative simulation independently**.
 
 ```sh
 swift run -c release terrain-studio train-unet --out model.json --steps 64

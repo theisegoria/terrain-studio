@@ -34,8 +34,24 @@ public enum Engine {
     compare <model.json> [project.terrainproject]   Evaluate height error against the erosion solver.
     hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
     """
+    /// Decode the source raster before replacing the active document.
+    public static func importing(_ data: Data, named name: String, into project: Project) throws -> Project {
+        var next = project
+        next.input = data
+        next.inputName = name
+        next.name = URL(fileURLWithPath:name).deletingPathExtension().lastPathComponent
+        _ = try HeightMap(bytes:data,name:name)
+        return next
+    }
+
+    public static func supportsNeuralPreview(_ project: Project) -> Bool {
+        layerControls.allSatisfy { control in
+            control.key == "ridges" || project[control.key] == control.initial
+        }
+    }
+
     public static func preview(_ project: Project, mode: Int, time: Double) throws -> Preview {
-        let model = mode == 4 ? try TerrainUNet.cached.get() : nil
+        let model = mode == 4 && supportsNeuralPreview(project) ? try TerrainUNet.cached.get() : nil
         let size = (1 << Int(project["power"])) + 1
         let width = mode == 5 ? size : (model == nil ? 65 : min(257,size))
         let showFlow = project.values["overlay.flow"] != 0
@@ -94,7 +110,7 @@ public enum Engine {
         }
         let profile = (0..<n).map { ($0 * n) + n / 2 }
         var preview = Preview(mesh: mesh, metrics: [
-            (model == nil ? "Preview" : "U-Net", "\(width) × \(width)"), ("Export", "\(size)²"),
+            (mode == 5 ? "Full" : (model == nil ? "Preview" : "U-Net"), "\(width) × \(width)"), ("Export", "\(size)²"),
             ("Peak", String(format: "%.1f m", Double(map.height.max() ?? 0) / 100)),
             ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
         ], curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],

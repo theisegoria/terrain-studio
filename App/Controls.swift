@@ -150,6 +150,9 @@ struct Controls: View {
                 Toggle("Protected regions",isOn:$overlays.protection)
                 header("Simulation")
                 Toggle("U-Net preview",isOn:$learned)
+                if learned && !Engine.supportsNeuralPreview(document.project) {
+                    Text("Custom erosion controls use the solver preview.").font(.caption).foregroundStyle(.secondary)
+                }
                 if !selected.keys.contains("power") { parameters(["power"]) }
                 Button("Reset controls") {
                     var next = document.project

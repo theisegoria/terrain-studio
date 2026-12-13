@@ -239,6 +239,23 @@
         }
       }
     },
+    "Custom erosion controls use the solver preview.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom erosion controls use the solver preview."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "侵食をカスタマイズした場合は、シミュレーションでプレビューします。"
+          }
+        }
+      }
+    },
     "Cut a channel along a stroke.": {
       "extractionState": "manual",
       "localizations": {
@@ -1646,6 +1663,23 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "地形図、%@ツール"
+          }
+        }
+      }
+    },
+    "The project changed during import. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project changed during import. Try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "読み込み中にプロジェクトが変更されました。もう一度お試しください。"
           }
         }
       }
