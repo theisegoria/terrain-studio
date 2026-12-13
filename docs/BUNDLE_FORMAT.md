@@ -160,3 +160,36 @@ terrain-studio locate Turned.terrainproject --geodetic -33.8603507,151.2063442
 Run `./script/test_grid.sh` for unoptimised, optimised and sanitised checks against references that do not use the series. On an Apple M5 the central-meridian northing stayed within 0.062 mm of Simpson quadrature of the meridian arc from 80° S to 84° N. Central differences at 6,000 points across five zones and both hemispheres matched the reported scale within 5.0 × 10⁻¹⁰, a right angle between the meridian and the parallel within 2.0 × 10⁻⁹ and the reported convergence within 2.4 × 10⁻⁹ degrees. Forward then inverse returned within 0.072 mm. A published zone 17 landmark at 630,084 m E and 4,833,438 m N computed as 630,084.31 and 4,833,438.55 from coordinates rounded to 0.1 arc second. A rotated frame round trip stayed within 10⁻⁹ m over 100,000 random samples. These checks cover the mathematics. They do not compare a surveyed site.
 
 A live water snapshot uses the existing 1.1 through 1.3 layouts. An optional `simulation` object in the manifest records cumulative water, excavation and scatter counts at the saved tick. Its `initialWaterL + suppliedWaterL − drainedWaterL − evaporatedWaterL` equals `waterL`. Each millimetre over a one-square-metre cell is one litre. The snapshot represents a new initial state. Pipe accumulators and the edit sequence are not persisted in the bundle. Save a [session file](DEFORMATION_CONTRACT.md#save-and-resume-a-session) beside it to continue the same run exactly.
+
+## Ground Scan captures
+
+Ground Scan is the iPhone companion in [`iOS/`](../iOS). It measures real ground with the phone's LiDAR scanner and saves a `.groundscan` folder (type `io.github.theisegoria.groundscan`). The folder holds `manifest.json` and the files it lists. `CompanionFormat` in `Sources/CompanionFormat` is the one implementation, shared by the phone and the Mac.
+
+`manifest.json` has `format` (`io.github.theisegoria.groundscan`), `formatVersion` (1), `captureId` (a UUID), `createdAt` (ISO 8601, UTC), `app` (`name`, `version`, `build`), `device` (`model`, `systemVersion`, `capabilities`), `clock` (`source`, `unit`), `files`, optional `notes`, and a `studio` object. Each entry of `files` has `path`, `role`, `bytes` and `sha256` (lowercase hex). A reader rejects the whole folder when the format differs, when `formatVersion` is newer than it knows (the message names both versions), when a listed file is missing, is not a regular file, has another size or another hash, or when the folder is over 1 GiB. Fields a reader does not know are kept when the manifest is rewritten.
+
+The `studio` object records `mode` (`field` or `patch`), `side` (samples per side), `cellM` (metres per sample), `baseM`, `percentile`, `pointCount`, `measuredCells`, `filledCells` and `north`. `north` is always `scan`: the top row faces the way the walker faced at the start marker, which is not true north. No location is recorded. Optional members are `loopClosureM` (`horizontal` and `vertical` metres between leaving and returning to the start marker), `driftCorrected`, `walks`, `durationS` and, for a patch, `roughnessWindowsM`.
+
+All rasters are `side` × `side`, row major, north row first, west column first, little endian.
+
+| File | Role | Mode | Contents |
+|---|---|---|---|
+| `height.u16` | `height` | field | Centimetres above `baseM`, unsigned 16-bit. This is the studio's own exact centimetre source at one metre per sample, with `side` 65, 129 or 257 |
+| `height.f32` | `height-float` | both | Height in metres in the scan's own frame, Float32 |
+| `coverage.u8` | `coverage` | both | 0 no data, 1 filled from neighbouring cells, 2 measured with few hits, 3 measured |
+| `roughness.f32` | `roughness` | patch | One Float32 raster per entry of `roughnessWindowsM`: RMS height in metres after removing the best-fit plane in a window of that width |
+| `ortho.heic` | `image` | both, optional | Mean camera colour per cell |
+| `puddles.json` | `puddles` | field, optional | `version` 1 and `outlines`, a list of closed polygons as `[column, row]` pairs in fractional grid samples |
+
+The height of a cell is the 20th percentile of the depth hits in it by default, which reads the ground under short grass. A filled cell is interpolated by inverse distance from measured cells. It is not a measurement: a hole several cells wide on a slope can be wrong by tens of centimetres.
+
+```sh
+terrain-studio import-scan Field.groundscan --out Field.terrainproject
+terrain-studio compare-scan Patch.groundscan Field.terrainproject --region 0,0,65,65
+terrain-studio compare-scan Field.groundscan Field.terrainproject --puddles --wet-mm 5
+```
+
+`import-scan` accepts a field scan. It checks every hash, copies the folder to `captures/` beside the new project, imports `height.u16` exactly as `import-height` does, and adds the copy to the project's history references with kind `capture` and role `ground-scan`. The reference pins the SHA-256 of the copy's `manifest.json`, which in turn pins every file. It refuses to replace an existing project. `import-capture <scan> --project <new project>` is the same command. In the app, File > Import Capture… does the same and opens the project.
+
+`compare-scan` reads a scan beside a square region of a project (`--region x,z,w,h` in samples, with w equal to h). It prints JSON with roughness at the window widths both share, the fitted roughness exponent of each, the share of cells in each slope class (edges at 2, 5, 10, 20, 30 and 45 degrees) and depression volume per square metre. A 2 cm patch and a 1 m project share no window, so it also extends the project's fitted power law down to the scan's widest window and reports both values; that figure is an extrapolation. With `--puddles` it runs the project's own transient water (the project must have water ticks set) and reports the intersection over union of the outlined puddles and the cells wetter than `--wet-mm`. It appends `scan-compare` records to `.bench/history.jsonl`, or to the file given with `--bench`.
+
+These commands are checked on generated surfaces only. No scan from a phone has been imported yet; the device checks are listed in [`iOS/docs/DEVICE_CHECKS.md`](../iOS/docs/DEVICE_CHECKS.md).

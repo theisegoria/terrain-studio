@@ -9,6 +9,7 @@ let usage = """
   \(Studio.cli) preview <project>
   \(Studio.cli) export <project> --out <file-or-folder>
 \(Engine.help)
+\(Engine.scanHelp)
 \(StudioBench.usage)
 \(StudioLink.usage)
 \(HistoryCommand.usage)

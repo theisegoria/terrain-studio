@@ -1,0 +1,32 @@
+{
+  "endMarker" : [
+    1.04,
+    0.95135385,
+    0.1
+  ],
+  "frames" : 220,
+  "log" : "patch-65.gsfl",
+  "mode" : "patch",
+  "name" : "patch-65",
+  "options" : {
+    "confidentHits" : 12,
+    "maximumDistanceM" : 4,
+    "minimumConfidence" : 2,
+    "minimumHits" : 3,
+    "percentile" : 0.2,
+    "samplesPerCell" : 64
+  },
+  "placement" : {
+    "cellM" : 0.02,
+    "originX" : 0,
+    "originZ" : 0,
+    "side" : 65,
+    "yaw" : 0
+  },
+  "startMarker" : [
+    0.64,
+    0.9000749,
+    0.64
+  ],
+  "truth" : "patch-65.truth.f32"
+}

@@ -22,6 +22,10 @@ Open **Hydrology solve → Dig and flow**. Select a cell, dig, advance one tick 
 
 The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre-map) reimports the sample at full precision, adds forest and cave layers, and checks the water balance after three digs.
 
+## Scan real ground with an iPhone
+
+[Ground Scan](iOS) is an iPhone companion that measures ground with the LiDAR scanner of an iPhone Pro. A field scan is a 65, 129 or 257 sample `height.u16` at one metre per sample. Send the `.groundscan` folder to the Mac with AirDrop or Files, then choose **File → Import Capture…** or run `terrain-studio import-scan Field.groundscan --out Field.terrainproject`. A patch scan at 2 cm cells is a reference for `terrain-studio compare-scan`, not terrain. The [format](docs/BUNDLE_FORMAT.md#ground-scan-captures) is checked on generated surfaces. Nothing has been checked on a phone yet: see the [device checks](iOS/docs/DEVICE_CHECKS.md). Build the app from `iOS/` with `xcodegen generate` and your own signing team.
+
 ## Transient water preview
 
 In **Hydrology solve**, enable **Transient water** and choose the number of 50 ms ticks and rain in millimetres per tick. The water tint deepens with depth. **Full** shows the export grid. Disable the option to restore the original steady terrain export. The same integer solver is available in the CLI and as a [C99 header](Runtime/terrain_water.h).

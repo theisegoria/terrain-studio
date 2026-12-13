@@ -207,6 +207,8 @@ public enum Engine {
     public static func run(_ arguments: [String]) throws -> String {
         if arguments.first == "import-height" { return try heightCommand(arguments) }
         if arguments.first == "locate" { return try locateCommand(arguments) }
+        if arguments.first == "import-scan" || arguments.first == "import-capture" { return try importScanCommand(arguments) }
+        if arguments.first == "compare-scan" { return try compareScanCommand(arguments) }
         if arguments.first == "simulate" { return try WaterSession.command(arguments) }
         if arguments.first == "volume" { return try VolumeBundle.command(arguments) }
         if arguments.first == "volume-check", arguments.count == 2 {

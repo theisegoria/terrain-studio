@@ -57,5 +57,25 @@
 			</dict>
 		</dict>
 	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.package</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Ground Scan Capture</string>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.theisegoria.groundscan</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>groundscan</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

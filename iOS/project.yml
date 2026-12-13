@@ -1,0 +1,113 @@
+name: GroundScanCapture
+options:
+  deploymentTarget:
+    iOS: "27.0"
+  xcodeVersion: "27.2"
+  createIntermediateGroups: true
+  developmentLanguage: en
+fileGroups:
+  - project.yml
+  - docs
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    # Ben signs for his own phone. No team is committed.
+    DEVELOPMENT_TEAM: ''
+    CODE_SIGNING_ALLOWED: NO
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+targets:
+  GroundScan:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: ["Info.plist"]
+      - path: Fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: CompanionFormat
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Ground Scan
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: Ground Scan uses the camera and the LiDAR scanner to measure the height of the ground you walk over. Nothing is sent anywhere unless you share a scan.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: io.github.theisegoria.groundscan
+            UTTypeDescription: Ground Scan
+            UTTypeConformsTo: [com.apple.package]
+            UTTypeTagSpecification:
+              public.filename-extension: [groundscan]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.capture
+        PRODUCT_NAME: Ground Scan
+        PRODUCT_MODULE_NAME: GroundScan
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    scheme:
+      testTargets: [GroundScanTests, GroundScanUITests]
+      gatherCoverageData: false
+  CompanionFormat:
+    type: framework
+    platform: iOS
+    sources:
+      - path: ../Sources/CompanionFormat
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.capture.format
+        PRODUCT_MODULE_NAME: CompanionFormat
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: NO
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  GroundScanTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      # The shared format tests also run on the simulator. The Mac-only import
+      # tests in that folder compile to nothing here.
+      - path: ../Tests/CompanionFormatTests
+    dependencies:
+      - target: GroundScan
+      - target: CompanionFormat
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.capture.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ground Scan.app/Ground Scan"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  GroundScanUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: GroundScan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.capture.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: GroundScan
