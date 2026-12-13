@@ -5,11 +5,13 @@ Examples/Interop/check.cpp
 Examples/Interop/run.sh
 Examples/Sample.terrainproject
 Examples/Water/crater.c
+Examples/receiver.c
 LICENSE
 NOTICE
 README.md
 Resources/IconArtwork/Previews/Default-128.png
 Runtime/module.modulemap
+Runtime/studiolink.h
 Runtime/terrain_hydro.hpp
 Runtime/terrain_scatter.h
 Runtime/terrain_water.h
@@ -23,4 +25,5 @@ docs/DEFORMATION_CONTRACT.md
 docs/Engine.md
 docs/Release.md
 docs/Roadmap.md
+docs/STUDIOLINK.md
 docs/Version-0.2.md

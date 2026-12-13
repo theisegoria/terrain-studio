@@ -74,6 +74,7 @@ struct Editor: View {
             if value != nil { inspector = true }
         }
         .toolbar {
+            GameLinkButton(document:document)
             Button("Import",systemImage:"square.and.arrow.down") { importing = true }
                 .keyboardShortcut("i",modifiers:[.command,.shift])
             Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }
