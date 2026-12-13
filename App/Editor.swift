@@ -183,6 +183,9 @@ struct Editor: View {
             else if let output {
                 Button("Validated · Show export") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
             } else if let preview, preview.metrics.count >= 4 {
+                if preview.metrics.count > 4 {
+                    HStack(spacing: 4) { Text("Water"); Text(verbatim: preview.metrics[4].1) }
+                }
                 Text(String(format:NSLocalizedString("Peak %@  ·  %@ river reaches",comment:"Elevation and river count"),preview.metrics[2].1,preview.metrics[3].1))
             }
             Spacer()

@@ -307,6 +307,23 @@
         }
       }
     },
+    "Each tick advances 50 ms. Export includes the resulting water depth.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each tick advances 50 ms. Export includes the resulting water depth."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "1 ステップで 50 ミリ秒進みます。計算後の水深も書き出されます。"
+          }
+        }
+      }
+    },
     "Enabled": {
       "extractionState": "manual",
       "localizations": {
@@ -1123,6 +1140,23 @@
         }
       }
     },
+    "Rain (mm per tick)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rain (mm per tick)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "降雨量（mm／ステップ）"
+          }
+        }
+      }
+    },
     "Raise": {
       "extractionState": "manual",
       "localizations": {
@@ -1735,6 +1769,40 @@
         }
       }
     },
+    "Transient water": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transient water"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "水の時間変化"
+          }
+        }
+      }
+    },
+    "Transient water uses the solver preview.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transient water uses the solver preview."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "水の時間変化にはソルバーのプレビューを使用します。"
+          }
+        }
+      }
+    },
     "Transport": {
       "extractionState": "manual",
       "localizations": {
@@ -1901,6 +1969,40 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "3Dで表示"
+          }
+        }
+      }
+    },
+    "Water": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Water"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "水量"
+          }
+        }
+      }
+    },
+    "Water ticks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Water ticks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "水の計算ステップ数"
           }
         }
       }

@@ -13,7 +13,7 @@ enum TerrainSection: String, CaseIterable, Hashable {
         case .thermal: ["thermalEnabled","talus","iterations"]
         case .hydraulic: ["hydraulicEnabled","pickup","transport","deposition","iterations"]
         case .fluvial: ["flowEnabled","rain","iterations"]
-        case .water: ["catchment","power"]
+        case .water: ["catchment","power","waterEnabled"]
         }
     }
     var icon: String {
@@ -126,6 +126,11 @@ struct Controls: View {
             VStack(alignment:.leading,spacing:12) {
                 header(selected.rawValue)
                 parameters(selected.keys)
+                if selected == .water && document.project["waterEnabled"] == 1 {
+                    parameters(["waterTicks", "waterRain"])
+                    Text("Each tick advances 50 ms. Export includes the resulting water depth.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if selected == .strokes || painting {
                     Picker("Tool",selection:$brush) {
                         ForEach(BrushKind.allCases,id:\.self) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
@@ -150,7 +155,10 @@ struct Controls: View {
                 Toggle("Protected regions",isOn:$overlays.protection)
                 header("Simulation")
                 Toggle("U-Net preview",isOn:$learned)
-                if learned && !Engine.supportsNeuralPreview(document.project) {
+                    .disabled(document.project["waterEnabled"] == 1)
+                if document.project["waterEnabled"] == 1 {
+                    Text("Transient water uses the solver preview.").font(.caption).foregroundStyle(.secondary)
+                } else if learned && !Engine.supportsNeuralPreview(document.project) {
                     Text("Custom erosion controls use the solver preview.").font(.caption).foregroundStyle(.secondary)
                 }
                 if !selected.keys.contains("power") { parameters(["power"]) }

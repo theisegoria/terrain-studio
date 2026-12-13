@@ -21,7 +21,10 @@ public enum Engine {
         Control("sandHardness","Sediment",0...1,0),
         Control("thermalEnabled","Thermal erosion",0...1,1,1),
         Control("hydraulicEnabled","Hydraulic erosion",0...1,1,1),
-        Control("flowEnabled","Fluvial erosion",0...1,1,1)
+        Control("flowEnabled","Fluvial erosion",0...1,1,1),
+        Control("waterEnabled","Transient water",0...1,0,1),
+        Control("waterTicks","Water ticks",0...120,0,1),
+        Control("waterRain","Rain (mm per tick)",0...10,0,1)
     ]
     public static let modes = ["Relief", "Flow", "Strata", "Changes", "U-Net", "Full"]
     public static let inputExtensions = ["pgm", "r16"]
@@ -32,6 +35,8 @@ public enum Engine {
     compare-unet model.json [project.terrainproject]     Report same-resolution height error.
     train --out model.json                  Fit a local erosion predictor on six generated terrains.
     compare <model.json> [project.terrainproject]   Evaluate height error against the erosion solver.
+    water <project.terrainproject> [--ticks 0...120] [--rain-mm 0...10] --out folder.terrain
+    water-check <folder.terrain>             Validate transient water units, length and CRC.
     hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
     """
     /// Decode the source raster before replacing the active document.
@@ -45,8 +50,9 @@ public enum Engine {
     }
 
     public static func supportsNeuralPreview(_ project: Project) -> Bool {
-        layerControls.allSatisfy { control in
-            control.key == "ridges" || project[control.key] == control.initial
+        guard project["waterEnabled"] == 0 else { return false }
+        return layerControls.allSatisfy { control in
+            control.key == "ridges" || control.key.hasPrefix("water") || project[control.key] == control.initial
         }
     }
 
@@ -58,12 +64,14 @@ public enum Engine {
         let showProtection = project.values["overlay.protection"] != 0
         let paint = project.values["overlay.strata"] == 1 ? 2 : (project.values["overlay.wet"] == 1 ? 1 : mode)
         let map = try Landscape(project, size: width, model: model)
+        let transient = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
         let n = map.n, wet = map.wetness
         var mesh = Mesh()
         typealias V = SIMD3<Float>
         func point(_ i: Int) -> V {
             let x = Float(i % n) / Float(n - 1), z = Float(i / n) / Float(n - 1)
-            let h = Float(map.water.level[i]) / (Float(map.relief) * 100)
+            let surface = transient.map { Float(map.height[i]) + Float($0.depth[i]) / 10 } ?? Float(map.water.level[i])
+            let h = surface / (Float(map.relief) * 100)
             return V((x - 0.5) * 2.15, h * 0.98 - 0.35, (z - 0.5) * 2.15)
         }
         func color(_ i: Int) -> V {
@@ -80,7 +88,16 @@ public enum Engine {
                 let delta = max(-1, min(1, (Float(map.height[i]) - Float(map.original[i])) / 80))
                 return V(repeating: 0.48) + V(-0.4,0.13,0.41) * delta
             default:
-                if map.water.level[i] > map.height[i] { return V(0.09, 0.53, 0.76) }
+                if let transient {
+                    let depth = Float(transient.depth[i])
+                    if depth > 0 {
+                        let tint = depth / (depth + 20)
+                        let shallow = V(0.18, 0.40, 0.22) + V(repeating: h * 0.26)
+                        return shallow + (V(0.07, 0.48, 0.81) - shallow) * tint
+                    }
+                } else if map.water.level[i] > map.height[i] {
+                    return V(0.09, 0.53, 0.76)
+                }
                 if h > 0.79 { return V(0.84,0.87,0.88) }
                 let next = min(map.height.count - 1,i + 1)
                 let below = min(map.height.count - 1,i + n)
@@ -109,11 +126,13 @@ public enum Engine {
             }
         }
         let profile = (0..<n).map { ($0 * n) + n / 2 }
-        var preview = Preview(mesh: mesh, metrics: [
+        var metrics: [(String, String)] = [
             (mode == 5 ? "Full" : (model == nil ? "Preview" : "U-Net"), "\(width) × \(width)"), ("Export", "\(size)²"),
             ("Peak", String(format: "%.1f m", Double(map.height.max() ?? 0) / 100)),
             ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
-        ], curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
+        ]
+        if let transient { metrics.append(("Water", "\(transient.total) L")) }
+        var preview = Preview(mesh: mesh, metrics: metrics, curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
            labels: ["Start · m", model == nil ? "Eroded · m" : "Estimate · m"])
         let mapStep = max(1,(n-1)/128), mapSize = (n-1)/mapStep + 1
         preview.mapColors = (0..<(mapSize*mapSize)).map { position in
@@ -128,10 +147,15 @@ public enum Engine {
     public static func export(_ project: Project, to url: URL) throws {
         let size = (1 << Int(project["power"])) + 1
         let terrain = try Landscape(project, size: size)
-        try TerrainWriter.write(terrain, to: url)
+        let water = project["waterEnabled"] == 1 ? try TransientWater(terrain, project: project) : nil
+        try TerrainWriter.write(terrain, to: url, transient: water)
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "water" { return try TransientWater.command(arguments) }
+        if arguments.first == "water-check", arguments.count == 2 {
+            return try TransientWater.verify(URL(fileURLWithPath: arguments[1]))
+        }
         if arguments.first == "train-unet" || arguments.first == "compare-unet" {
             return try TerrainUNet.command(arguments)
         }

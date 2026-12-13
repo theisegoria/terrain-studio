@@ -28,7 +28,7 @@ enum TerrainWriter {
         try binary(flow.level).write(to: folder.appendingPathComponent("filled.u16"))
     }
 
-    static func write(_ landscape: Landscape, to url: URL) throws {
+    static func write(_ landscape: Landscape, to url: URL, transient: TransientWater? = nil) throws {
         try stage(url) { folder in
             func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
             let t = landscape
@@ -43,13 +43,25 @@ enum TerrainWriter {
             try json(t.water.rivers(threshold: t.threshold), to: file("rivers.json"))
             try json(t.water.lakes(heights: t.height), to: file("lakes.json"))
             try mesh(t, to: file("scene.gltf"))
-            try json([
+            var manifest: [String: Any] = [
                 "format": "terrain", "version": 1, "width": t.n, "height": t.n,
                 "layout": "row-major-zx", "byteOrder": "little", "spacingMeters": 1,
                 "verticalMetersPerUnit": 0.01, "riverThresholdCells": Int(t.threshold),
                 "flowDirections": ["E","SE","S","SW","W","NW","N","NE"], "outlet": 255,
                 "meshStep": (t.n - 1) / 64, "mesh": "scene.gltf"
-            ], to: file("manifest.json"))
+            ]
+            if let transient {
+                let bytes = binary(transient.depth)
+                try bytes.write(to: file("water_depth.u16"))
+                manifest["versionMinor"] = 1
+                manifest["water_unit_m"] = 0.001
+                manifest["water_step_s"] = 0.05
+                manifest["water_ticks"] = transient.ticks
+                manifest["water_bytes"] = bytes.count
+                manifest["water_crc32"] = TransientWater.checksum(bytes)
+            }
+            try json(manifest, to: file("manifest.json"))
+            if transient != nil { _ = try TransientWater.verify(folder) }
             try validate(folder, width:t.n, drainage:t.water)
         }
     }

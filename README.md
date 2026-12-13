@@ -14,6 +14,18 @@ Adjust relief and erosion passes, then switch to the flow view. Change the grid 
 
 Drag to orbit, use the zoom slider to inspect details, and double-click to reset the camera. Save the project to preserve the inputs. Export creates a separate runtime artifact.
 
+## Transient water preview
+
+In **Hydrology solve**, enable **Transient water** and choose the number of 50 ms ticks and rain in millimetres per tick. The water tint deepens with depth. **Full** shows the export grid. Disable the option to restore the original steady terrain export. The same integer solver is available in the CLI and as a [C99 header](Runtime/terrain_water.h).
+
+```sh
+swift run terrain-studio water Examples/Sample.terrainproject --ticks 12 --rain-mm 1 --out Rain.terrain
+swift run terrain-studio water-check Rain.terrain
+./script/test_water.sh
+```
+
+See the [crater example](Examples/Water/crater.c), [deformation contract](docs/DEFORMATION_CONTRACT.md) and [bundle format](docs/BUNDLE_FORMAT.md).
+
 ## Interoperability
 
 [One terrain, two consumers](Examples/Interop/README.md) exports a 65 × 65 landscape as glTF, trains an indirect-light field with Neural Light Studio and bakes 25 cm cells with Voxel Octree Baker. The optional C++ checker compares both runtime outputs against the source.

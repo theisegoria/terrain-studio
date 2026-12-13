@@ -166,6 +166,7 @@ for asset in README.md check.cpp run.sh; do
     copy_payload "$root/Examples/Interop/$asset"
 done
 chmod 755 "$stage/Examples/Interop/run.sh"
+copy_payload "$root/Examples/Water/crater.c"
 [[ -d "$stage/Runtime" ]] || fail "Missing runtime sources."
 ln -s /Applications "$stage/Applications"
 cat > "$stage/Read Me.txt" <<GUIDE

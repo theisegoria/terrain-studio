@@ -9,7 +9,8 @@ let package = Package(
         .executable(name: "terrain-studio", targets: ["CommandLineTool"])
     ],
     targets: [
-        .target(name: "StudioKit", dependencies: [], path: "Sources/Kit"),
+        .systemLibrary(name: "TerrainWater", path: "Runtime"),
+        .target(name: "StudioKit", dependencies: ["TerrainWater"], path: "Sources/Kit"),
         .executableTarget(name: "CommandLineTool", dependencies: ["StudioKit"], path: "Sources/CLI"),
         .testTarget(name: "KitTests", dependencies: ["StudioKit"], path: "Tests/KitTests")
     ]

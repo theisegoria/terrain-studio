@@ -14,7 +14,7 @@ Strokes are stored as normalized points in the document, so changing the export 
 
 ## Erosion, drainage and learning
 
-The conservative solver uses a thermal slope threshold and a runoff-weighted incision term. Each pass moves material to a lower cardinal neighbour, preferring loose sediment, then soil and finally bedrock. Protected cells never transfer material. The solver alternates scan direction, computes runoff from the initial field and recomputes drainage after the last pass. It is a simplified transport model. It does not simulate a time-dependent fluid volume.
+The conservative solver uses a thermal slope threshold and a runoff-weighted incision term. Each pass moves material to a lower cardinal neighbour, preferring loose sediment, then soil and finally bedrock. Protected cells never transfer material. The solver alternates scan direction, computes runoff from the initial field and recomputes drainage after the last pass. It is a simplified transport model. Enable [transient water](DEFORMATION_CONTRACT.md) to follow that solve with fixed time steps. Erosion and transient flow remain separate.
 
 An integer priority flood fills closed basins from the perimeter. Eight-direction routing chooses the steepest descent, with integer weights 1000 and 707. Flat cells retain a flood parent. Reverse traversal calculates upstream area, including the current cell. The Swift and C++ implementations use the same queue and tie order. Determinism applies to the hydrology solve given identical integer heights.
 

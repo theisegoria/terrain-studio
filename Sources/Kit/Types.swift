@@ -51,6 +51,9 @@ public struct Project: Codable, Sendable, Equatable {
         for control in Engine.controls + Engine.layerControls where !control.range.contains(project[control.key]) {
             throw StudioError("Out of range: \(control.title)")
         }
+        for key in ["waterEnabled", "waterTicks", "waterRain"] where Int(exactly: project[key]) == nil {
+            throw StudioError("Water controls must use whole numbers.")
+        }
         try BrushLayer.validate(project.brushes ?? [])
         return project
     }
