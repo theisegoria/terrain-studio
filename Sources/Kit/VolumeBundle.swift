@@ -20,6 +20,7 @@ enum VolumeBundle {
         let cellM: Double
         let brickSide, unitsPerCell, bandCells: Int
         let layers: [VolumeLayer]
+        let mesher: VolumeStack.Mesher?
         let bricks: [VolumeField.Brick]
 
         init(field: VolumeField, stack: VolumeStack) {
@@ -29,6 +30,7 @@ enum VolumeBundle {
             unitsPerCell = 8192
             bandCells = 3
             layers = stack.active
+            mesher = stack.mesher
             bricks = field.bricks
         }
     }
@@ -112,7 +114,7 @@ enum VolumeBundle {
             }
         }
         guard dense == summary.denseBrickCount else { throw invalid }
-        let stack = VolumeStack(cellM:index.cellM,layers:index.layers)
+        let stack = VolumeStack(cellM:index.cellM,layers:index.layers,mesher:index.mesher)
         try stack.validate(width:n)
         if replay {
             let heights = (0..<(n*n)).map { UInt16(raster[2*$0]) | UInt16(raster[2*$0+1]) << 8 }

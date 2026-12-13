@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Try three caves": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Try three caves"}},"ja":{"stringUnit":{"state":"needs_review","value":"3つの洞窟を試す"}}}},
+    "Mesher": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Mesher"}},"ja":{"stringUnit":{"state":"needs_review","value":"メッシュ生成法"}}}},
+    "Dual contouring": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Dual contouring"}},"ja":{"stringUnit":{"state":"needs_review","value":"デュアルコンタリング"}}}},
+    "Surface nets": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Surface nets"}},"ja":{"stringUnit":{"state":"needs_review","value":"サーフェスネット"}}}},
+    "Change volume mesher": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Change volume mesher"}},"ja":{"stringUnit":{"state":"needs_review","value":"立体メッシュの生成法を変更"}}}},
+    "Noise displacement": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Noise displacement"}},"ja":{"stringUnit":{"state":"needs_review","value":"ノイズによる変位"}}}},
+    "Amplitude (m)": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Amplitude (m)"}},"ja":{"stringUnit":{"state":"needs_review","value":"振幅（m）"}}}},
+    "Wavelength (m)": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Wavelength (m)"}},"ja":{"stringUnit":{"state":"needs_review","value":"波長（m）"}}}},
+    "Noise seed": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Noise seed"}},"ja":{"stringUnit":{"state":"needs_review","value":"ノイズのシード"}}}},
+    "Amplitude can reach half the smallest radius or half extent. Use a wavelength of at least two cells.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Amplitude can reach half the smallest radius or half extent. Use a wavelength of at least two cells."}},"ja":{"stringUnit":{"state":"needs_review","value":"振幅は半径または各辺の半分のうち、最小値の半分までです。波長は2セル以上にしてください。"}}}},
     "Caves and overhangs": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Caves and overhangs"}},"ja":{"stringUnit":{"state":"needs_review","value":"洞窟と張り出し"}}}},
     "Cell size": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cell size"}},"ja":{"stringUnit":{"state":"needs_review","value":"セルサイズ"}}}},
     "Volume layers": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Volume layers"}},"ja":{"stringUnit":{"state":"needs_review","value":"立体レイヤー"}}}},

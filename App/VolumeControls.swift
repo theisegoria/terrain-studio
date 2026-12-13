@@ -13,6 +13,10 @@ private struct VolumeDraft: Identifiable {
     var half: SIMD3<Double>
     var material: Int
     var enabled: Bool?
+    var displaced: Bool
+    var amplitude: Double
+    var wavelength: Double
+    var seed: UInt32
 
     init(stack: VolumeStack?, index: Int?, center: Double) {
         let source = index.flatMap { i in
@@ -27,12 +31,17 @@ private struct VolumeDraft: Identifiable {
         half = source?.halfExtents ?? SIMD3(6,3,4)
         material = Int(source?.material ?? 1)
         enabled = source?.enabled
+        displaced = source?.noise != nil
+        amplitude = source?.noise?.amplitudeM ?? 0.5
+        wavelength = source?.noise?.wavelengthM ?? 4
+        seed = source?.noise?.seed ?? 73
     }
 
     var layer: VolumeLayer {
         VolumeLayer(operation:operation,shape:shape,material:UInt8(clamping:material),
                     points:shape == .tunnel ? points : Array(points.prefix(1)),
-                    radius:shape == .box ? nil : radius,halfExtents:shape == .box ? half : nil,enabled:enabled)
+                    radius:shape == .box ? nil : radius,halfExtents:shape == .box ? half : nil,enabled:enabled,
+                    noise:displaced ? VolumeNoise(amplitudeM:amplitude,wavelengthM:wavelength,seed:seed) : nil)
     }
 }
 
@@ -44,7 +53,12 @@ struct VolumeControls: View {
     @State private var issue: String?
     private var width: Int { 1 << Int(document.project["power"]) }
     private var layers: [VolumeLayer] { document.project.volume?.layers ?? [] }
-    private var spacing: Double { document.project.volume?.spacing ?? (width >= 256 ? 1 : 0.5) }
+    // Reserve room for a sloped full-resolution surface within the triangle budget.
+    private var spacing: Double { document.project.volume?.spacing ?? max(0.5,min(2,Double(width)/256)) }
+    private var mesher: VolumeStack.Mesher? {
+        if let stack = document.project.volume { return stack.mesher }
+        return .dualContouring
+    }
 
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
@@ -53,11 +67,17 @@ struct VolumeControls: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if !layers.isEmpty {
                 Picker("Cell size",selection:Binding(get:{ spacing },set:{ step in
-                    commit(VolumeStack(cellM:step,layers:layers),action:"Change volume spacing")
+                    commit(VolumeStack(cellM:step,layers:layers,mesher:mesher),action:"Change volume spacing")
                 })) {
                     ForEach([0.25,0.5,1.0,2.0],id:\.self) { cell in
                         Text(verbatim:cell.formatted()+" m").tag(cell)
                     }
+                }
+                Picker("Mesher",selection:Binding(get:{ mesher ?? .surfaceNets },set:{ method in
+                    commit(VolumeStack(cellM:spacing,layers:layers,mesher:method),action:"Change volume mesher")
+                })) {
+                    Text("Dual contouring").tag(VolumeStack.Mesher.dualContouring)
+                    Text("Surface nets").tag(VolumeStack.Mesher.surfaceNets)
                 }
                 ForEach(layers.indices,id:\.self) { index in
                     row(index,layers[index])
@@ -67,6 +87,10 @@ struct VolumeControls: View {
             Button("Add volume layer",systemImage:"plus") { edit(nil) }.disabled(layers.count >= 32)
             if layers.isEmpty {
                 if width == 256 {
+                    Button("Try three caves",systemImage:"mountain.2.fill") {
+                        if let url = Bundle.main.url(forResource:"ThreeCaves",withExtension:"json") { load(url) }
+                        else { issue = String(localized:"Cave example unavailable.") }
+                    }
                     Button("Try the cave example",systemImage:"mountain.2") {
                         if let url = Bundle.main.url(forResource:"Caves",withExtension:"json") { load(url) }
                         else { issue = String(localized:"Cave example unavailable.") }
@@ -81,7 +105,7 @@ struct VolumeControls: View {
                 guard value.original == document.project.volume else { throw StudioError(String(localized:"The stack changed. Reopen the layer.")) }
                 var updated = layers
                 if let i = value.index { updated[i] = value.layer } else { updated.append(value.layer) }
-                let stack = VolumeStack(cellM:spacing,layers:updated)
+                let stack = VolumeStack(cellM:spacing,layers:updated,mesher:mesher)
                 try stack.validate(width:width+1)
                 commit(stack,action:value.index == nil ? "Add volume layer" : "Edit volume layer")
             }
@@ -111,7 +135,7 @@ struct VolumeControls: View {
         var next = layers
         guard next.indices.contains(index) else { return }
         body(&next)
-        commit(next.isEmpty ? nil : VolumeStack(cellM:spacing,layers:next),action:action)
+        commit(next.isEmpty ? nil : VolumeStack(cellM:spacing,layers:next,mesher:mesher),action:action)
     }
 
     private func load(_ url: URL) {
@@ -141,6 +165,9 @@ struct VolumeControls: View {
                 Text(LocalizedStringKey(layer.operation == .carve ? "Carve" : "Add")).bold()
                 Text(LocalizedStringKey(layer.shape == .sphere ? "Sphere" : layer.shape == .tunnel ? "Tunnel" : "Box"))
                 Spacer()
+                if layer.noise != nil {
+                    Image(systemName:"waveform.path").accessibilityLabel("Noise displacement").help("Noise displacement")
+                }
             }
             HStack {
                 Button("Edit…") { edit(i) }
@@ -216,6 +243,25 @@ private struct VolumeEditor: View {
                     Text("Radius (m)")
                     TextField("Radius (m)",value:$draft.radius,format:.number).labelsHidden().frame(width:110)
                 }
+            }
+            Toggle("Noise displacement",isOn:$draft.displaced)
+            if draft.displaced {
+                HStack {
+                    VStack(alignment:.leading) {
+                        Text("Amplitude (m)")
+                        TextField("Amplitude (m)",value:$draft.amplitude,format:.number).labelsHidden()
+                    }
+                    VStack(alignment:.leading) {
+                        Text("Wavelength (m)")
+                        TextField("Wavelength (m)",value:$draft.wavelength,format:.number).labelsHidden()
+                    }
+                    VStack(alignment:.leading) {
+                        Text("Noise seed")
+                        TextField("Noise seed",value:$draft.seed,format:.number.grouping(.never)).labelsHidden()
+                    }
+                }.textFieldStyle(.roundedBorder).monospacedDigit()
+                Text("Amplitude can reach half the smallest radius or half extent. Use a wavelength of at least two cells.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Stepper(value:$draft.material,in:1...255) {
                 HStack { Text("Material"); Text(verbatim:String(draft.material)).monospacedDigit() }

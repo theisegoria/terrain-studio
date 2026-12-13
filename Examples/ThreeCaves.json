@@ -1,0 +1,16 @@
+{
+  "cellM": 1,
+  "mesher": "dualContouring",
+  "layers": [
+    {"operation":"add","shape":"sphere","material":1,"points":[[128,34,91]],"radius":10,"noise":{"amplitudeM":1.2,"wavelengthM":5,"seed":73}},
+    {"operation":"add","shape":"box","material":3,"points":[[124,37,92]],"halfExtents":[8,2,8],"noise":{"amplitudeM":0.6,"wavelengthM":4,"seed":21}},
+    {"operation":"carve","shape":"tunnel","material":2,"points":[[113,30,91],[128,30,92],[134,30,100],[130,30,110]],"radius":3.25,"noise":{"amplitudeM":0.8,"wavelengthM":5,"seed":14}},
+    {"operation":"carve","shape":"sphere","material":2,"points":[[131,30,95]],"radius":4.5},
+    {"operation":"add","shape":"sphere","material":3,"points":[[84,38,140]],"radius":12,"noise":{"amplitudeM":1.5,"wavelengthM":6,"seed":29}},
+    {"operation":"carve","shape":"tunnel","material":2,"points":[[104,37,140],[84,37,140],[78,37,132]],"radius":4,"noise":{"amplitudeM":1,"wavelengthM":4,"seed":92}},
+    {"operation":"carve","shape":"sphere","material":2,"points":[[81,37,136]],"radius":6},
+    {"operation":"add","shape":"sphere","material":1,"points":[[178,31,175]],"radius":13,"noise":{"amplitudeM":2,"wavelengthM":6,"seed":104}},
+    {"operation":"carve","shape":"tunnel","material":2,"points":[[155,29,175],[174,29,175],[181,29,183],[172,29,195]],"radius":4,"noise":{"amplitudeM":1,"wavelengthM":6,"seed":157}},
+    {"operation":"carve","shape":"sphere","material":2,"points":[[178,29,178]],"radius":6}
+  ]
+}

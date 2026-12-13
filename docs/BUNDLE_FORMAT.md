@@ -35,7 +35,7 @@ terrain-studio volume-check Caves.terrain
 
 ### Authoring rules
 
-The optional project key `volume` contains the same object as the rules file. Choose `cellM` from 0.25, 0.5, 1 or 2 metres. The default is 0.5 m. The ordered `layers` array holds up to 32 entries. A layer has an `operation` of `add` or `carve`, a `shape`, a `material` slot from 1 through 255 and a `points` array of [X, Y, Z] world positions in metres with Y up. Omitting `enabled` turns the layer on.
+The optional project key `volume` contains the same object as the rules file. Choose `cellM` from 0.25, 0.5, 1 or 2 metres. The file default is 0.5 m. For a new stack the editor suggests 0.5 m on small maps, 1 m on the 257-sample demo or 2 m on larger maps to leave room for steep faces. The ordered `layers` array holds up to 32 entries. A layer has an `operation` of `add` or `carve`, a `shape`, a `material` slot from 1 through 255 and a `points` array of [X, Y, Z] world positions in metres with Y up. Omitting `enabled` turns the layer on.
 
 | Shape | Points | Size |
 |---|---|---|
@@ -45,7 +45,23 @@ The optional project key `volume` contains the same object as the rules file. Ch
 
 Keep successive points at least one micrometre apart and centre heights within ±1,024 m. Radii and half extents range from half a cell to 128 m. Keep the full shape at least one cell inside the map perimeter in X and Z. Features close to the sampling limit can disappear or change topology. Use several cells across a passage and inspect the result at export resolution.
 
-The preview and exporter limit the map span to 512 volume cells per side, candidate bricks to 4,096, shape or segment evaluations to 48 million and the mesh to 900,000 vertices and 900,000 triangles. Increase the cell size or reduce the terrain extent if these limits are exceeded. A stack with no enabled layers retains all previous bundle bytes. An active stack with no changed dense samples fails export.
+The preview and exporter limit the map span to 512 volume cells per side, candidate bricks to 4,096, estimated evaluation cost to 48 million units (one per primitive or segment plus eight for each displaced layer at each candidate node) and the mesh to 900,000 vertices and 900,000 triangles. Increase the cell size or reduce the terrain extent if these limits are exceeded. A stack with no enabled layers retains all previous bundle bytes. An active stack with no changed dense samples fails export.
+
+### Displacement and reconstruction
+
+New stacks may store `mesher` as `dualContouring` or `surfaceNets`. The index in `volume/bricks.json` repeats this optional field. Missing means the original surface nets for byte-compatible replay of earlier 1.3 data. New editor stacks select dual contouring. The binary sample arrays, material slots, checksums, glTF structure and transport file list keep their 1.3 encodings. Older tools can still display the combined mesh. Use a current reader for editing or exact replay of the new recipes.
+
+Any sphere, box or tunnel can include a `noise` object with `amplitudeM`, `wavelengthM` and an unsigned 32-bit `seed`. For example, `"noise":{"amplitudeM":0.8,"wavelengthM":4,"seed":73}` displaces a surface by at most 0.8 m. Amplitude must be positive and no larger than 16 m or half the smallest radius or half extent. Wavelength ranges from two cells to 256 m. Include the amplitude in the perimeter clearance. Omit the object for a smooth primitive. Disabled layers contribute no displacement.
+
+At each world-space sample, divide the position in metres by the wavelength. Evaluate seeded 3D value noise at the eight surrounding integer coordinates. Interpolate first in X, then Y, then Z with the quintic weight `t³(6t² − 15t + 10)`. Subtract the noise value times the amplitude from the primitive distance before applying the ordered addition or carving operation. This displaces the implicit surface on either operation. As with any overlap, the result need not be a Euclidean distance. The stored samples and mesh are authoritative for consumers. To reproduce the lattice values, use unsigned 32-bit words with wrapping multiplication, logical shifts and two’s-complement conversion of negative coordinates. The [Swift implementation](../Sources/Kit/VolumeNoise.swift) uses these operations.
+
+```text
+a = seed XOR (x × 0x9e3779b1) XOR (y × 0x85ebca77) XOR (z × 0xc2b2ae3d)
+a = (a XOR (a >> 16)) × 0x7feb352d
+a = (a XOR (a >> 15)) × 0x846ca68b
+a = a XOR (a >> 16)
+value = Double(a) × (2 / 4294967295) − 1
+```
 
 ### Reading the field
 
@@ -67,21 +83,47 @@ Divide by `cellM`, clamp to ±3 cells, multiply by 8192 and round to nearest wit
 
 `scene.gltf` contains a single combined surface with embedded Float32 XYZ positions and UInt32 triangle indices grouped by material. Read `extras.materialSlot` on each material to recover the original slot. Slot 0 is ground. The three example colours repeat for additional slot IDs. The preview uses the same ground solve, surface and colours. The height profile remains a ground-only view.
 
-Surface nets place a vertex at the mean of the cell's edge crossings. Ambiguous faces split around the solid corners. The map perimeter is intentionally open. Only isolated closed components can be checked against enclosed analytic volume.
+Dual contouring reconstructs Hermite data from the quantised field. Each crossed edge supplies a linearly interpolated zero and a normal interpolated from central differences at both endpoints. With unit normals `n`, local intersections `p` and their centroid `c`, solve the three-variable quadratic error function `Σ(n·(x−p))² + 0.01 |x−c|²`. Clamp each component to [1/1024, 1−1/1024] inside the cell to avoid coincident vertices. Surface nets use the centroid directly. Both methods connect the four cells around a sign change and split ambiguous faces around the solid corners.
 
-The closed-shape tests used a 3.2 m radius and a 6 m capsule segment. Each tested closed edge had two oppositely wound incident triangles. The maximum vertex error is the distance of a generated vertex to the analytic shape, measured across both fixtures.
+The map perimeter remains open. The [marching cubes reference](../Tests/KitTests/MarchingCubesReference.swift) independently generates all 256 sign cases using cube-face connectivity. It shares edge vertices between cells and triangulates each crossing loop. Tests compare both methods on the same isolated closed sphere and capsule, using a 3.2 m radius and a 6 m capsule segment. Every tested closed edge had two oppositely wound incident triangles. The maximum vertex error measures the greatest distance to either analytic surface.
 
-| Cell size | Sphere volume (m³) | Capsule volume (m³) | Maximum vertex error (m) |
-|---|---:|---:|---:|
-| 1 m | 122.283 | 308.430 | 0.108904 |
-| 0.5 m | 133.452 | 324.690 | 0.028288 |
-| 0.25 m | 136.304 | 328.888 | 0.007226 |
-| Analytic | 137.258 | 330.278 | 0 |
+| Method | Cell size | Sphere volume (m³) | Capsule volume (m³) | Maximum vertex error (m) |
+|---|---:|---:|---:|---:|
+| Dual contouring | 1 m | 138.747 | 331.797 | 0.097038 |
+| Dual contouring | 0.5 m | 137.667 | 330.829 | 0.026931 |
+| Dual contouring | 0.25 m | 137.357 | 330.391 | 0.006926 |
+| Marching cubes | 1 m | 129.243 | 318.373 | 0.037945 |
+| Marching cubes | 0.5 m | 135.255 | 327.301 | 0.009447 |
+| Marching cubes | 0.25 m | 136.757 | 329.541 | 0.002419 |
+| Analytic | — | 137.258 | 330.278 | 0 |
 
-Run `swift test -j 3 --filter volume` for the analytic, topology, preview, compatibility and corruption checks. The sample at 1 m produced 37 dense bricks, 133,679 vertices and 265,876 triangles. These measurements apply to the included fixtures. Inspect thin features and difficult intersections separately.
+Both methods converged on these fixtures. Dual contouring yielded smaller volume errors. Marching cubes placed individual vertices closer to the curved surfaces. The signed samples themselves were within 0.000031 m of the analytic sphere and capsule distances at 0.5 m spacing inside the narrow band. Inspect thin features and complex intersections separately.
 
 ### Repeating the cave checks
 
-Run `script/test_caves.sh` to compare direct and saved project exports, undo and redo an import, replay the volume and inspect its simulation ticket in a private C99 host. For an end-to-end check, pass the paths to the Terrain and Voxel executables in that order. The combined surface from the bundle, the glTF and a saved viewer project each produced the same 128,512 occupied voxels on the one-metre fixture.
+Run `swift test -j 3 --filter volume` for signed distances, seeded displacement, topology, preview, compatibility and corruption tests. Without a mesher field, the [original example](../Examples/Caves.json) produces the same 37 bricks, 133,679 vertices and 265,876 triangles as before. The release comparison checked all 60 files byte for byte over the plain, water, scatter and original cave samples.
 
-Run `script/test_volume_preview.sh` for an offscreen Metal check. The test compiles the app renderer with a test entry point, verifies four camera views and measures 240 fixed and 240 orbit draws after 12 warm-ups. The reference run used the included cave sample at 2560 × 1440 with 4× multisampling on an Apple M5. Building the preview took 128.74 ms. The one-time vertex upload took 3.23 ms and the first frame took 18.96 ms. Warmed wall-time p95 was 2.89 ms for fixed views and 2.95 ms for orbiting. These numbers cover camera changes with an unchanged mesh. Live editing, a three-cave workload and display pacing still need separate measurements.
+[ThreeCaves.json](../Examples/ThreeCaves.json) uses ten layers at 1 m. Tests sample all three tunnel centrelines from open entrances through the outcrops and check that each chamber has air at its centre and a solid roof. Its combined glTF contains 153 dense bricks’ worth of edits, 137,497 vertices and 273,572 triangles. The exported triangle audit counted 409,540 oppositely paired edges, 1,636 map perimeter edges and zero degenerate triangles.
+
+```sh
+terrain-studio volume Examples/Sample.terrainproject --rules Examples/ThreeCaves.json --out Three.terrain
+terrain-studio volume-check Three.terrain
+TERRAIN_CAVES_FIXTURE=ThreeCaves script/test_caves.sh
+script/test_volume_preview.sh
+```
+
+The cave script compares direct and saved project exports, undoes and redoes an import, replays the volume and inspects its simulation ticket in a private C99 host. Pass the paths to the Terrain and Voxel executables in that order for the optional end-to-end check. With the original `Caves` fixture, the combined surface from the bundle, the glTF and a saved viewer project each produced the same 128,512 occupied voxels.
+
+### Three-cave Metal measurement
+
+The viewport probe uses the app's renderer, shaders and vertex buffer with a 2560 × 1440 offscreen target and 4× multisampling. On an Apple M5 running macOS 27.2.1, building the three-cave preview took 299.755 ms, the one-time upload took 3.446 ms and the first draw took 30.669 ms. Four camera angles gave distinct pixel checksums. A repeat of the initial view matched exactly.
+
+After 12 warm-up draws, the probe measured wall time from camera update through GPU completion. A separate orbit submitted at 60 Hz counted each completion against the next absolute deadline, including scheduling delays. All 180 paced draws met their deadlines on this run.
+
+| Camera motion | Draws | Median (ms) | p95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|---:|
+| Four fixed angles | 240 | 1.805 | 1.869 | 2.039 |
+| Continuous orbit | 240 | 1.794 | 1.924 | 3.293 |
+| Paced orbit | 180 | 3.321 | 3.452 | 7.545 |
+
+These timings measure camera motion with the uploaded mesh unchanged. Input handling, SwiftUI updates, display presentation and recomputing edits are outside the timed draws. Run `script/test_volume_preview.sh Caves` to check the original example separately.

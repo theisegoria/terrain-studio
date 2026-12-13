@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Surface nets: one vertex at the centroid of a cell's zero crossings.
+/// A Hermite QEF locates dual vertices. Earlier recipes retain surface nets.
 /// A separate, bounded dual grid joins four such vertices per sign change.
 struct VolumeMesh {
     typealias I = VolumeField.I
@@ -26,17 +26,27 @@ struct VolumeMesh {
             guard points.count < 900_000 else { throw limit }
             let samples = corners.map { field.sample(lower &+ $0).code }
             var sum = V.zero, count = 0
+            var planes = HermiteCell()
             for (a,b) in edges where (samples[a] <= 0) != (samples[b] <= 0) {
                 // Zero belongs to the solid. A half-quantum bias avoids duplicate
                 // vertices at exact corners without changing any sign decision.
                 let pa = V(corners[a]), pb = V(corners[b])
                 let wa = max(0.5,Double(abs(samples[a])))
                 let wb = max(0.5,Double(abs(samples[b])))
-                sum += pa+(pb-pa)*(wa/(wa+wb))
+                let fraction = wa/(wa+wb)
+                let crossing = pa+(pb-pa)*fraction
+                sum += crossing
+                if field.reconstruction == .dualContouring {
+                    let initial = field.gradient(at:lower &+ corners[a])
+                    let final = field.gradient(at:lower &+ corners[b])
+                    planes.add(point:crossing,normal:initial+(final-initial)*fraction)
+                }
                 count += 1
             }
             guard count > 0 else { throw StudioError("Volume edge has no matching crossing cell.") }
-            var position = V(lower)+sum/Double(count)
+            let centroid = sum/Double(count)
+            let local = field.reconstruction == .dualContouring ? planes.vertex(around:centroid) : centroid
+            var position = V(lower)+local
             // A one-cell ghost ring clips the open map neatly to its perimeter.
             position.x = max(0,min(Double(span),position.x))
             position.z = max(0,min(Double(span),position.z))

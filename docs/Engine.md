@@ -61,9 +61,9 @@ An export creates a new directory. Choose an unused name to avoid replacing earl
 | wetness.u8, protected.u8 | Relative drainage intensity and binary protection |
 | rivers.json | Array of polylines segmented at confluences, each point given by [X, Z] |
 | lakes.json | Inclusive row spans [Z, first X, last X, water level in cm] |
-| scene.gltf | Embedded 65 × 65 surface mesh in world metres with Y up |
+| scene.gltf | Embedded 65 × 65 surface or the combined volume mesh in world metres with Y up |
 
-The glTF mesh samples the full solve every `meshStep` cells. Use the rasters for full-resolution heights. To verify an independent C++23 solve against the bundle, run the following from this repository.
+The standard glTF mesh samples the full solve every `meshStep` cells. When [volume edits](BUNDLE_FORMAT.md#optional-caves-and-overhangs-in-13) are active, `meshStep` gives the volume spacing in metres and the glTF contains the combined surface. Use the rasters for full-resolution heights. To verify an independent C++23 solve against the bundle, run the following from this repository.
 
 ```sh
 swift test

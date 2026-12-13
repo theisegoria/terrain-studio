@@ -70,7 +70,15 @@ mkdir -p build
 
 ## Sculpt a cave
 
-Open the built-in river valley. Select **Caves and overhangs → Try the cave example**. Drag to orbit the outcrop and compare **Ground only** with **Volume surface**. Edit a layer, change its material or move it in the stack. Use **Add volume layer** for a sphere, box or tunnel. Positions and sizes are in metres, with Y up. The cave sample uses the 257 × 257 grid.
+Open the built-in river valley and choose **Caves and overhangs → Try three caves**. Drag to orbit the outcrops and compare **Ground only** with **Volume surface**. Edit a layer, change its material or move it in the stack. Choose **Add volume layer** for a sphere, box or tunnel. Positions and sizes are in metres, with Y up.
+
+Enable **Noise displacement** to roughen a surface. Set the amplitude in metres, the wavelength and a repeatable seed. **Mesher** switches between dual contouring and surface nets. **Try the cave example** still loads the original surface nets example. Both examples use the 257 × 257 river valley grid.
+
+```sh
+terrain-studio volume Examples/Sample.terrainproject --rules Examples/ThreeCaves.json --out Three.terrainproject
+terrain-studio export Three.terrainproject --out Three.terrain
+terrain-studio volume-check Three.terrain
+```
 
 The [Terrain 1.3 guide](docs/BUNDLE_FORMAT.md#optional-caves-and-overhangs-in-13) explains sparse distance bricks and command-line replay. Export includes a combined mesh and preserves the original elevation raster for water, erosion and scatter. For a volume-aware octree, use a Voxel Octree Baker build that accepts Terrain 1.3. Older column readers reject these bundles.
 

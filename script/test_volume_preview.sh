@@ -27,7 +27,7 @@ trap finish EXIT
     df -Pk .
     du -sk "$cache" build/validation
     xcrun swiftc --version
-    shasum -a 256 App/Viewport.swift App/Scene.metal Examples/{Caves.json,Sample.terrainproject} \
+    shasum -a 256 App/Viewport.swift App/Scene.metal Examples/{Caves.json,ThreeCaves.json,Sample.terrainproject} \
         Tests/Runtime/VolumePreview.swift Runtime/* Sources/Kit/*.swift
 } > "$run/inputs.log"
 build() {
@@ -40,4 +40,4 @@ build() {
         -L "$cache" -lStudioKit -o "$cache/probe" "$cache/TestRenderer.swift"
 }
 build 2>&1 | tee "$run/build.log"
-"$cache/probe" 2>&1 | tee "$run/frames.log"
+"$cache/probe" "${1:-ThreeCaves}" 2>&1 | tee "$run/frames.log"

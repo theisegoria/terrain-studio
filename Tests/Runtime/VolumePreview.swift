@@ -146,7 +146,23 @@ extension Renderer {
         try requireOK(vertices === buffer,"The GPU buffer changed.")
         Frame.report("fixed-combined",fixed)
         Frame.report("orbit",orbit)
-        print("PASS. Camera-only offscreen draws. No measurement of input latency, SwiftUI, display pacing, interactive editing or additional caves.")
+        // Separately pace three seconds of camera changes. Count actual command
+        // completions against absolute deadlines, including scheduler wake-up lag.
+        var paced = [Frame](), late = 0
+        let startNS = nowNS()
+        for n in 0..<180 {
+            let schedule = startNS + UInt64(n)*1_000_000_000/60
+            let deadline = startNS + UInt64(n+1)*1_000_000_000/60
+            let current = nowNS()
+            if current < schedule { Thread.sleep(forTimeInterval:Double(schedule-current)/1e9) }
+            let t = 2*Double.pi*Double(n)/180
+            paced.append(try render(Camera(yaw:Studio.yaw+t,pitch:0.6+0.35*sin(2*t),zoom:1.03)))
+            if nowNS() > deadline { late += 1 }
+        }
+        let elapsed = msSince(startNS)
+        Frame.report("paced-orbit",paced)
+        print("60 Hz offscreen schedule: \(180-late)/180 on time. Elapsed at last GPU completion \(pretty(elapsed)) ms.")
+        print("PASS. Camera-only offscreen draws. No measurement of input latency, SwiftUI, display pacing or interactive editing.")
     }
 }
 
@@ -155,13 +171,17 @@ extension Renderer {
         do {
             let base = URL(fileURLWithPath:"Examples",isDirectory:true)
             var p = try Project.read(Data(contentsOf:base.appendingPathComponent("Sample.terrainproject")))
-            p.volume = try JSONDecoder().decode(VolumeStack.self,from:Data(contentsOf:base.appendingPathComponent("Caves.json")))
+            let name = CommandLine.arguments.dropFirst().first ?? "ThreeCaves"
+            guard ["Caves","ThreeCaves"].contains(name) else { throw StudioError("Unknown cave fixture.") }
+            print("Fixture \(name).json")
+            p.volume = try JSONDecoder().decode(VolumeStack.self,from:Data(contentsOf:base.appendingPathComponent(name+".json")))
             let t = nowNS()
             let preview = try Engine.volumePreview(p)
             let duration = msSince(t)
             print("volumePreviewMS=\(pretty(duration)) complete Export-equivalent solve, sparse field, surface extraction, colours, preview mesh and metrics")
             print(preview.metrics.map { $0.0+"="+$0.1 }.joined(separator:" "))
-            try requireOK(preview.mesh.vertices.count == 265876*3,"Unexpected Caves.json geometry.")
+            let expected = name == "Caves" ? 265876 : 273572
+            try requireOK(preview.mesh.vertices.count == expected*3,"Unexpected cave geometry.")
             try Renderer().probe(preview)
         } catch {
             print("FAIL \(error.localizedDescription)")

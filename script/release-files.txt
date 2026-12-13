@@ -6,6 +6,7 @@ Examples/Interop/README.md
 Examples/Interop/check.cpp
 Examples/Interop/run.sh
 Examples/Sample.terrainproject
+Examples/ThreeCaves.json
 Examples/Water/crater.c
 Examples/receiver.c
 LICENSE

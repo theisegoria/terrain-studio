@@ -79,6 +79,9 @@ private func measuredVolume(_ mesh: VolumeMesh, center: P) throws -> Double {
         let p = P(mesh.positions[Int(a)])-center
         let q = P(mesh.positions[Int(b)])-center
         let r = P(mesh.positions[Int(c)])-center
+        guard simd_length_squared(simd_cross(q-p,r-p)) > 1e-22 else {
+            throw StudioError("Degenerate analytic fixture triangle.")
+        }
         sum += simd_dot(p,simd_cross(q,r))/6
     }
     #expect(!edges.isEmpty && edges.values.allSatisfy { $0 == (2,0) })
@@ -92,24 +95,29 @@ private func measuredVolume(_ mesh: VolumeMesh, center: P) throws -> Double {
         let layer = VolumeLayer(operation:.add,shape:length == 0 ? .sphere : .tunnel,material:1,
                                 points:length == 0 ? [center] : [a,b],radius:r)
         let expected = 4*Double.pi*r*r*r/3+Double.pi*r*r*length
-        var prior = Double.infinity
+        var previous = [Double.infinity, Double.infinity]
         for cell in [1.0,0.5,0.25] {
             let field = try volumeMap([layer],cell:cell)
-            let mesh = try VolumeMesh.build(field)
-            let volume = try measuredVolume(mesh,center:center)
-            let error = abs(volume-expected)
-            let shape = try #require(mesh.triangles[1])
-            var peak = 0.0
-            for id in Set(shape) {
-                let p = P(mesh.positions[Int(id)])
-                let q = P(min(b.x,max(a.x,p.x)),center.y,center.z)
-                peak = max(peak,abs(simd_distance(p,q)-r))
+            let margin = P(repeating:r+cell)
+            let reference = try MarchingCubesReference.extract(field,minCorner:a-margin,maxCorner:b+margin)
+            let dual = try VolumeMesh.build(field)
+            for (i, mesh) in [dual,reference].enumerated() {
+                let volume = try measuredVolume(mesh,center:center)
+                let error = abs(volume-expected)
+                let shape = try #require(mesh.triangles[1])
+                var peak = 0.0
+                for id in Set(shape) {
+                    let p = P(mesh.positions[Int(id)])
+                    let q = P(min(b.x,max(a.x,p.x)),center.y,center.z)
+                    peak = max(peak,abs(simd_distance(p,q)-r))
+                }
+                let method = i == 0 ? "Dual contouring" : "Marching cubes"
+                print("\(method) · \(layer.shape) · \(cell) m · \(shape.count/3) triangles · \(volume)/\(expected) m³ · peak \(peak) m")
+                #expect(error < previous[i] && peak < cell/2)
+                previous[i] = error
             }
-            print("Closed \(layer.shape) · \(cell) m · \(shape.count/3) triangles · \(volume)/\(expected) m³ · peak \(peak) m")
-            #expect(error < prior && peak < cell/2)
-            prior = error
         }
-        #expect(prior/expected < 0.01)
+        #expect(previous.allSatisfy { $0/expected < 0.01 })
     }
 }
 
@@ -230,9 +238,19 @@ private func measuredVolume(_ mesh: VolumeMesh, center: P) throws -> Double {
     let shape = VolumeLayer(operation:.add,shape:.sphere,material:2,points:[P(15,10,15)],radius:4)
     let field = try VolumeField(heights:h,size:65,stack:VolumeStack(cellM:1,layers:[shape]))
     let surface = try VolumeMesh.build(field)
+    try checkTerrainSurface(surface,span:64)
+}
+
+private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
     var edges = [UInt64:(Int,Int)]()
     for tri in surface.triangles.values {
         for i in stride(from:0,to:tri.count,by:3) {
+            let a = P(surface.positions[Int(tri[i])])
+            let b = P(surface.positions[Int(tri[i+1])])
+            let c = P(surface.positions[Int(tri[i+2])])
+            guard simd_length_squared(simd_cross(b-a,c-a)) > 1e-22 else {
+                throw StudioError("Degenerate terrain triangle.")
+            }
             for j in 0...2 {
                 let a = tri[i+j], b = tri[i+(j+1)%3]
                 let key = (UInt64(min(a,b))<<32) | UInt64(max(a,b))
@@ -245,7 +263,98 @@ private func measuredVolume(_ mesh: VolumeMesh, center: P) throws -> Double {
     for (key,pair) in edges {
         if pair == (2,0) { continue }
         let a = surface.positions[Int(key>>32)], b = surface.positions[Int(key&0xffff_ffff)]
-        if pair.0 != 1 || ![0,2].contains(where:{ a[$0] == b[$0] && (a[$0] == 0 || a[$0] == 64) }) { bad += 1 }
+        if pair.0 != 1 || ![0,2].contains(where:{ a[$0] == b[$0] && (a[$0] == 0 || a[$0] == span) }) { bad += 1 }
     }
     #expect(bad == 0)
+}
+
+@Test func volumeThreeCavesHaveOpenPassagesAndSolidRoofs() throws {
+    let repo = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let examples = repo.appendingPathComponent("Examples")
+    let project = try Project.read(Data(contentsOf:examples.appendingPathComponent("Sample.terrainproject")))
+    let stack = try JSONDecoder().decode(VolumeStack.self,from:Data(contentsOf:examples.appendingPathComponent("ThreeCaves.json")))
+    #expect(stack.reconstruction == .dualContouring)
+    let terrain = try Landscape(project,size:257)
+    let field = try VolumeField(heights:terrain.height,size:257,stack:stack)
+    let tunnels = stack.active.filter { $0.operation == .carve && $0.shape == .tunnel }
+    #expect(tunnels.count == 3)
+    for path in tunnels {
+        let entry = SIMD3<Int>(path.points[0])
+        #expect(field.groundHeight(entry) < Double(entry.y)-3)
+        for (from,to) in zip(path.points,path.points.dropFirst()) {
+            let steps = Int(ceil(simd_length(to-from)*2))
+            for i in 0...steps {
+                let p = from+(to-from)*(Double(i)/Double(steps))
+                let node = SIMD3<Int>(p.rounded(.toNearestOrAwayFromZero))
+                #expect(!field.sample(node).inside)
+            }
+        }
+    }
+    let chambers = stack.active.filter { $0.operation == .carve && $0.shape == .sphere }
+    #expect(chambers.count == 3)
+    for room in chambers {
+        let centre = SIMD3<Int>(room.points[0])
+        #expect(!field.sample(centre).inside)
+        #expect(field.sample(centre &+ [0,7,0]).inside)
+    }
+    let mesh = try VolumeMesh.build(field)
+    #expect(field.bricks.count == 153 && mesh.positions.count == 137_497 && mesh.count == 273_572)
+    try checkTerrainSurface(mesh,span:256)
+}
+
+@Test func volumeNoiseIsBoundedRepeatableAndAppliedToBothOperations() throws {
+    let effect = VolumeNoise(amplitudeM:0.75,wavelengthM:3,seed:42)
+    let changed = VolumeNoise(amplitudeM:0.75,wavelengthM:3,seed:43)
+    let center = P(22,14,22)
+    func sphere(_ operation: VolumeLayer.Operation, _ noise: VolumeNoise?) -> VolumeLayer {
+        VolumeLayer(operation:operation,shape:.sphere,material:2,points:[center],radius:5,noise:noise)
+    }
+    let first = try volumeMap([sphere(.add,effect)])
+    let rerun = try volumeMap([sphere(.add,effect)])
+    let alternate = try volumeMap([sphere(.add,changed)])
+    let smooth = try volumeMap([sphere(.add,nil)])
+    let cut = try volumeMap([sphere(.carve,effect)],ground:3000)
+    #expect(first.bricks == rerun.bricks && first.distances == rerun.distances)
+    #expect(first.distances != alternate.distances && first.distances != smooth.distances)
+    var differences = 0
+    for z in 32...56 { for y in 16...40 { for x in 32...56 {
+        let node = SIMD3(x,y,z), p = P(node)*0.5
+        let distance = simd_distance(p,center)-5
+        guard abs(distance) < 0.65 else { continue }
+        let offset = effect.displacement(p)
+        let sample = first.sample(node)
+        guard abs(offset) <= 0.75, sample.code == -cut.sample(node).code,
+              abs(Double(sample.code)/16384-(distance-offset)) <= 1.0/32768+1e-10 else {
+            throw StudioError("Invalid displaced sphere or reversed carve.")
+        }
+        if sample.inside != smooth.sample(node).inside { differences += 1 }
+    }}}
+    #expect(differences > 50)
+    let encoder = JSONEncoder()
+    let stack = VolumeStack(layers:[sphere(.add,effect)])
+    #expect(try JSONDecoder().decode(VolumeStack.self,from:encoder.encode(stack)) == stack)
+    for bad in [
+        VolumeNoise(amplitudeM:0,wavelengthM:2,seed:1), VolumeNoise(amplitudeM:3,wavelengthM:2,seed:1),
+        VolumeNoise(amplitudeM:1,wavelengthM:0.9,seed:1), VolumeNoise(amplitudeM:.nan,wavelengthM:3,seed:1),
+        VolumeNoise(amplitudeM:1,wavelengthM:257,seed:1)
+    ] {
+        #expect(throws:StudioError.self) { try VolumeStack(layers:[sphere(.add,bad)]).validate(width:65) }
+    }
+    let edge = VolumeLayer(operation:.add,shape:.box,material:1,points:[P(3,10,10)],halfExtents:P(2,2,2),noise:effect)
+    #expect(throws:StudioError.self) { try VolumeStack(layers:[edge]).validate(width:65) }
+}
+
+@Test func volumeLegacyMesherSelectionAndHermiteCorner() throws {
+    let legacy = try JSONDecoder().decode(VolumeStack.self,from:Data(#"{"layers":[]}"#.utf8))
+    #expect(legacy.reconstruction == .surfaceNets)
+    #expect(!String(decoding:try JSONEncoder().encode(legacy),as:UTF8.self).contains("mesher"))
+    #expect(VolumeStack(layers:[]).reconstruction == .dualContouring)
+    var qef = HermiteCell()
+    qef.add(point:P(0.75,0.2,0.3),normal:P(1,0,0))
+    qef.add(point:P(0.21,0.25,0.18),normal:P(0,1,0))
+    qef.add(point:P(0.14,0.27,0.5),normal:P(0,0,1))
+    let centroid = P(0.37,0.24,0.33)
+    let v = qef.vertex(around:centroid)
+    #expect(simd_distance(v,P(0.75,0.25,0.5)) < 0.005)
+    #expect(simd_distance(v,centroid) > 0.4)
 }

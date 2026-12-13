@@ -13,9 +13,11 @@ public struct VolumeLayer: Codable, Sendable, Equatable {
     public let radius: Double?
     public let halfExtents: SIMD3<Double>?
     public let enabled: Bool?
+    public let noise: VolumeNoise?
 
     public init(operation: Operation, shape: Shape, material: UInt8, points: [SIMD3<Double>],
-                radius: Double? = nil, halfExtents: SIMD3<Double>? = nil, enabled: Bool? = nil) {
+                radius: Double? = nil, halfExtents: SIMD3<Double>? = nil, enabled: Bool? = nil,
+                noise: VolumeNoise? = nil) {
         self.operation = operation
         self.shape = shape
         self.material = material
@@ -23,9 +25,16 @@ public struct VolumeLayer: Codable, Sendable, Equatable {
         self.radius = radius
         self.halfExtents = halfExtents
         self.enabled = enabled
+        self.noise = noise
     }
 
     func distance(_ p: SIMD3<Double>) -> Double {
+        let d = primitiveDistance(p)
+        guard let noise else { return d }
+        return d-noise.displacement(p)
+    }
+
+    private func primitiveDistance(_ p: SIMD3<Double>) -> Double {
         switch shape {
         case .sphere: return simd_length(p-points[0])-radius!
         case .box:
@@ -44,12 +53,19 @@ public struct VolumeLayer: Codable, Sendable, Equatable {
 }
 
 public struct VolumeStack: Codable, Sendable, Equatable {
+    public enum Mesher: String, Codable, Equatable, Sendable {
+        case surfaceNets, dualContouring
+    }
+
+    public var mesher: Mesher?
+    public var reconstruction: Mesher { mesher ?? .surfaceNets }
     public var cellM: Double?
     public var layers: [VolumeLayer]
     public var spacing: Double { cellM ?? 0.5 }
     public var active: [VolumeLayer] { layers.filter { $0.enabled != false } }
 
-    public init(cellM: Double? = nil, layers: [VolumeLayer]) {
+    public init(cellM: Double? = nil, layers: [VolumeLayer], mesher: Mesher? = .dualContouring) {
+        self.mesher = mesher
         self.cellM = cellM
         self.layers = layers
     }
@@ -76,9 +92,11 @@ public struct VolumeStack: Codable, Sendable, Equatable {
                 extent = half
             }
             guard (0..<3).allSatisfy({ (cell*0.5...128).contains(extent[$0]) }) else { throw invalid }
+            try layer.noise?.validate(cell:cell,radius:simd_reduce_min(extent))
+            let margin = cell + (layer.noise?.amplitudeM ?? 0)
             for (i,p) in layer.points.enumerated() {
-                guard abs(p.y) <= 1024, p.x-extent.x >= cell, p.z-extent.z >= cell,
-                      p.x+extent.x <= limit-cell, p.z+extent.z <= limit-cell,
+                guard abs(p.y) <= 1024, p.x-extent.x >= margin, p.z-extent.z >= margin,
+                      p.x+extent.x <= limit-margin, p.z+extent.z <= limit-margin,
                       i == 0 || simd_length_squared(p-layer.points[i-1]) >= 1e-12 else { throw invalid }
             }
         }
@@ -105,6 +123,7 @@ struct VolumeField {
     static let band: Int16 = 24576
     let width: Int
     let spacing: Double
+    let reconstruction: VolumeStack.Mesher
     let ground: [Double]
     let levels: [Int]
     private(set) var bricks = [Brick]()
@@ -132,6 +151,7 @@ struct VolumeField {
             throw StudioError("Enable a volume layer and use at most 512 volume cells across the map. Increase cell size.")
         }
         spacing = cell
+        reconstruction = stack.reconstruction
         width = span+1
         // Bilinear interpolation of the original centimetre raster. Store just
         // one elevation and one transition level per XZ sample, never a 3D slab.
@@ -153,9 +173,10 @@ struct VolumeField {
         levels = crossings
         var keys = Set<I>()
         let capacity = StudioError("Volume exceeds 4,096 candidate bricks or 48 million shape tests. Reduce the edit size or increase cell size.")
-        let shapeCost = active.reduce(0) { $0 + max(1,$1.points.count-1) }
+        let shapeCost = active.reduce(0) { $0 + max(1,$1.points.count-1) + ($1.noise == nil ? 0 : 8) }
         for layer in active {
-            let pad = (layer.halfExtents ?? D(repeating:layer.radius!)) + D(repeating:cell*3)
+            let reach = cell*3 + (layer.noise?.amplitudeM ?? 0)
+            let pad = (layer.halfExtents ?? D(repeating:layer.radius!)) + D(repeating:reach)
             for i in 0..<max(1,layer.points.count-1) {
                 let a = layer.points[i], b = layer.points[min(i+1,layer.points.count-1)]
                 let lo = I(floor((simd_min(a,b)-pad)/(8*cell)))
