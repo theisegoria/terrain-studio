@@ -14,6 +14,22 @@ Adjust relief and erosion passes, then switch to the flow view. Change the grid 
 
 Drag to orbit, use the zoom slider to inspect details, and double-click to reset the camera. Save the project to preserve the inputs. Export creates a separate runtime artifact.
 
+## Interoperability
+
+[One terrain, two consumers](Examples/Interop/README.md) exports a 65 × 65 landscape as glTF, trains an indirect-light field with Neural Light Studio and bakes 25 cm cells with Voxel Octree Baker. The optional C++ checker compares both runtime outputs against the source.
+
+## Xcode
+
+Open [TerrainStudio.xcodeproj](TerrainStudio.xcodeproj) directly. Select **My Mac** on Apple silicon. XcodeGen and a development team are unnecessary for local builds.
+
+| Shared scheme | What to run |
+| --- | --- |
+| `TerrainStudio` | ⌘R opens the editor. Choose File → Open Demo. ⌘U runs the kit tests. Product → Archive includes the CLI. |
+| `TerrainStudioCLI` | ⌘R runs `terrain-studio --help` in the debug console. Edit the Run arguments to try a command with an absolute sample path. |
+| `TerrainStudioTests` | ⌘U runs the Swift Testing suite without opening a document. |
+
+The static library target `TerrainStudioKit` contains the processing code used by all three schemes. It shares its sources with the Swift package. The checked-in project contains no machine-specific paths or signing team.
+
 ## Command line
 
 ```sh
@@ -30,7 +46,7 @@ mkdir -p build
 
 ## Verification
 
-Run `swift test` for package checks. On a Mac with a graphical login, `./script/test.sh` also builds the application, checks sample reproducibility and export, opens the sample in a dedicated instance and waits for a completed offscreen Metal frame and verified test process exit. Use a new output path for each export.
+Run `swift test` for package checks. Run `./script/verify_xcode.sh` to test all three shared schemes and compare the standalone and embedded commands. On a Mac with a graphical login, `./script/test.sh` also builds the application, checks sample reproducibility and export, opens the sample in a dedicated instance and waits for a completed offscreen Metal frame and verified test process exit. Use a new output path for each export.
 
 | Check | Evidence |
 | --- | --- |

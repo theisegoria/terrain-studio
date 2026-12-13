@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "572525B76A99824EEBB737F2"
-               BuildableName = "TerrainStudio.app"
+               BuildableName = "Terrain Studio.app"
                BlueprintName = "TerrainStudio"
                ReferencedContainer = "container:TerrainStudio.xcodeproj">
             </BuildableReference>
@@ -28,20 +28,41 @@
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
-      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      codeCoverageEnabled = "YES"
+      onlyGenerateCoverageForSpecifiedTargets = "YES">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "572525B76A99824EEBB737F2"
-            BuildableName = "TerrainStudio.app"
+            BuildableName = "Terrain Studio.app"
             BlueprintName = "TerrainStudio"
             ReferencedContainer = "container:TerrainStudio.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A5BABC4B780256C8849667E3"
+               BuildableName = "TerrainStudioTests.xctest"
+               BlueprintName = "TerrainStudioTests"
+               ReferencedContainer = "container:TerrainStudio.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>
+      <CodeCoverageTargets>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "3004FA9586939B74015D3D9E"
+            BuildableName = "libTerrainStudioKit.a"
+            BlueprintName = "TerrainStudioKit"
+            ReferencedContainer = "container:TerrainStudio.xcodeproj">
+         </BuildableReference>
+      </CodeCoverageTargets>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -58,7 +79,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "572525B76A99824EEBB737F2"
-            BuildableName = "TerrainStudio.app"
+            BuildableName = "Terrain Studio.app"
             BlueprintName = "TerrainStudio"
             ReferencedContainer = "container:TerrainStudio.xcodeproj">
          </BuildableReference>
@@ -77,7 +98,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "572525B76A99824EEBB737F2"
-            BuildableName = "TerrainStudio.app"
+            BuildableName = "Terrain Studio.app"
             BlueprintName = "TerrainStudio"
             ReferencedContainer = "container:TerrainStudio.xcodeproj">
          </BuildableReference>
