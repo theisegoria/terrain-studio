@@ -68,6 +68,12 @@ mkdir -p build
 
 [Engine guide](docs/Engine.md) · [Runtime](Runtime) · [Architecture and roadmap](docs/Roadmap.md) · [Contributing](CONTRIBUTING.md) · [Packaging](docs/Release.md)
 
+## Sculpt a cave
+
+Open the built-in river valley. Select **Caves and overhangs → Try the cave example**. Drag to orbit the outcrop and compare **Ground only** with **Volume surface**. Edit a layer, change its material or move it in the stack. Use **Add volume layer** for a sphere, box or tunnel. Positions and sizes are in metres, with Y up. The cave sample uses the 257 × 257 grid.
+
+The [Terrain 1.3 guide](docs/BUNDLE_FORMAT.md#optional-caves-and-overhangs-in-13) explains sparse distance bricks and command-line replay. Export includes a combined mesh and preserves the original elevation raster for water, erosion and scatter. For a volume-aware octree, use a Voxel Octree Baker build that accepts Terrain 1.3. Older column readers reject these bundles.
+
 ## Project history
 
 After an edit, choose **Keep History** to save undo and redo with the `.terrainproject` file. Use **Project History** in the toolbar to inspect edits, change the storage limit or relink a moved asset. Paint a stroke or toggle a layer and reopen the saved project. The terrain bundle, water state and scatter exports stay separate.

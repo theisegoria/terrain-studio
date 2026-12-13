@@ -110,7 +110,8 @@ struct Viewport: NSViewRepresentable {
         do {
             let expected = try Project.read(Data(contentsOf: sample))
             guard expected == snapshot else { return }
-            let preview = try Engine.preview(snapshot, mode: 0, time: 0.25)
+            let preview = try snapshot.volume?.active.isEmpty == false
+                ? Engine.volumePreview(snapshot) : Engine.preview(snapshot,mode:0,time:0.25)
             let renderer = Renderer()
             let triangles = try renderer.verify(preview.mesh)
             result = "Sample: Metal frame completed (\(triangles) triangles, offscreen pixel check)\n"

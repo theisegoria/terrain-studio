@@ -1,4 +1,5 @@
 CONTRIBUTING.md
+Examples/Caves.json
 Examples/Forest.json
 Examples/History.terrainproject
 Examples/Interop/README.md

@@ -63,11 +63,11 @@ enum ScatterBundle {
         let decoder = JSONDecoder()
         let manifest = try decoder.decode(Manifest.self,from:Data(contentsOf:folder.appendingPathComponent("manifest.json")))
         let n = manifest.width
-        guard manifest.format == "terrain", manifest.version == 1, manifest.versionMinor == 2,
+        guard manifest.format == "terrain", manifest.version == 1, (2...3).contains(manifest.versionMinor),
               (2...4097).contains(n), manifest.height == n, manifest.byteOrder == "little",
               manifest.layout == "row-major-zx", (1...8).contains(manifest.scatter.count),
               Set(manifest.scatter.map(\.id)).count == manifest.scatter.count else {
-            throw StudioError("Expected a terrain 1.2 scatter manifest.")
+            throw StudioError("Expected a terrain 1.2 or 1.3 scatter manifest.")
         }
         func load(_ name: String, count: Int) throws -> Data {
             let file = folder.appendingPathComponent(name)

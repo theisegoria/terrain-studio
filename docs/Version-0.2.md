@@ -31,6 +31,8 @@ Require exact spacing across class and tile boundaries, zero exclusion violation
 
 ### 0.2-P1-1 · Caves and overhangs
 
+**Implemented preview.** [Terrain 1.3](BUNDLE_FORMAT.md#optional-caves-and-overhangs-in-13) adds ordered spheres, boxes and polyline tunnels, sparse signed samples, per-surface materials, a full-resolution volume preview, a combined glTF export and the `volume-check` replay command. [Host limits](DEFORMATION_CONTRACT.md#caves-and-overhangs) keep all existing simulation on the height field. The initial mesher uses surface nets with split saddle paths. Noise displacement, the dual contouring and marching cubes comparison, and a measured three-cave frame rate remain open. The following targets describe the original plan.
+
 Extend the layer stack and glTF export with add and carve operations for spheres, boxes, polyline capsule tunnels and noise displacement, each carrying a material. Keep a narrow-band signed distance field in sparse 8³ bricks, default cell size 0.5 m. Use the height field elsewhere. Define `volume/bricks.json`, `volume/sdf.i16` and `volume/material.u8` here so a voxel importer can consume either the bricks or the exported mesh. Water and strata continue to use the height field. Exclude digs under overhangs from the contract.
 
 Compare dual contouring with marching cubes and analytic spheres and capsules. Require distances within half a cell, exactly two incident faces per closed edge, convergence to analytic volume as cell size halves and byte-identical legacy exports with new layers disabled. Measure a three-cave viewport against a 60 fps target.

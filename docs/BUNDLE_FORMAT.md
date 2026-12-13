@@ -1,4 +1,4 @@
-# Terrain bundles 1.0 through 1.2
+# Terrain bundles 1.0 through 1.3
 
 A 1.0 export has the original `version: 1` manifest, no minor field and no transient raster. All ground, drainage and mesh files keep their [existing meanings](Engine.md). Width and height count one-metre grid samples, row major with X increasing first. Ground units are centimetres, unsigned little endian.
 
@@ -8,7 +8,7 @@ This is an initial state for a game. Start with empty pipe accumulators. Exact r
 
 ## Optional scatter in 1.2
 
-Active scatter layers select `versionMinor: 2`. The legacy height, drainage, mesh and optional water members retain their existing encoding. Without active scatter, the exporter omits every scatter key and file and retains the original 1.0 or 1.1 layout.
+Active scatter layers select `versionMinor: 2`. The legacy height, drainage, mesh and optional water members retain their existing encoding. Without active scatter, the exporter omits every scatter key and file. In the absence of volume layers this retains the original 1.0 or 1.1 layout.
 
 The `scatter` array in the manifest lists layer IDs, counts and member descriptors with relative path, byte count and unsigned IEEE CRC-32. Each layer ID uses lowercase ASCII letters, digits, underscores and hyphens. Within `scatter/` each ID names four files.
 
@@ -19,4 +19,69 @@ The `scatter` array in the manifest lists layer IDs, counts and member descripto
 | `.class.u16` | Little-endian zero-based index into that layer’s class array |
 | `.cell.u32` | Little-endian row-major support sample index, Z × width + X |
 
-The three arrays share record order. The support sample's centimetre height converted to metres supplies Y. Hosts use the class prototype ID to resolve their own meshes. The exported glTF is unchanged. See [the deformation contract](DEFORMATION_CONTRACT.md) for displacement behaviour.
+The three arrays share record order. The support sample's centimetre height converted to metres supplies Y. Hosts use the class prototype ID to resolve their own meshes. Scatter itself leaves the glTF unchanged. See [the deformation contract](DEFORMATION_CONTRACT.md) for displacement behaviour.
+
+## Optional caves and overhangs in 1.3
+
+[Example rules](../Examples/Caves.json) add a round outcrop and a box ledge, then cut a winding tunnel and a chamber. Use fresh output paths. The first command replaces the project’s volume stack in a new editable copy. If the input already saves history, this registers a single undoable edit in the copy. Set its output extension to `.terrain` to export directly.
+
+```sh
+terrain-studio volume Examples/Sample.terrainproject --rules Examples/Caves.json --out Caves.terrainproject
+terrain-studio export Caves.terrainproject --out Caves.terrain
+terrain-studio volume-check Caves.terrain
+```
+
+`volume-check` verifies lengths and checksums, rebuilds the field from the exported centimetre raster and active rules, and compares the index, signed samples, materials and combined mesh. Use `water-check` and `scatter-check` separately when those features are enabled.
+
+### Authoring rules
+
+The optional project key `volume` contains the same object as the rules file. Choose `cellM` from 0.25, 0.5, 1 or 2 metres. The default is 0.5 m. The ordered `layers` array holds up to 32 entries. A layer has an `operation` of `add` or `carve`, a `shape`, a `material` slot from 1 through 255 and a `points` array of [X, Y, Z] world positions in metres with Y up. Omitting `enabled` turns the layer on.
+
+| Shape | Points | Size |
+|---|---|---|
+| `sphere` | One centre | `radius` |
+| `box` | One centre | `halfExtents` along X, Y, Z |
+| `tunnel` | 2–32 successive centres | `radius` shared by all capsule segments |
+
+Keep successive points at least one micrometre apart and centre heights within ±1,024 m. Radii and half extents range from half a cell to 128 m. Keep the full shape at least one cell inside the map perimeter in X and Z. Features close to the sampling limit can disappear or change topology. Use several cells across a passage and inspect the result at export resolution.
+
+The preview and exporter limit the map span to 512 volume cells per side, candidate bricks to 4,096, shape or segment evaluations to 48 million and the mesh to 900,000 vertices and 900,000 triangles. Increase the cell size or reduce the terrain extent if these limits are exceeded. A stack with no enabled layers retains all previous bundle bytes. An active stack with no changed dense samples fails export.
+
+### Reading the field
+
+An active stack selects `versionMinor: 3`. The existing centimetre raster, drainage, strata, water and scatter files keep their original meaning. The root `meshStep` is now the volume spacing in metres, which can be fractional. The `volume` object contains `schemaVersion` 1, `cellM`, `brickSide` 8, `brickCount`, `denseBrickCount`, `vertices`, `triangles`, `heightCRC32` over `height.u16`, `meshBytes` and `meshCRC32` over `scene.gltf`, and an ordered `members` array. Each member gives `path`, `bytes` and unsigned IEEE `crc32` over the file bytes.
+
+| Member in order | Contents |
+|---|---|
+| `volume/bricks.json` | `schemaVersion` 1, `cellM`, `brickSide` 8, `unitsPerCell` 8192, `bandCells` 3, ordered active `layers` and `bricks` |
+| `volume/sdf.i16` | 512 little-endian signed 16-bit values per dense brick |
+| `volume/material.u8` | 512 unsigned material slots per dense brick |
+
+Read the signed brick `index` as [bx, by, bz]. Records sort by Z, then Y, then X. Each local node [x, y, z] lies in 0…7. Its world position equals `(8 × index + local) × cellM`. Use floor division for negative coordinates. A dense brick has a `firstSample` equal to 512 times its zero-based dense ordinal. Read sample `i = firstSample + x + 8 × (y + 8 × z)` at byte offsets `2 × i` in the signed file and `i` in the material file. A uniform saturated brick instead supplies `constant` (−24576 or 24576) and `material` with no array storage. Honour these records to preserve solid interiors and deep cavities.
+
+For an absent brick, use the unedited field with material 0. Bilinearly interpolate `height.u16` at world X and Z, convert to metres and subtract that height from world Y. Clamp X and Z at the map edge for boundary samples. This base value measures vertical separation and can overestimate distance on slopes. At edited nodes, start from the same base and combine each shape's signed distance in order. Addition takes the minimum of the current value and the shape distance. Carving takes the maximum of the current value and the negated shape distance. A strict change sets the layer's material. Ties retain the previous value and slot.
+
+Divide by `cellM`, clamp to ±3 cells, multiply by 8192 and round to nearest with ties away from zero. Zero and negative codes denote solid. Multiply a stored code by `cellM / 8192` to recover metres. This narrow band supports local interpolation and sign tests. Use conservative collision handling near slopes, overlaps and saturated regions.
+
+### Surface and measured limits
+
+`scene.gltf` contains a single combined surface with embedded Float32 XYZ positions and UInt32 triangle indices grouped by material. Read `extras.materialSlot` on each material to recover the original slot. Slot 0 is ground. The three example colours repeat for additional slot IDs. The preview uses the same ground solve, surface and colours. The height profile remains a ground-only view.
+
+Surface nets place a vertex at the mean of the cell's edge crossings. Ambiguous faces split around the solid corners. The map perimeter is intentionally open. Only isolated closed components can be checked against enclosed analytic volume.
+
+The closed-shape tests used a 3.2 m radius and a 6 m capsule segment. Each tested closed edge had two oppositely wound incident triangles. The maximum vertex error is the distance of a generated vertex to the analytic shape, measured across both fixtures.
+
+| Cell size | Sphere volume (m³) | Capsule volume (m³) | Maximum vertex error (m) |
+|---|---:|---:|---:|
+| 1 m | 122.283 | 308.430 | 0.108904 |
+| 0.5 m | 133.452 | 324.690 | 0.028288 |
+| 0.25 m | 136.304 | 328.888 | 0.007226 |
+| Analytic | 137.258 | 330.278 | 0 |
+
+Run `swift test -j 3 --filter volume` for the analytic, topology, preview, compatibility and corruption checks. The sample at 1 m produced 37 dense bricks, 133,679 vertices and 265,876 triangles. These measurements apply to the included fixtures. Inspect thin features and difficult intersections separately.
+
+### Repeating the cave checks
+
+Run `script/test_caves.sh` to compare direct and saved project exports, undo and redo an import, replay the volume and inspect its simulation ticket in a private C99 host. For an end-to-end check, pass the paths to the Terrain and Voxel executables in that order. The combined surface from the bundle, the glTF and a saved viewer project each produced the same 128,512 occupied voxels on the one-metre fixture.
+
+Run `script/test_volume_preview.sh` for an offscreen Metal check. The test compiles the app renderer with a test entry point, verifies four camera views and measures 240 fixed and 240 orbit draws after 12 warm-ups. The reference run used the included cave sample at 2560 × 1440 with 4× multisampling on an Apple M5. Building the preview took 128.74 ms. The one-time vertex upload took 3.23 ms and the first frame took 18.96 ms. Warmed wall-time p95 was 2.89 ms for fixed views and 2.95 ms for orbiting. These numbers cover camera changes with an unchanged mesh. Live editing, a three-cave workload and display pacing still need separate measurements.

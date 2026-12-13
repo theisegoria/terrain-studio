@@ -1,0 +1,9 @@
+{
+  "cellM": 1,
+  "layers": [
+    {"operation":"add","shape":"sphere","material":1,"points":[[128,34,91]],"radius":9},
+    {"operation":"add","shape":"box","material":3,"points":[[124,37,92]],"halfExtents":[8,2,8]},
+    {"operation":"carve","shape":"tunnel","material":2,"points":[[114,30,91],[128,30,92],[134,30,100],[130,30,110]],"radius":3.25},
+    {"operation":"carve","shape":"sphere","material":2,"points":[[131,30,95]],"radius":4.5}
+  ]
+}

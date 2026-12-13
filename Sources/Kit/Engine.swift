@@ -41,6 +41,8 @@ public enum Engine {
         [--clustering 0...1] [--setback-m 0...32] [--max-slope degrees] [--max-water-mm N]
         [--mask gate.pgm] [--density-map density.pgm] --out folder.terrain|new.terrainproject
     scatter-check <folder.terrain>         Verify counts, transforms, support samples and CRCs.
+    volume <project.terrainproject> --rules layers.json --out folder.terrain|new.terrainproject
+    volume-check <folder.terrain>          Replay sparse distance bricks and the combined mesh.
     hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
     """
     /// Decode the source raster before replacing the active document.
@@ -171,14 +173,19 @@ public enum Engine {
     }
 
     public static func export(_ project: Project, to url: URL) throws {
+        try project.validateVolume()
         let size = (1 << Int(project["power"])) + 1
         let terrain = try Landscape(project, size: size)
         let water = project["waterEnabled"] == 1 ? try TransientWater(terrain, project: project) : nil
         let scatter = try Scatter.generate(terrain,water:water,layers:project.activeScatter)
-        try TerrainWriter.write(terrain, to: url, transient: water, scatter: scatter)
+        try TerrainWriter.write(terrain, to: url, transient: water, scatter: scatter, volume: project.volume)
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "volume" { return try VolumeBundle.command(arguments) }
+        if arguments.first == "volume-check", arguments.count == 2 {
+            return try VolumeBundle.verify(URL(fileURLWithPath:arguments[1]))
+        }
         if arguments.first == "scatter" { return try ScatterBundle.command(arguments) }
         if arguments.first == "scatter-check", arguments.count == 2 {
             return try ScatterBundle.verify(URL(fileURLWithPath:arguments[1]))

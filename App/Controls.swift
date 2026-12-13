@@ -5,11 +5,12 @@ enum TerrainSection: String, CaseIterable, Hashable {
     case base = "fBm base", ridge = "Ridged noise", strokes = "Brush strokes", plateau = "Plateau, protected"
     case thermal = "Thermal erosion", hydraulic = "Hydraulic erosion", fluvial = "Fluvial erosion", water = "Hydrology solve"
     case scatter = "Plants and rocks"
+    case volume = "Caves and overhangs"
     var keys: [String] {
         switch self {
         case .base: ["seed","relief","power"]
         case .ridge: ["ridges","seed"]
-        case .strokes,.scatter: []
+        case .strokes,.scatter,.volume: []
         case .plateau: ["plateau"]
         case .thermal: ["thermalEnabled","talus","iterations"]
         case .hydraulic: ["hydraulicEnabled","pickup","transport","deposition","iterations"]
@@ -22,6 +23,7 @@ enum TerrainSection: String, CaseIterable, Hashable {
         case .base,.ridge:"mountain.2"
         case .strokes:"paintbrush.pointed"
         case .scatter:"leaf"
+        case .volume:"cube.transparent"
         case .plateau:"square.3.layers.3d"
         case .thermal:"waveform"
         case .hydraulic,.fluvial,.water:"drop"
@@ -125,6 +127,10 @@ struct Controls: View {
     }
     var body: some View {
         ScrollView {
+            if selected == .volume {
+                VolumeControls(document:document)
+                    .padding(Theme.Spacing.inspector).controlSize(.small)
+            } else {
             VStack(alignment:.leading,spacing:12) {
                 header(selected.rawValue)
                 parameters(selected.keys)
@@ -176,6 +182,7 @@ struct Controls: View {
                     Button("Use sample") { document.change(Project(),undo:undo,name:"Use sample") }
                 }
             }.padding(Theme.Spacing.inspector).toggleStyle(.switch).controlSize(.small)
+            }
         }
     }
 }

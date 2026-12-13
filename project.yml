@@ -39,6 +39,8 @@ targets:
     sources:
       - path: App
         excludes: ["Info.plist"]
+      - path: Examples/Caves.json
+        buildPhase: resources
       - path: Resources/TerrainStudio.icon
         type: file
         buildPhase: resources

@@ -30,6 +30,7 @@ public struct Project: Codable, Sendable, Equatable {
     public var values: [String: Double]
     public var brushes: [BrushLayer]?
     public var scatterLayers: [ScatterLayer]?
+    public var volume: VolumeStack?
     public var input: Data?
     public var inputName: String?
     public init() {
@@ -57,10 +58,20 @@ public struct Project: Codable, Sendable, Equatable {
         }
         try BrushLayer.validate(project.brushes ?? [])
         try ScatterLayer.validate(project.scatterLayers ?? [])
+        try project.validateVolume()
         return project
     }
 
+    func validateVolume() throws {
+        guard let volume else { return }
+        guard let power = Int(exactly:self["power"]), (6...11).contains(power) else {
+            throw StudioError("Use a whole terrain grid exponent from 6 through 11.")
+        }
+        try volume.validate(width:(1 << power)+1)
+    }
+
     public func encoded() throws -> Data {
+        try validateVolume()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
         return try encoder.encode(self)

@@ -16,7 +16,12 @@ struct Editor: View {
     @State private var numeric = false
     @State private var selected: TerrainSection? = .hydraulic
     @State private var overlays = OverlayOptions()
-    private var mode: Int { full ? 5 : (learned && Engine.supportsNeuralPreview(document.project) ? 4 : 0) }
+    @State private var showVolume = true
+    private var hasVolume: Bool { document.project.volume?.active.isEmpty == false }
+    private var mode: Int {
+        if selected == .volume && !painting { return showVolume && hasVolume ? 6 : 5 }
+        return full ? 5 : (learned && Engine.supportsNeuralPreview(document.project) ? 4 : 0)
+    }
     @State private var preview: StudioKit.Preview?
     @State private var revision = 0
     @State private var time = 0.25
@@ -46,7 +51,11 @@ struct Editor: View {
         return Request(project:project,mode:mode,time:time)
     }
     private var grid: Int { (1 << Int(document.project["power"])) + 1 }
-    private var title: String { full ? "Full simulation" : mode == 4 ? "Preview · learned" : "Preview · 65 × 65" }
+    private var title: String {
+        if mode == 6 { return "Volume surface" }
+        if selected == .volume { return "Ground only" }
+        return full ? "Full simulation" : mode == 4 ? "Preview · learned" : "Preview · 65 × 65"
+    }
     var body: some View {
         NavigationSplitView {
             TerrainLayers(document:document,selected:$selected,brush:$brush,painting:$painting)
@@ -71,8 +80,13 @@ struct Editor: View {
         .navigationSubtitle(document.project.name == Studio.sample ? NSLocalizedString(Studio.sample,comment:"Demo name") : document.project.name)
         .onChange(of:selected) { _,value in
             painting = value == .strokes
+            if value == .volume { showVolume = true }
             if value != nil { inspector = true }
         }
+        .onChange(of:document.restoreGeneration,initial:true) {
+            if hasVolume { selected = .volume; showVolume = true; inspector = true }
+        }
+        .onChange(of:hasVolume) { if hasVolume { showVolume = true } }
         .toolbar {
             GameLinkButton(document:document)
             StudioHistoryButton(document:document)
@@ -108,6 +122,14 @@ struct Editor: View {
                 painting.toggle()
                 selected = painting ? .strokes : .hydraulic
             }.labelStyle(.iconOnly).keyboardShortcut("b",modifiers:[.command,.shift])
+            if selected == .volume {
+                Label("Caves and overhangs",systemImage:"cube.transparent")
+                Spacer()
+                Picker("Surface",selection:$showVolume) {
+                    Text("Ground only").tag(false)
+                    Text("Volume surface").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(!hasVolume)
+            } else {
             Picker("Brush",selection:Binding(get:{brush},set:{kind in
                 brush = kind; painting = true; selected = .strokes; inspector = true
             })) {
@@ -118,6 +140,7 @@ struct Editor: View {
                 Text("Preview").tag(false)
                 Text("Full").tag(true)
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
         }.padding(.horizontal,10).padding(.vertical,6).controlSize(.small)
     }
 
@@ -126,7 +149,7 @@ struct Editor: View {
             Theme.viewportBackground
             if let preview {
                 Viewport(mesh: preview.mesh, revision: revision, camera: camera) { rendererFailure = $0 }
-                    .accessibilityLabel(document.project.name + ", " + NSLocalizedString(Engine.modes[mode],comment:"Display mode"))
+                    .accessibilityLabel(document.project.name + ", " + NSLocalizedString(mode == 6 ? title : Engine.modes[mode],comment:"Display mode"))
                     .accessibilityValue(preview.metrics.map { NSLocalizedString($0.0,comment:"Terrain metric") + " " + $0.1 }.joined(separator:", ") + ", " + NSLocalizedString(title,comment:"Simulation mode"))
                     .gesture(DragGesture().onChanged { value in
                         let start = dragStart ?? camera
@@ -147,19 +170,19 @@ struct Editor: View {
                     Text(LocalizedStringKey(title)).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
                         .background(Theme.accentDark,in:Capsule())
                     if busy { StudioHUD(text: String(localized:"Computing…")) }
-                    if (document.project["plateau"] > 0 || document.project.brushes?.contains(where:{$0.enabled && $0.kind == .protect}) == true) && overlays.protection {
+                    if mode != 6 && (document.project["plateau"] > 0 || document.project.brushes?.contains(where:{$0.enabled && $0.kind == .protect}) == true) && overlays.protection {
                         StudioHUD(text:String(localized:"Protected region"))
                     }
                 }.padding(12).allowsHitTesting(false)
             }
         }
         .overlay(alignment:.bottomLeading) {
-            if showMetrics, preview != nil {
+            if showMetrics, mode != 6, preview != nil {
                 StudioHUD(text:String(format:NSLocalizedString("%ld × %ld · 1 m spacing",comment:"Terrain dimensions"),grid,grid)).padding(12).allowsHitTesting(false)
             }
         }
         .overlay(alignment:.bottomTrailing) {
-            if showMetrics, preview != nil {
+            if showMetrics, mode != 6, preview != nil {
                 VStack(alignment:.leading,spacing:5) {
                     if overlays.flow { key("River (D8)",0x19B0F2) }
                     if !document.project.activeScatter.isEmpty {
@@ -181,13 +204,22 @@ struct Editor: View {
     private var statusBar: some View {
         HStack(spacing:8) {
             if busy || exporting { ProgressView().controlSize(.small) }
-            if busy && full {
+            if busy && mode == 6 {
+                Text("Building volume surface…")
+                Button("Cancel") { showVolume = false }.keyboardShortcut(.cancelAction)
+            } else if busy && full {
                 Text("Full simulation…")
                 Button("Cancel") { full = false }.keyboardShortcut(.cancelAction)
             } else if busy && mode == 4 { Text("Preparing U-Net preview…") }
             else if exporting { Text("Exporting…") }
             else if let output {
                 Button("Validated · Show export") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+            } else if mode == 6, let preview {
+                ViewThatFits(in:.horizontal) {
+                    volumeStats(preview,limit:5)
+                    volumeStats(preview,limit:3)
+                    volumeStats(preview,limit:1)
+                }
             } else if let preview, preview.metrics.count >= 4 {
                 ForEach(Array(preview.metrics.dropFirst(4)),id:\.0) { item in
                     HStack(spacing: 4) { Text(LocalizedStringKey(item.0)); Text(verbatim: item.1) }
@@ -205,11 +237,22 @@ struct Editor: View {
         }.font(.caption).controlSize(.small).padding(.horizontal,14).frame(height:34)
     }
 
+    private func volumeStats(_ preview: StudioKit.Preview, limit: Int) -> some View {
+        HStack(spacing:10) {
+            ForEach(Array(preview.metrics.dropFirst(4).prefix(limit)),id:\.0) { item in
+                HStack(spacing:4) { Text(LocalizedStringKey(item.0)); Text(verbatim:item.1).monospacedDigit() }
+            }
+        }.fixedSize()
+    }
+
     private func refresh(_ input: Request) async {
         busy = true
         do {
             if !playing { try await Task.sleep(for: .milliseconds(65)) }
-            let job = Task.detached(priority: .userInitiated) { try Engine.preview(input.project, mode: input.mode, time: input.time) }
+            let job = Task.detached(priority: .userInitiated) {
+                if input.mode == 6 { return try Engine.volumePreview(input.project) }
+                return try Engine.preview(input.project, mode: input.mode, time: input.time)
+            }
             let result = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
             try Task.checkCancellation()
             preview = result

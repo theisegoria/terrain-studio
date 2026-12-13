@@ -29,7 +29,7 @@ enum TerrainWriter {
     }
 
     static func write(_ landscape: Landscape, to url: URL, transient: TransientWater? = nil,
-                      scatter: [ScatterResult] = []) throws {
+                      scatter: [ScatterResult] = [], volume: VolumeStack? = nil) throws {
         try stage(url) { folder in
             func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
             let t = landscape
@@ -43,7 +43,6 @@ enum TerrainWriter {
             try hydro(t.water, to: folder)
             try json(t.water.rivers(threshold: t.threshold), to: file("rivers.json"))
             try json(t.water.lakes(heights: t.height), to: file("lakes.json"))
-            try mesh(t, to: file("scene.gltf"))
             var manifest: [String: Any] = [
                 "format": "terrain", "version": 1, "width": t.n, "height": t.n,
                 "layout": "row-major-zx", "byteOrder": "little", "spacingMeters": 1,
@@ -65,7 +64,16 @@ enum TerrainWriter {
                 manifest["versionMinor"] = 2
                 manifest["scatter"] = try ScatterBundle.write(scatter, in: folder)
             }
+            let hasVolume = volume?.active.isEmpty == false
+            if let volume, hasVolume {
+                manifest["versionMinor"] = 3
+                manifest["meshStep"] = volume.spacing
+                manifest["volume"] = try VolumeBundle.write(volume,map:t,into:folder)
+            } else {
+                try mesh(t, to:file("scene.gltf"))
+            }
             try json(manifest, to: file("manifest.json"))
+            if hasVolume { _ = try VolumeBundle.verify(folder,replay:false) }
             if !scatter.isEmpty { _ = try ScatterBundle.verify(folder) }
             if transient != nil { _ = try TransientWater.verify(folder) }
             try validate(folder, width:t.n, drainage:t.water)

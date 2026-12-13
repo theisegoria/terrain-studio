@@ -32,3 +32,9 @@ The app and CLI replay up to 120 ticks from steady-state seeds with optional uni
 The host resolves a prototype by layer and class ID. Keep the instance’s original Y and support cell even if the ground changes. After an authoritative edit, compare the current height in centimetres to the original Y rounded back to centimetres. If the absolute change exceeds the layer’s `displacementM`, remove the instance or tip it according to the host’s gameplay rules. Equality keeps the instance. The default is 0.15 m. Movement caused only by water has no effect on this ground-height test.
 
 [terrain_scatter.h](../Runtime/terrain_scatter.h) is a self-contained C99 view. Check the bundle version, declared counts, CRCs and paths, then pass the three arrays to `terrain_scatter_init`. Retain their storage. Resolve each `terrain_scatter_read` result using the corresponding `rules.classes` entry. Call `terrain_scatter_displaced` with its current support height and the layer tolerance. The [portable fixture](../Tests/Runtime/scatter.cpp) exercises the exact threshold boundary.
+
+## Caves and overhangs
+
+The [optional 1.3 volume](BUNDLE_FORMAT.md#optional-caves-and-overhangs-in-13) changes the rendered surface. The height field still controls ground edits, erosion, drainage, strata, water depth and scatter support. A tunnel does not drain a lake. A ledge does not lift a plant. Check placements near entrances and remove or reposition conflicting instances in the host.
+
+Digs beneath overhangs, cave flooding and live volumetric collision updates fall outside this contract. If a host changes the underlying ground, rebuild the bricks and combined mesh from the updated raster and layer stack before using them together. Check the height and mesh checksums against the same manifest. For a host that needs a single-valued ground everywhere, export with the volume layers disabled.
