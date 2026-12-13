@@ -68,7 +68,7 @@ struct Editor: View {
             }
         }
         .navigationTitle(Studio.name)
-        .navigationSubtitle(document.project.name)
+        .navigationSubtitle(document.project.name == Studio.sample ? NSLocalizedString(Studio.sample,comment:"Demo name") : document.project.name)
         .onChange(of:selected) { _,value in
             painting = value == .strokes
             if value != nil { inspector = true }
@@ -100,7 +100,7 @@ struct Editor: View {
 
     private var toolbarRow: some View {
         HStack(spacing:8) {
-            Button(painting ? "View in 3D" : "Brushes",systemImage:painting ? "cube" : "paintbrush") {
+            Button(LocalizedStringKey(painting ? "View in 3D" : "Brushes"),systemImage:painting ? "cube" : "paintbrush") {
                 painting.toggle()
                 selected = painting ? .strokes : .hydraulic
             }.labelStyle(.iconOnly).keyboardShortcut("b",modifiers:[.command,.shift])
@@ -122,8 +122,8 @@ struct Editor: View {
             Theme.viewportBackground
             if let preview {
                 Viewport(mesh: preview.mesh, revision: revision, camera: camera) { rendererFailure = $0 }
-                    .accessibilityLabel("\(document.project.name), \(Engine.modes[mode])")
-                    .accessibilityValue(preview.metrics.map { $0.0 + " " + $0.1 }.joined(separator:", ") + ", " + title)
+                    .accessibilityLabel(document.project.name + ", " + NSLocalizedString(Engine.modes[mode],comment:"Display mode"))
+                    .accessibilityValue(preview.metrics.map { NSLocalizedString($0.0,comment:"Terrain metric") + " " + $0.1 }.joined(separator:", ") + ", " + NSLocalizedString(title,comment:"Simulation mode"))
                     .gesture(DragGesture().onChanged { value in
                         let start = dragStart ?? camera
                         dragStart = start
@@ -133,25 +133,25 @@ struct Editor: View {
                     .onTapGesture(count: 2) { camera = Camera() }
             }
             if let issue = rendererFailure ?? failure {
-                ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(issue))
+                ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(LocalizedStringKey(issue)))
                     .preferredColorScheme(.dark)
             } else if preview == nil { ProgressView().controlSize(.large) }
         }
         .overlay(alignment:.topLeading) {
             if showMetrics && failure == nil {
                 HStack {
-                    Text(title).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
+                    Text(LocalizedStringKey(title)).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
                         .background(Theme.accentDark,in:Capsule())
-                    if busy { StudioHUD(text: "Computing…") }
+                    if busy { StudioHUD(text: String(localized:"Computing…")) }
                     if (document.project["plateau"] > 0 || document.project.brushes?.contains(where:{$0.enabled && $0.kind == .protect}) == true) && overlays.protection {
-                        StudioHUD(text:"Protected region")
+                        StudioHUD(text:String(localized:"Protected region"))
                     }
                 }.padding(12).allowsHitTesting(false)
             }
         }
         .overlay(alignment:.bottomLeading) {
             if showMetrics, preview != nil {
-                StudioHUD(text:"\(grid) × \(grid) · 1 m spacing").padding(12).allowsHitTesting(false)
+                StudioHUD(text:String(format:NSLocalizedString("%ld × %ld · 1 m spacing",comment:"Terrain dimensions"),grid,grid)).padding(12).allowsHitTesting(false)
             }
         }
         .overlay(alignment:.bottomTrailing) {
@@ -181,7 +181,7 @@ struct Editor: View {
             else if let output {
                 Button("Validated · Show export") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
             } else if let preview, preview.metrics.count >= 4 {
-                Text("Peak \(preview.metrics[2].1)  ·  \(preview.metrics[3].1) river reaches")
+                Text(String(format:NSLocalizedString("Peak %@  ·  %@ river reaches",comment:"Elevation and river count"),preview.metrics[2].1,preview.metrics[3].1))
             }
             Spacer()
             if painting {
@@ -224,7 +224,7 @@ struct Editor: View {
             next.input = data
             next.inputName = url.lastPathComponent
             next.name = url.deletingPathExtension().lastPathComponent
-            document.change(next, undo: undo, name: "Import")
+            document.change(next, undo: undo, name: String(localized:"Import"))
         } catch { NSAlert(error: error).runModal() }
     }
 
@@ -301,7 +301,7 @@ private struct TerrainPad: View {
                 guard !path.isEmpty else { return }
                 add(path)
             })
-            .accessibilityLabel("Terrain map, \(brush.rawValue) tool")
+            .accessibilityLabel(String(format:NSLocalizedString("Terrain map, %@ tool",comment:"Active brush"),NSLocalizedString(brush.rawValue,comment:"Brush")))
             .accessibilityAction(named:"Apply brush at centre") { add([SIMD2(0.5,0.5)]) }
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }
@@ -313,7 +313,7 @@ private struct TerrainPad: View {
         guard layers.count < 256 else { return }
         layers.append(BrushLayer(kind:brush,path:points,radius:radius,strength:strength))
         project.brushes = layers
-        document.change(project,undo:undo,name:brush.rawValue)
+        document.change(project,undo:undo,name:NSLocalizedString(brush.rawValue,comment:"Brush undo action"))
     }
 }
 
@@ -334,7 +334,7 @@ private struct CoordinateBrush: View {
             Text("Use a fraction of the map width. The upper-left corner is (0, 0).").foregroundStyle(.secondary)
             Form {
                 Picker("Tool",selection:$brush) {
-                    ForEach(BrushKind.allCases,id:\.self) { kind in Text(kind.rawValue).tag(kind) }
+                    ForEach(BrushKind.allCases,id:\.self) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
                 }
                 TextField("X",value:$x,format:.number)
                 TextField("Z",value:$z,format:.number)
@@ -354,7 +354,7 @@ private struct CoordinateBrush: View {
                     if brush == .ramp { points.append(SIMD2(endX,endZ)) }
                     let layer = BrushLayer(kind:brush,path:points,radius:radius,strength:strength)
                     next.brushes = (next.brushes ?? []) + [layer]
-                    document.change(next,undo:undo,name:brush.rawValue)
+                    document.change(next,undo:undo,name:NSLocalizedString(brush.rawValue,comment:"Brush undo action"))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

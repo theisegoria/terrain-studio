@@ -39,7 +39,7 @@ struct TerrainLayers: View {
         var next = document.project, result = layers
         action(&result)
         next.brushes = result.isEmpty ? nil : result
-        document.change(next,undo:undo,name:title)
+        document.change(next,undo:undo,name:NSLocalizedString(title,comment:"Layer undo action"))
     }
     private func move(_ delta:Int) {
         guard let i = layers.firstIndex(where: { $0.id == active }), layers.indices.contains(i+delta) else { return }
@@ -61,8 +61,8 @@ struct TerrainLayers: View {
                                     change("Toggle layer") { list in
                                         if let i = list.firstIndex(where:{$0.id == layer.id}) { list[i].enabled = enabled }
                                     }
-                                })).toggleStyle(.checkbox).labelsHidden().accessibilityLabel(layer.kind.rawValue)
-                                Button(layer.kind.rawValue) { active = layer.id; selected = .strokes }
+                                })).toggleStyle(.checkbox).labelsHidden().accessibilityLabel(Text(LocalizedStringKey(layer.kind.rawValue)))
+                                Button(LocalizedStringKey(layer.kind.rawValue)) { active = layer.id; selected = .strokes }
                                     .buttonStyle(.plain).fontWeight(active == layer.id ? .bold : .regular)
                                 Spacer()
                                 Button("Remove",systemImage:"trash") { change("Remove stroke"){ $0.removeAll { $0.id == layer.id } } }
@@ -79,7 +79,7 @@ struct TerrainLayers: View {
             HStack {
                 Menu("Add brush",systemImage:"plus") {
                     ForEach(BrushKind.allCases,id:\.self) { kind in
-                        Button(kind.rawValue) { brush = kind; selected = .strokes; painting = true }
+                        Button(LocalizedStringKey(kind.rawValue)) { brush = kind; selected = .strokes; painting = true }
                     }
                 }.menuStyle(.borderlessButton).fixedSize()
                 Spacer()
@@ -128,7 +128,7 @@ struct Controls: View {
                 parameters(selected.keys)
                 if selected == .strokes || painting {
                     Picker("Tool",selection:$brush) {
-                        ForEach(BrushKind.allCases,id:\.self) { kind in Text(kind.rawValue).tag(kind) }
+                        ForEach(BrushKind.allCases,id:\.self) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
                     }
                     LabeledContent("Radius",value:radius,format:.percent.precision(.fractionLength(1)))
                     Slider(value:$radius,in:0.01...0.2) { Text("Radius") }.labelsHidden()
@@ -136,7 +136,7 @@ struct Controls: View {
                         LabeledContent("Strength",value:strength,format:.percent)
                         Slider(value:$strength,in:0.05...1) { Text("Strength") }.labelsHidden()
                     }
-                    Text(brush.hint).font(.caption).foregroundStyle(.secondary)
+                    Text(LocalizedStringKey(brush.hint)).font(.caption).foregroundStyle(.secondary)
                     Button("Apply at coordinates…") { numeric = true }
                 }
                 if [.thermal,.hydraulic,.fluvial].contains(selected) {
@@ -172,15 +172,15 @@ private struct ParameterRow: View {
     private func update(_ newValue: Double) {
         var next = document.project
         next[control.key] = newValue
-        document.change(next, undo: undo, name: control.title)
+        document.change(next, undo: undo, name: NSLocalizedString(control.title,comment:"Control undo action"))
     }
     var body: some View {
         if control.step == 1 && control.range == 0...1 {
-            Toggle(control.title, isOn: Binding(get: { value > 0.5 }, set: { update($0 ? 1 : 0) }))
+            Toggle(LocalizedStringKey(control.title), isOn: Binding(get: { value > 0.5 }, set: { update($0 ? 1 : 0) }))
         } else {
             VStack(spacing: 5) {
                 HStack {
-                    Text(control.title).font(.callout)
+                    Text(LocalizedStringKey(control.title)).font(.callout)
                     Spacer()
                     Text(value, format: .number.precision(.fractionLength(0...3))).monospacedDigit().foregroundStyle(.secondary)
                 }
@@ -191,7 +191,7 @@ private struct ParameterRow: View {
                     let next = min(control.range.upperBound, max(start, start + ticks * control.step))
                     if draft == nil { update(next) } else { draft = next }
                 }), in: control.range) {
-                    Text(control.title)
+                    Text(LocalizedStringKey(control.title))
                 } onEditingChanged: { editing in
                     if editing { draft = value }
                     else if let current = draft { draft = nil; update(current) }

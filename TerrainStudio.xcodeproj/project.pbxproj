@@ -16,6 +16,7 @@
 		3AD8C97F3CE6FE876D41879D /* Runtime in Resources */ = {isa = PBXBuildFile; fileRef = 85FFD6F84F3813FAD56AF977 /* Runtime */; };
 		5A5034100B60F2F27D570B1E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E38211C4FCB9EF58A371EDF8 /* Assets.xcassets */; };
 		A787A355947E8A3DDAA4690B /* StudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A3204A5733AD60ECD7BC42A /* StudioApp.swift */; };
+		BCF63F780A20CDA7BDEDCB18 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2317B3D307C308C673D97007 /* Localizable.xcstrings */; };
 		BEEE89CEFE6C2D8E3D72AAD3 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12BA4DF0A379A972469CBA63 /* Workspace.swift */; };
 		CF7E2EC7CFD2ADBD5F2B5B35 /* Viewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CDAA8A42897BABD766DB4D /* Viewport.swift */; };
 /* End PBXBuildFile section */
@@ -23,6 +24,7 @@
 /* Begin PBXFileReference section */
 		060692A197A319C402B7D969 /* Scene.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Scene.metal; sourceTree = "<group>"; };
 		12BA4DF0A379A972469CBA63 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
+		2317B3D307C308C673D97007 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		2C97192F5C2455D5B0731111 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		33323FE77EEFBC710156D737 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		4BD52D7034947691C0A66D39 /* Terrain Studio */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "Terrain Studio"; path = .; sourceTree = SOURCE_ROOT; };
@@ -69,6 +71,7 @@
 				E38211C4FCB9EF58A371EDF8 /* Assets.xcassets */,
 				2C97192F5C2455D5B0731111 /* Controls.swift */,
 				F031045A449AB8EFBC690BFF /* Editor.swift */,
+				2317B3D307C308C673D97007 /* Localizable.xcstrings */,
 				060692A197A319C402B7D969 /* Scene.metal */,
 				8A3204A5733AD60ECD7BC42A /* StudioApp.swift */,
 				33323FE77EEFBC710156D737 /* Theme.swift */,
@@ -141,6 +144,7 @@
 			knownRegions = (
 				Base,
 				en,
+				ja,
 			);
 			mainGroup = 6B5EAEAD422727CE78D9DBC9;
 			minimizedProjectReferenceProxies = 1;
@@ -162,6 +166,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A5034100B60F2F27D570B1E /* Assets.xcassets in Resources */,
+				BCF63F780A20CDA7BDEDCB18 /* Localizable.xcstrings in Resources */,
 				3AD8C97F3CE6FE876D41879D /* Runtime in Resources */,
 				0D2D6D3466F5654241A6E893 /* TerrainStudio.icon in Resources */,
 			);
