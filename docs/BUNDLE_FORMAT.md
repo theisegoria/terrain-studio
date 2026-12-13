@@ -127,3 +127,11 @@ After 12 warm-up draws, the probe measured wall time from camera update through 
 | Paced orbit | 180 | 3.321 | 3.452 | 7.545 |
 
 These timings measure camera motion with the uploaded mesh unchanged. Input handling, SwiftUI updates, display presentation and recomputing edits are outside the timed draws. Run `script/test_volume_preview.sh Caves` to check the original example separately.
+
+## Exact centimetre sources and local reference
+
+A project can embed `height.u16` directly. Unlike normalised PGM and R16 files, this is an unsigned little-endian centimetre raster at one metre per sample. The exact grid sides are 65, 129, 257, 513, 1025 and 2049. Imports retain the input dimensions. A blank project starts with zero erosion passes and no plateau. Existing brush layers still apply. Grid changes require a new import.
+
+An optional project and manifest object `gridReference` records `eastingM`, `northingM` and `datumM` in metres. Sample (0,0) is the north-west sample centre. At indices X,Z the coordinates are easting + X, northing − Z and datum + height/100. The reference is user-supplied. No coordinate system inference, reprojection or geoid conversion occurs. All runtime coordinates, glTF vertices, volume shapes and scatter rules remain local. Exports and game transfers include the reference when present. Omit it when sharing locations would be inappropriate.
+
+A live water snapshot uses the existing 1.1 through 1.3 layouts. An optional `simulation` object in the manifest records cumulative water, excavation and scatter counts at the saved tick. Its `initialWaterL + suppliedWaterL − drainedWaterL − evaporatedWaterL` equals `waterL`. Each millimetre over a one-square-metre cell is one litre. The snapshot represents a new initial state. Pipe accumulators and the edit sequence are not persisted in the bundle.

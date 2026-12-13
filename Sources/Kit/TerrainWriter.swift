@@ -29,7 +29,7 @@ enum TerrainWriter {
     }
 
     static func write(_ landscape: Landscape, to url: URL, transient: TransientWater? = nil,
-                      scatter: [ScatterResult] = [], volume: VolumeStack? = nil) throws {
+                      scatter: [ScatterResult] = [], volume: VolumeStack? = nil, simulation: WaterLedger? = nil) throws {
         try stage(url) { folder in
             func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
             let t = landscape
@@ -50,6 +50,12 @@ enum TerrainWriter {
                 "flowDirections": ["E","SE","S","SW","W","NW","N","NE"], "outlet": 255,
                 "meshStep": (t.n - 1) / 64, "mesh": "scene.gltf"
             ]
+            if let reference = t.gridReference {
+                manifest["gridReference"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(reference))
+            }
+            if let simulation {
+                manifest["simulation"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(simulation))
+            }
             if let transient {
                 let bytes = binary(transient.depth)
                 try bytes.write(to: file("water_depth.u16"))

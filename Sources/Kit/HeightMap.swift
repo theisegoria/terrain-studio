@@ -6,8 +6,12 @@ struct HeightMap {
 
     init(bytes: Data, name: String) throws {
         let data = [UInt8](bytes)
-        if name.lowercased().hasSuffix(".r16") {
+        let exact = name.lowercased().hasSuffix(".u16")
+        if name.lowercased().hasSuffix(".r16") || exact {
             let width = Int(sqrt(Double(data.count / 2)))
+            if exact, ![65,129,257,513,1025,2049].contains(width) || width*width*2 != data.count {
+                throw StudioError("Expected a square centimetre height.u16 map of 65, 129, 257, 513, 1025 or 2049 samples per side.")
+            }
             guard (2...4097).contains(width), width * width * 2 == data.count else {
                 throw StudioError("Expected a square little-endian R16 height map of 2–4097 samples per side.")
             }

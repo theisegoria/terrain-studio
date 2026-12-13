@@ -7,6 +7,14 @@ struct TransientWater {
     let ticks: Int
     let initial, total, added: UInt64
 
+    init(depth: [UInt16], ticks: Int, initial: UInt64, total: UInt64, added: UInt64) {
+        self.depth = depth
+        self.ticks = ticks
+        self.initial = initial
+        self.total = total
+        self.added = added
+    }
+
     static func seed(ground: [UInt16], drainage: Drainage, threshold: UInt32) throws -> [UInt16] {
         try ground.indices.map { i in
             let lake = 10 * (Int(drainage.level[i]) - Int(ground[i]))
@@ -70,6 +78,24 @@ struct TransientWater {
         let bytes = try Data(contentsOf: file)
         guard bytes.count == n*n*2, checksum(bytes) == crc else {
             throw StudioError("Water raster checksum failed.")
+        }
+        if m["gridReference"] != nil || m["simulation"] != nil {
+            struct Metadata: Decodable {
+                struct Layer: Decodable { let count: Int }
+                let simulation: WaterLedger?
+                let gridReference: GridReference?
+                let scatter: [Layer]?
+            }
+            let fields = try JSONDecoder().decode(Metadata.self,from:json)
+            try fields.gridReference?.validate()
+            var total = 0
+            for layer in fields.scatter ?? [] {
+                guard (0...1_000_000-total).contains(layer.count) else {
+                    throw StudioError("Unexpected layer count in water snapshot.")
+                }
+                total += layer.count
+            }
+            try fields.simulation?.validate(bytes:bytes,width:n,expectedTicks:ticks,instanceCount:total)
         }
         return "Verified \(n)² water depths after \(ticks) ticks."
     }

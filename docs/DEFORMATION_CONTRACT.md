@@ -25,7 +25,33 @@ Run `./script/test_water.sh` for unoptimised, optimised and AddressSanitizer plu
 
 A one-cubic-metre lake beside a one-cell crater settled to 500 mm on each cell, the equal-floor volume-balance reference. The 65² rain fixture wetted 2,079 of 2,079 reference river cells, with 2,040 transferring whole millimetres. Uniform rain also wets non-river cells. The optimised run measured about 3,731 steps/s on 1,025² with a forced 128² region plus neighbour rings over 200 ticks. Results vary by hardware and load. These small cases do not establish agreement on arbitrary basins or physical accuracy.
 
-The app and CLI replay up to 120 ticks from steady-state seeds with optional uniform rain. Use the host API for continuous play, local sources, evaporation and live digs. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only. A 65² legacy export with water disabled matched the earlier CLI output byte for byte.
+The app and CLI replay up to 120 ticks from steady-state seeds with optional uniform rain. Use the host API for continuous play, local sources and evaporation. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only.
+
+## Replay a cut on a centimetre map
+
+Use fresh output paths. The example uses a generated landscape and an illustrative origin in metres. It does not require a survey or a network connection.
+
+```sh
+swift build -c release
+t=.build/release/terrain-studio
+"$t" export Examples/Sample.terrainproject --out Source.terrain
+"$t" import-height Source.terrain/height.u16 --origin-m 600000,6100000,-120 --out Grid.terrainproject
+"$t" scatter Grid.terrainproject --rules Examples/Forest.json --out Forest.terrainproject
+"$t" volume Forest.terrainproject --rules Examples/ThreeCaves.json --out Area.terrainproject
+"$t" simulate Area.terrainproject --ticks 24 --rain-mm 1 \
+  --dig 6,6,60,15 --dig 12,6,60,1 --dig 20,8,8,40 --out Cut.terrain
+"$t" water-check Cut.terrain
+"$t" scatter-check Cut.terrain
+"$t" volume-check Cut.terrain
+```
+
+Each `--dig` gives the elapsed tick, X, Z and requested centimetres. Tick 0 precedes the first step. Supply at most 512 cuts in time order. Equal ticks preserve argument order. The last tick is inclusive. The session starts from priority-flood water, even if the source project has transient water disabled or a different tick count. Rain defaults to the project's rate and may be overridden with 0–10 mm per tick. A tick advances 50 ms of simulation. The sheet makes no frame-rate guarantee. Select a cell on its sampled map or use X and Z for a precise address. Pause to edit, then advance. Changing rainfall requires Reset.
+
+A dig drains the selected cell, clears its pipes and removes sediment, then soil, then bedrock down to zero. Neighbours retain their previous state. A zero-height cell does nothing. Protected cells and the conservative horizontal footprints of active cave layers reject edits. Each sphere, box or tunnel segment has a rectangular exclusion extending beyond its XZ bounds by its noise amplitude, three volume grid spacings and one metre of interpolation support, rounded outwards. Water remains a single surface over the underlying height field. Cave interiors have no separate flow state.
+
+Scatter is generated once from the initial water. Each support keeps its original ground height. A cumulative drop strictly greater than the layer tolerance displaces the instance once. Surviving instances follow the new ground with unchanged XZ coordinates, class, yaw, scale and relative ordering. The initial density estimate is retained. Flooding alone does not remove instances. No automatic repopulation occurs. Snapshots recompute steady drainage, strata, surviving scatter and the optional volume mesh around the edited ground. The [manifest](BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference) stores cumulative accounting. It omits the edit history, so keep the command for exact replay.
+
+A release run on the 257² example above started with 6,945,150 L. Rain supplied 1,585,176 L, cuts drained 28 L and the final raster held 8,530,298 L. The three cuts removed 560 L of ground across two cells. One of 1,231 supports was displaced. The cave mesh contained 273,572 triangles across a field with 153 bricks. Both runs matched across all 21 files. A cut at (128,91) was rejected before writing a destination. These checks use synthetic ground and do not establish accuracy on a surveyed catchment. A 65² legacy export with water disabled matched the earlier CLI output byte for byte.
 
 ## Plants and rocks
 

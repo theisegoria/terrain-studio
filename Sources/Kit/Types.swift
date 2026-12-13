@@ -31,6 +31,7 @@ public struct Project: Codable, Sendable, Equatable {
     public var brushes: [BrushLayer]?
     public var scatterLayers: [ScatterLayer]?
     public var volume: VolumeStack?
+    public var gridReference: GridReference?
     public var input: Data?
     public var inputName: String?
     public init() {
@@ -58,6 +59,7 @@ public struct Project: Codable, Sendable, Equatable {
         }
         try BrushLayer.validate(project.brushes ?? [])
         try ScatterLayer.validate(project.scatterLayers ?? [])
+        try project.validateHeightInput()
         try project.validateVolume()
         return project
     }
@@ -71,6 +73,7 @@ public struct Project: Codable, Sendable, Equatable {
     }
 
     public func encoded() throws -> Data {
+        try validateHeightInput()
         try validateVolume()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]

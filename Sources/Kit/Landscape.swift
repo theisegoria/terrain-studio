@@ -8,6 +8,7 @@ extension ErosionNetwork: HeightPredictor {}
 extension TerrainUNet: HeightPredictor {}
 
 struct Landscape {
+    let gridReference: GridReference?
     let n: Int
     let height: [UInt16]
     let original: [UInt16]
@@ -44,8 +45,12 @@ struct Landscape {
     }
 
     init(_ p: Project, size n: Int, model: (any HeightPredictor)? = nil, cancellable: Bool = true) throws {
+        try p.validateHeightInput()
+        gridReference = p.gridReference
         let source = try p.input.map { try HeightMap(bytes: $0, name: p.inputName ?? "height.pgm") }
-        let seed = Int(p["seed"]), relief = p["relief"], erosion = Int(p["iterations"])
+        let seed = Int(p["seed"]), erosion = Int(p["iterations"])
+        let exact = p.usesCentimetres
+        let relief = exact ? max(5,Double(source?.samples.max() ?? 0)/100) : p["relief"]
         let rain = p["rain"], talus = p["talus"], protection = p["plateau"]
         let count = n * n
         let ridgeGain = p["ridges"]
@@ -58,7 +63,15 @@ struct Landscape {
             for x in 0..<n {
                 let u = Double(x) / Double(n - 1), i = z * n + x
                 var f: Double
-                if let source { f = source.value(u, v) }
+                if let source, exact {
+                    let stride = (source.n-1)/(n-1)
+                    guard stride > 0, stride*(n-1) == source.n-1 else {
+                        throw StudioError("Centimetre previews must use an exact grid subdivision.")
+                    }
+                    let cm = source.samples[z*stride*source.n + x*stride]
+                    if protection <= 0 { h[i] = cm; continue }
+                    f = Double(cm)/(100*relief)
+                } else if let source { f = source.value(u, v) }
                 else {
                     let bank = min(1, abs(u - channel) * 2.8)
                     let ridge = Self.ridge(u, v, seed: seed)
@@ -132,6 +145,19 @@ struct Landscape {
         self.water = Drainage(h, size: n)
         self.threshold = UInt32(max(4, Double(count) * p["catchment"] / 100))
         self.relief = relief
+    }
+
+    init(rebuilding source: Landscape, heights: [UInt16], soil: [UInt16], sediment: [UInt16]) {
+        gridReference = source.gridReference
+        n = source.n
+        height = heights
+        original = source.original
+        self.soil = soil
+        self.sediment = sediment
+        protected = source.protected
+        water = Drainage(heights,size:n)
+        threshold = source.threshold
+        relief = source.relief
     }
 
     var wetness: [UInt8] {

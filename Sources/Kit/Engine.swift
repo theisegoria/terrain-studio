@@ -27,10 +27,12 @@ public enum Engine {
         Control("waterRain","Rain (mm per tick)",0...10,0,1)
     ]
     public static let modes = ["Relief", "Flow", "Strata", "Changes", "U-Net", "Full"]
-    public static let inputExtensions = ["pgm", "r16"]
+    public static let inputExtensions = ["pgm", "r16", "u16"]
     public static let outputExtension = "terrain"
     public static let help = """
-    build [map.pgm|map.r16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
+    import-height <height.u16> [--origin-m easting,northing,datum] --out <new.terrainproject>
+    simulate <project.terrainproject> --ticks 0...120 [--rain-mm 0...10] [--dig tick,x,z,cm] --out <new.terrain>
+    build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
     train-unet --out model.json [--steps 64]     Train a tiled U-Net on local simulations.
     compare-unet model.json [project.terrainproject]     Report same-resolution height error.
     train --out model.json                  Fit a local erosion predictor on six generated terrains.
@@ -49,14 +51,22 @@ public enum Engine {
     public static func importing(_ data: Data, named name: String, into project: Project) throws -> Project {
         var next = project
         next.input = data
-        next.inputName = name
+        next.inputName = URL(fileURLWithPath:name).lastPathComponent
+        next.gridReference = nil
         next.name = URL(fileURLWithPath:name).deletingPathExtension().lastPathComponent
-        _ = try HeightMap(bytes:data,name:name)
+        let map = try HeightMap(bytes:data,name:name)
+        if next.usesCentimetres {
+            next["power"] = Double((map.n-1).trailingZeroBitCount)
+            next["iterations"] = 0
+            next["plateau"] = 0
+            try next.validateHeightInput()
+            try next.validateVolume()
+        }
         return next
     }
 
     public static func supportsNeuralPreview(_ project: Project) -> Bool {
-        guard project["waterEnabled"] == 0, project.activeScatter.isEmpty else { return false }
+        guard !project.usesCentimetres, project["waterEnabled"] == 0, project.activeScatter.isEmpty else { return false }
         return layerControls.allSatisfy { control in
             control.key == "ridges" || control.key.hasPrefix("water") || project[control.key] == control.initial
         }
@@ -182,6 +192,8 @@ public enum Engine {
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "import-height" { return try heightCommand(arguments) }
+        if arguments.first == "simulate" { return try WaterSession.command(arguments) }
         if arguments.first == "volume" { return try VolumeBundle.command(arguments) }
         if arguments.first == "volume-check", arguments.count == 2 {
             return try VolumeBundle.verify(URL(fileURLWithPath:arguments[1]))
@@ -227,8 +239,8 @@ public enum Engine {
         var project = Project()
         var i = 1
         if i < arguments.count && !arguments[i].hasPrefix("--") {
-            project.input = try Data(contentsOf: URL(fileURLWithPath: arguments[i]))
-            project.inputName = URL(fileURLWithPath: arguments[i]).lastPathComponent
+            let url = URL(fileURLWithPath:arguments[i])
+            project = try importing(Data(contentsOf:url),named:url.lastPathComponent,into:project)
             i += 1
         }
         while i < arguments.count {

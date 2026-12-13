@@ -1,0 +1,246 @@
+import SwiftUI
+import StudioKit
+
+struct GridOriginControls: View {
+    let document: StudioDocument
+    @Environment(\.undoManager) private var undo
+    @State private var reference = GridReference()
+
+    private func update(_ value:GridReference?) {
+        var next = document.project
+        next.gridReference = value
+        document.change(next,undo:undo,name:NSLocalizedString("Grid origin",comment:"Project change"))
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("Fixed 1 m grid · centimetre heights").font(.headline)
+            DisclosureGroup("Grid origin") {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("Optional projected metres. These coordinates are included in exports.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Group {
+                        TextField("Easting",value:$reference.eastingM,format:.number)
+                        TextField("Northing",value:$reference.northingM,format:.number)
+                        TextField("Elevation datum",value:$reference.datumM,format:.number)
+                    }.textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("Apply") { update(reference) }
+                            .disabled(abs(reference.eastingM)>1e9 || abs(reference.northingM)>1e9
+                                || abs(reference.datumM)>1e6 || document.project.gridReference == reference)
+                        Button("Clear origin") { update(nil) }.disabled(document.project.gridReference == nil)
+                    }
+                }.padding(.top,6)
+            }
+        }.onChange(of:document.project.gridReference,initial:true) { _,value in
+            reference = value ?? GridReference()
+        }
+    }
+}
+
+private enum WaterAction: Sendable {
+    case restart, select, cut(Int), advance
+}
+
+/// All edits, reads and exports are serialized on the same owner of the C state.
+private actor WaterWorker {
+    private var session: WaterSession?
+
+    func apply(_ action:WaterAction,project:Project,rain:Int,x:Int,z:Int) throws -> WaterFrame {
+        if case .restart = action {
+            session = try WaterSession(project:project,rainMM:rain)
+        }
+        guard let session else { throw StudioError("Reset to start the water simulation.") }
+        switch action {
+        case .cut(let amount): try session.dig(x:x,z:z,centimetres:amount)
+        case .advance: try session.step()
+        case .restart,.select: break
+        }
+        return try session.frame(x:x,z:z)
+    }
+
+    func save(to url:URL) throws {
+        guard let session else { throw StudioError("Reset to start the water simulation.") }
+        try session.export(to:url)
+    }
+}
+
+struct WaterSheet: View {
+    let project: Project
+    @Environment(\.dismiss) private var dismiss
+    @State private var worker = WaterWorker()
+    @State private var frame: WaterFrame?
+    @State private var preview: CGImage?
+    @State private var x: Int
+    @State private var z: Int
+    @State private var rain: Int
+    @State private var cut = 40
+    @State private var running = false
+    @State private var busy = false
+    @State private var message: String?
+    @State private var saved = false
+
+    init(project: Project) {
+        self.project = project
+        let middle = 1 << (Int(project["power"])-1)
+        _x = State(initialValue:middle)
+        _z = State(initialValue:middle)
+        _rain = State(initialValue:Int(project["waterRain"]))
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Dig and flow").font(.title2.bold())
+            Text("Start from the drainage solve. Digs affect this session only. Export a snapshot to keep the result.")
+                .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if let frame {
+                HStack(alignment:.top,spacing:22) {
+                    map(frame)
+                    controls(frame)
+                }
+                Divider()
+                HStack {
+                    Button("Reset") { Task { await apply(.restart) } }.disabled(busy || running)
+                    if busy && !running { ProgressView().controlSize(.small) }
+                    if saved { Text("Snapshot saved").foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("Export snapshot…",action:export).disabled(busy || running)
+                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                }
+            } else if busy {
+                ProgressView().frame(maxWidth:.infinity,minHeight:180)
+            } else {
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if let message { Text(message).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
+        }
+        .padding(24).frame(width:680)
+        .interactiveDismissDisabled(busy)
+        .task { await apply(.restart) }
+        .task(id:running) {
+            while running && !Task.isCancelled {
+                do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
+                if running && !busy { await apply(.advance) }
+            }
+        }
+    }
+
+    private func map(_ frame:WaterFrame) -> some View {
+        let edge = CGFloat(frame.width-1)
+        let side: CGFloat = 320
+        return VStack(alignment:.leading,spacing:8) {
+            ZStack(alignment:.topLeading) {
+                if let preview {
+                    Image(decorative:preview,scale:1).resizable().interpolation(.none)
+                }
+                Circle().stroke(.white,lineWidth:2).shadow(radius:2)
+                    .frame(width:13,height:13)
+                    .position(x:CGFloat(x)/edge*side,y:CGFloat(z)/edge*side)
+            }
+            .frame(width:side,height:side).contentShape(Rectangle())
+            .onTapGesture { point in
+                guard !busy && !running else { return }
+                func cell(_ v:CGFloat) -> Int { min(frame.width-1,max(0,Int((v*edge/side).rounded()))) }
+                select(cell(point.x),cell(point.y))
+            }
+            .accessibilityLabel("Water and protected areas")
+            Text("Blue water · amber exclusion · green support · red cut")
+                .font(.caption).foregroundStyle(.secondary)
+            if let p = frame.coordinate {
+                Text(verbatim:String(format:"E %.2f   N %.2f   Y %.2f m",p.x,p.z,p.y))
+                    .font(.caption.monospacedDigit()).textSelection(.enabled)
+            }
+        }.frame(width:side,alignment:.leading)
+    }
+
+    private func controls(_ frame:WaterFrame) -> some View {
+        let ledger = frame.ledger
+        return VStack(alignment:.leading,spacing:8) {
+            LabeledContent("Tick",value:"\(ledger.ticks) / 120  ·  \(ledger.ticks*50) ms")
+            HStack {
+                Button { running.toggle() } label: {
+                    if running { Text("Pause") } else { Text("Run") }
+                }.disabled(ledger.ticks >= 120 || (busy && !running))
+                Button("Step") { Task { await apply(.advance) } }
+                    .disabled(running || busy || ledger.ticks >= 120)
+            }
+            Stepper(value:$rain,in:0...10) { LabeledContent("Rain per tick",value:"\(rain) mm") }
+                .disabled(busy || running)
+            if ledger.rainMM != rain {
+                Text("Reset to apply the new rain rate.").font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            Group {
+                HStack {
+                    Stepper("X \(x)",value:Binding(get:{ x },set:{ select($0,z) }),in:0...(frame.width-1))
+                    Stepper("Z \(z)",value:Binding(get:{ z },set:{ select(x,$0) }),in:0...(frame.width-1))
+                }
+                LabeledContent("Ground",value:"\(frame.elevationCM) cm")
+                LabeledContent("Water depth",value:"\(frame.depthMM) mm")
+                Stepper(value:$cut,in:1...1000,step:1) { LabeledContent("Cut",value:"\(cut) cm") }
+                Button("Dig here") { Task { await apply(.cut(cut)) } }
+                    .disabled(frame.blocked || frame.elevationCM == 0 || ledger.digs >= 512)
+                if frame.blocked {
+                    Text("Protected ground or cave footprint").font(.caption).foregroundStyle(.secondary)
+                }
+            }.disabled(busy || running)
+            Divider()
+            LabeledContent("Water",value:"\(ledger.waterL) L")
+            LabeledContent("Drained",value:"\(ledger.drainedWaterL) L")
+            LabeledContent("Excavated",value:"\(ledger.excavatedL) L")
+            LabeledContent("Displaced",value:"\(ledger.displacedInstances) / \(ledger.initialInstances)")
+        }.monospacedDigit()
+    }
+
+    private func select(_ column:Int,_ row:Int) {
+        Task { await apply(.select,column:column,row:row) }
+    }
+
+    private func apply(_ action:WaterAction,column:Int? = nil,row:Int? = nil) async {
+        guard !busy else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            let next = try await worker.apply(action,project:project,rain:rain,x:column ?? x,z:row ?? z)
+            frame = next
+            if let column, let row { x = column; z = row } else { saved = false }
+            if next.ledger.ticks >= 120 { running = false }
+            var bytes = [UInt8]()
+            bytes.reserveCapacity(next.colors.count*4)
+            for c in next.colors {
+                bytes.append(UInt8(clamping:Int(c.x*255)))
+                bytes.append(UInt8(clamping:Int(c.y*255)))
+                bytes.append(UInt8(clamping:Int(c.z*255)))
+                bytes.append(255)
+            }
+            if let provider = CGDataProvider(data:Data(bytes) as CFData) {
+                preview = CGImage(width:next.displayWidth,height:next.displayWidth,bitsPerComponent:8,
+                    bitsPerPixel:32,bytesPerRow:4*next.displayWidth,space:CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),
+                    provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+            }
+        } catch is CancellationError {
+            running = false
+        } catch {
+            message = error.localizedDescription
+            running = false
+        }
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = project.name + "-snapshot." + Engine.outputExtension
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        busy = true
+        message = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await worker.save(to:url)
+                saved = true
+            } catch { message = error.localizedDescription }
+        }
+    }
+}

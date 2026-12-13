@@ -10,7 +10,7 @@ Document additive bundle changes in `BUNDLE_FORMAT.md` and host behaviour in `DE
 
 ### 0.2-P0-1 · Deterministic transient water
 
-**Implemented preview.** See the [deformation contract and measurements](DEFORMATION_CONTRACT.md) and [bundle format](BUNDLE_FORMAT.md). The app and CLI use the same C99 core as the host example. The remaining work includes game integration, broader settling fixtures and calibration of transport on real maps. The following targets describe the original plan.
+**Implemented preview.** See the [deformation contract and measurements](DEFORMATION_CONTRACT.md) and [bundle format](BUNDLE_FORMAT.md). The app and CLI use the same C99 core as the host example. A [deterministic session](DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre-map) carries water state between digs on procedural or imported ground, respects protected areas and cave footprints, and updates displaced scatter on export. Exact centimetre imports accept an optional projected origin. Coordinate transformations, surveyed field comparison and resumable session files remain open. The remaining work includes game integration, broader settling fixtures and calibration of transport on real maps. The following targets describe the original plan.
 
 First establish a reproducible top-down dig, its removed volume and the steady drainage comparison. Use steady routing to place initial rivers and lakes. Add `hydro_water_init`, `hydro_water_step(state, ground, region)` and `hydro_water_total` to the portable library. Persist optional `water_depth.u16`, `water_unit_m` and `water_step_s`. Default to 1 mm per unit and reject overflow above 65.535 m.
 

@@ -14,6 +14,14 @@ Adjust relief and erosion passes, then switch to the flow view. Change the grid 
 
 Drag to orbit, use the zoom slider to inspect details, and double-click to reset the camera. Save the project to preserve the inputs. Export creates a separate runtime artifact.
 
+## Import measured heights and try a dig
+
+Choose **Import** with a square `height.u16` in little-endian centimetres on a 1 m grid. Use a new project for an exact round trip. Existing brushes and enabled layers still apply. Under **fBm base → Grid origin**, you can record projected coordinates and an elevation datum. The exported manifest will contain those values. See [input dimensions and coordinates](docs/BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference).
+
+Open **Hydrology solve → Dig and flow**. Select a cell, dig, advance one tick or run, then pause to inspect the depth and displaced plants and rocks. **Export snapshot** writes the edited terrain and water together. Closing or resetting the sheet discards the session. The project remains unchanged.
+
+The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre-map) reimports the sample at full precision, adds forest and cave layers, and checks the water balance after three digs.
+
 ## Transient water preview
 
 In **Hydrology solve**, enable **Transient water** and choose the number of 50 ms ticks and rain in millimetres per tick. The water tint deepens with depth. **Full** shows the export grid. Disable the option to restore the original steady terrain export. The same integer solver is available in the CLI and as a [C99 header](Runtime/terrain_water.h).

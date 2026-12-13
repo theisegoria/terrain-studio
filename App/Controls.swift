@@ -110,6 +110,7 @@ struct Controls: View {
     @Binding var overlays: OverlayOptions
     @Binding var learned: Bool
     @Binding var numeric: Bool
+    @State private var waterSheet = false
     @Environment(\.undoManager) private var undo
     private func header(_ title: String) -> some View {
         VStack(alignment:.leading,spacing:6) {
@@ -121,6 +122,7 @@ struct Controls: View {
         ForEach(keys,id:\.self) { key in
             if let control = (Engine.controls + Engine.layerControls).first(where:{$0.key == key}) {
                 ParameterRow(control:control,document:document)
+                    .disabled(document.project.usesCentimetres && ["power","relief","ridges","seed"].contains(key))
                     .tint(key == "bedrockHardness" ? Theme.color(0x7C746A) : key == "soilHardness" ? Theme.color(0x9B7B52) : key == "sandHardness" ? Theme.color(0xD2BD8C) : Theme.accent)
             }
         }
@@ -133,7 +135,15 @@ struct Controls: View {
             } else {
             VStack(alignment:.leading,spacing:12) {
                 header(selected.rawValue)
-                parameters(selected.keys)
+                if document.project.usesCentimetres && selected == .base {
+                    GridOriginControls(document:document)
+                } else {
+                    parameters(selected.keys)
+                }
+                if selected == .water {
+                    Button("Dig and flow…",systemImage:"drop") { waterSheet = true }
+                        .sheet(isPresented:$waterSheet) { WaterSheet(project:document.project) }
+                }
                 if selected == .scatter { ScatterControls(document:document) }
                 if selected == .water && document.project["waterEnabled"] == 1 {
                     parameters(["waterTicks", "waterRain"])
@@ -164,7 +174,7 @@ struct Controls: View {
                 Toggle("Protected regions",isOn:$overlays.protection)
                 header("Simulation")
                 Toggle("U-Net preview",isOn:$learned)
-                    .disabled(document.project["waterEnabled"] == 1 || !document.project.activeScatter.isEmpty)
+                    .disabled(document.project.usesCentimetres || document.project["waterEnabled"] == 1 || !document.project.activeScatter.isEmpty)
                 if !document.project.activeScatter.isEmpty {
                     Text("Scatter uses the solver preview.").font(.caption).foregroundStyle(.secondary)
                 } else if document.project["waterEnabled"] == 1 {
@@ -176,6 +186,8 @@ struct Controls: View {
                 Button("Reset controls") {
                     var next = document.project
                     next.values = Project().values
+                    if next.usesCentimetres || next.volume != nil { next["power"] = document.project["power"] }
+                    if next.usesCentimetres { next["iterations"] = 0 }
                     document.change(next,undo:undo,name:"Reset controls")
                 }
                 if document.project.input != nil {
