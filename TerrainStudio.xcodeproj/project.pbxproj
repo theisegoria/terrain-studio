@@ -20,10 +20,12 @@
 		3B9643A00FC7159647FF1E72 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CB7268A1136AAE366AB4F05 /* main.swift */; };
 		40F989455A61B9B00F5B8489 /* WaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879D2D29D9B1D96C1F11D270 /* WaterTests.swift */; };
 		4496311A46154953ECF7A377 /* EngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3986662BC5B95460B33AE63 /* EngineTests.swift */; };
+		53461CCE8F8BD9D78B4FB8CF /* BenchMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B2295D2B1B29F42DEB68E9 /* BenchMeasurements.swift */; };
 		541D65F5C2DC817048FEA1A0 /* terrain-studio in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = C43783DA5382E3A50DD7C2DA /* terrain-studio */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		594F6CDDC3E64438301C1242 /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC3C3EDFD8748EE8CFB0FEE /* Studio.swift */; };
 		5A5034100B60F2F27D570B1E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E38211C4FCB9EF58A371EDF8 /* Assets.xcassets */; };
 		5D13A517159BB1A8C021B137 /* ScatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CBA9CD707C73710A8448882 /* ScatterTests.swift */; };
+		6000B7F7578E0884C2E6403C /* BenchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F395E5BA94E0C3C3DAD2D2 /* BenchTests.swift */; };
 		64D3C74685F57E925AD9B2F8 /* Hydrology.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04ED92E7E7D6985A11DC43AD /* Hydrology.swift */; };
 		67ED309EA3ED7A300BCF28DF /* UNetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA96FE341FF65FD11D6312D6 /* UNetTests.swift */; };
 		78E01D94BECC28E58088C8A1 /* Types.swift in Sources */ = {isa = PBXBuildFile; fileRef = E23C48DF8084419B6B318A5E /* Types.swift */; };
@@ -37,6 +39,7 @@
 		BCF63F780A20CDA7BDEDCB18 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2317B3D307C308C673D97007 /* Localizable.xcstrings */; };
 		BEEE89CEFE6C2D8E3D72AAD3 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12BA4DF0A379A972469CBA63 /* Workspace.swift */; };
 		C7CD0E0EA7D48C878B7C153F /* TransientWater.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA07A26516566FD58EEE7008 /* TransientWater.swift */; };
+		C81A97B850F38CC8BE57DE67 /* StudioBench.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4AE7DFC9A63F8550E8651A4 /* StudioBench.swift */; };
 		CD6F275CAB5934A4E24ACB8E /* TerrainUNet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F83FFCC01CC67B7AA9DD40C /* TerrainUNet.swift */; };
 		CF7E2EC7CFD2ADBD5F2B5B35 /* Viewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CDAA8A42897BABD766DB4D /* Viewport.swift */; };
 		D0F88205F9C150684474C899 /* libTerrainStudioKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6E2BEE685326115C4A4858B1 /* libTerrainStudioKit.a */; };
@@ -93,6 +96,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		04B2295D2B1B29F42DEB68E9 /* BenchMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchMeasurements.swift; sourceTree = "<group>"; };
 		04ED92E7E7D6985A11DC43AD /* Hydrology.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hydrology.swift; sourceTree = "<group>"; };
 		060692A197A319C402B7D969 /* Scene.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Scene.metal; sourceTree = "<group>"; };
 		064686E96DA549C6C4F68D07 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -107,6 +111,7 @@
 		2317B3D307C308C673D97007 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		2739178A827562489896D818 /* NOTICE */ = {isa = PBXFileReference; path = NOTICE; sourceTree = "<group>"; };
 		2C97192F5C2455D5B0731111 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
+		2EB6C471BE95370D6B018353 /* Benchmarks.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Benchmarks.md; sourceTree = "<group>"; };
 		32AC700C90CEF54F8AAAF329 /* ErosionNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErosionNetwork.swift; sourceTree = "<group>"; };
 		33323FE77EEFBC710156D737 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		39209BC5B2582EE61B20745B /* Sample.terrainproject */ = {isa = PBXFileReference; path = Sample.terrainproject; sourceTree = "<group>"; };
@@ -151,6 +156,8 @@
 		C1F27BF4ADDDE389F1DA761A /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		C22303DCA17F0EC05B4A87F7 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 		C43783DA5382E3A50DD7C2DA /* terrain-studio */ = {isa = PBXFileReference; includeInIndex = 0; path = "terrain-studio"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C4AE7DFC9A63F8550E8651A4 /* StudioBench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioBench.swift; sourceTree = "<group>"; };
+		C7F395E5BA94E0C3C3DAD2D2 /* BenchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchTests.swift; sourceTree = "<group>"; };
 		D35FB9BC234DAC449AF10A26 /* TerrainStudio.icon */ = {isa = PBXFileReference; path = TerrainStudio.icon; sourceTree = "<group>"; };
 		D80C0185D46B687E45B63643 /* ThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTests.swift; sourceTree = "<group>"; };
 		DCD4569D0329F41BBDB11F28 /* DEFORMATION_CONTRACT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = DEFORMATION_CONTRACT.md; sourceTree = "<group>"; };
@@ -262,6 +269,7 @@
 		59B4857ED1F954EEB7F72024 /* Kit */ = {
 			isa = PBXGroup;
 			children = (
+				04B2295D2B1B29F42DEB68E9 /* BenchMeasurements.swift */,
 				4686339BA3F89117EE81F61D /* BrushLayer.swift */,
 				C22303DCA17F0EC05B4A87F7 /* Engine.swift */,
 				32AC700C90CEF54F8AAAF329 /* ErosionNetwork.swift */,
@@ -271,6 +279,7 @@
 				4361120EDDB69FBD42AEC095 /* Scatter.swift */,
 				06E6F07164ADEB0E2704A88A /* ScatterBundle.swift */,
 				AAC3C3EDFD8748EE8CFB0FEE /* Studio.swift */,
+				C4AE7DFC9A63F8550E8651A4 /* StudioBench.swift */,
 				59C99C2CFC2D5AF3FBCCC87F /* StudioPalette.swift */,
 				3F83FFCC01CC67B7AA9DD40C /* TerrainUNet.swift */,
 				84625CBEFE9085CCAFC4D180 /* TerrainWriter.swift */,
@@ -346,6 +355,7 @@
 		9D209DA82315324F667A1290 /* KitTests */ = {
 			isa = PBXGroup;
 			children = (
+				C7F395E5BA94E0C3C3DAD2D2 /* BenchTests.swift */,
 				A3986662BC5B95460B33AE63 /* EngineTests.swift */,
 				8EEA4C2DCB557FF3B3FFDF14 /* ProjectTests.swift */,
 				8CBA9CD707C73710A8448882 /* ScatterTests.swift */,
@@ -377,6 +387,7 @@
 		E3088344D9C7057483DFA5C4 /* docs */ = {
 			isa = PBXGroup;
 			children = (
+				2EB6C471BE95370D6B018353 /* Benchmarks.md */,
 				1E73FFCCB857FDFDB12B20B6 /* BUNDLE_FORMAT.md */,
 				DCD4569D0329F41BBDB11F28 /* DEFORMATION_CONTRACT.md */,
 				547C3B12324989E0C33B2EA5 /* Engine.md */,
@@ -532,6 +543,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6000B7F7578E0884C2E6403C /* BenchTests.swift in Sources */,
 				4496311A46154953ECF7A377 /* EngineTests.swift in Sources */,
 				90AB1E96520DD48C02597FA0 /* ProjectTests.swift in Sources */,
 				5D13A517159BB1A8C021B137 /* ScatterTests.swift in Sources */,
@@ -553,6 +565,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				53461CCE8F8BD9D78B4FB8CF /* BenchMeasurements.swift in Sources */,
 				E5401C7F17300D13F760A894 /* BrushLayer.swift in Sources */,
 				DBFFAFC798345EA734967126 /* Engine.swift in Sources */,
 				AF96C081B48201420D508C99 /* ErosionNetwork.swift in Sources */,
@@ -562,6 +575,7 @@
 				853622E97CD6FB9574229BD0 /* Scatter.swift in Sources */,
 				1AC8D30B768AC713CFC24B4D /* ScatterBundle.swift in Sources */,
 				594F6CDDC3E64438301C1242 /* Studio.swift in Sources */,
+				C81A97B850F38CC8BE57DE67 /* StudioBench.swift in Sources */,
 				E10EBAB380123DF9F3EA1A39 /* StudioPalette.swift in Sources */,
 				CD6F275CAB5934A4E24ACB8E /* TerrainUNet.swift in Sources */,
 				DAC78FB5AE65DE6A58D3732E /* TerrainWriter.swift in Sources */,

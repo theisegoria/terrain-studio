@@ -68,6 +68,12 @@ mkdir -p build
 
 [Engine guide](docs/Engine.md) · [Runtime](Runtime) · [Architecture and roadmap](docs/Roadmap.md) · [Contributing](CONTRIBUTING.md) · [Packaging](docs/Release.md)
 
+## Local benchmarks
+
+Run `terrain-studio bench` to record a local measurement. The [benchmark guide](docs/Benchmarks.md) explains how to compare measurements, combine histories and interpret alerts.
+
+The CPU gate measures 20 water ticks over a 257 × 257 landscape with one millimetre of rain per tick, volume-balance discrepancy and a digest of the integer depth raster. A separate dry scatter pass records generation time and relative deviation from integrated density.
+
 ## Verification
 
 Run `swift test` for package checks. Run `./script/verify_xcode.sh` to test all three shared schemes and compare the standalone and embedded commands. On a Mac with a graphical login, `./script/test.sh` also builds the application, checks sample reproducibility and export, opens the sample in a dedicated instance and waits for a completed offscreen Metal frame and verified test process exit. Use a new output path for each export.
