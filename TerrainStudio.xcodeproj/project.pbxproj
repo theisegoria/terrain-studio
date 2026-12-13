@@ -102,6 +102,7 @@
 		064686E96DA549C6C4F68D07 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		06E6F07164ADEB0E2704A88A /* ScatterBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScatterBundle.swift; sourceTree = "<group>"; };
 		08FD4FEC1C7825B4481939DC /* Landscape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landscape.swift; sourceTree = "<group>"; };
+		0B2741E39017614AB8B8F229 /* test_release_inputs.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_release_inputs.sh; sourceTree = "<group>"; };
 		0C5FA09AE2E3435528EB4229 /* release.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = release.sh; sourceTree = "<group>"; };
 		0D68956DAE41469FE1E91999 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		12BA4DF0A379A972469CBA63 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
@@ -153,6 +154,7 @@
 		B6CDAA8A42897BABD766DB4D /* Viewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Viewport.swift; sourceTree = "<group>"; };
 		BA07A26516566FD58EEE7008 /* TransientWater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransientWater.swift; sourceTree = "<group>"; };
 		BAB1C2BA8A011EA1358BF318 /* Forest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Forest.json; sourceTree = "<group>"; };
+		BDBE007D97D94FC1D6C93324 /* release-payload.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "release-payload.sh"; sourceTree = "<group>"; };
 		C1F27BF4ADDDE389F1DA761A /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		C22303DCA17F0EC05B4A87F7 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 		C43783DA5382E3A50DD7C2DA /* terrain-studio */ = {isa = PBXFileReference; includeInIndex = 0; path = "terrain-studio"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -160,6 +162,7 @@
 		C7F395E5BA94E0C3C3DAD2D2 /* BenchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchTests.swift; sourceTree = "<group>"; };
 		D35FB9BC234DAC449AF10A26 /* TerrainStudio.icon */ = {isa = PBXFileReference; path = TerrainStudio.icon; sourceTree = "<group>"; };
 		D80C0185D46B687E45B63643 /* ThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTests.swift; sourceTree = "<group>"; };
+		DAA2CE61B1FE11F5CC8E11BB /* release-files.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "release-files.txt"; sourceTree = "<group>"; };
 		DCD4569D0329F41BBDB11F28 /* DEFORMATION_CONTRACT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = DEFORMATION_CONTRACT.md; sourceTree = "<group>"; };
 		DECC26F60133809DD1D6C7E9 /* water.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = water.cpp; sourceTree = "<group>"; };
 		DFF47C37BC6C0A56715167B6 /* TerrainStudioTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TerrainStudioTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -333,8 +336,11 @@
 			isa = PBXGroup;
 			children = (
 				6DF20A4D6D20397F1EBA3E77 /* build_and_run.sh */,
+				DAA2CE61B1FE11F5CC8E11BB /* release-files.txt */,
+				BDBE007D97D94FC1D6C93324 /* release-payload.sh */,
 				8199CC0F491F5393EB3B7E36 /* release-xcode.sh */,
 				0C5FA09AE2E3435528EB4229 /* release.sh */,
+				0B2741E39017614AB8B8F229 /* test_release_inputs.sh */,
 				18821EE133D18284CC0C677E /* test_scatter.sh */,
 				5283BBB2EBFB3A47ABFB6D60 /* test_water.sh */,
 				1705017D6C45AAB45B7E9124 /* test.sh */,
