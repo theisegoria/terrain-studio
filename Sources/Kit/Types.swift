@@ -39,7 +39,7 @@ public struct Project: Codable, Sendable, Equatable {
     }
 
     public subscript(_ key: String) -> Double {
-        get { values[key] ?? Engine.controls.first(where: { $0.key == key })?.initial ?? 0 }
+        get { values[key] ?? (Engine.controls + Engine.layerControls).first(where: { $0.key == key })?.initial ?? 0 }
         set { values[key] = newValue }
     }
 
@@ -48,7 +48,7 @@ public struct Project: Codable, Sendable, Equatable {
         guard project.format == Studio.identifier, project.version == 1 else {
             throw StudioError("This file is for another tool or project version.")
         }
-        for control in Engine.controls where !control.range.contains(project[control.key]) {
+        for control in Engine.controls + Engine.layerControls where !control.range.contains(project[control.key]) {
             throw StudioError("Out of range: \(control.title)")
         }
         try BrushLayer.validate(project.brushes ?? [])

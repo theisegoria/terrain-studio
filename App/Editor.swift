@@ -11,7 +11,12 @@ private struct Request: Equatable {
 struct Editor: View {
     let document: StudioDocument
     @Environment(\.undoManager) private var undo
-    @State private var mode = 0
+    @State private var full = false
+    @State private var learned = false
+    @State private var numeric = false
+    @State private var selected: TerrainSection? = .hydraulic
+    @State private var overlays = OverlayOptions()
+    private var mode: Int { full ? 5 : learned ? 4 : 0 }
     @State private var preview: StudioKit.Preview?
     @State private var revision = 0
     @State private var time = 0.25
@@ -22,7 +27,7 @@ struct Editor: View {
     @State private var brush = BrushKind.raise
     @State private var radius = 0.055
     @State private var strength = 0.45
-    @State private var inspector = true
+    @SceneStorage("showInspector") private var inspector = true
     @State private var importing = false
     @State private var failure: String?
     @State private var rendererFailure: String?
@@ -32,54 +37,56 @@ struct Editor: View {
     @AppStorage("metrics") private var showMetrics = true
     @AppStorage("hints") private var hints = true
 
-    private var request: Request { Request(project: document.project, mode: mode, time: time) }
-
+    private var request: Request {
+        var project = document.project
+        project.values["overlay.flow"] = overlays.flow ? 1 : 0
+        project.values["overlay.wet"] = overlays.wet ? 1 : 0
+        project.values["overlay.strata"] = overlays.strata ? 1 : 0
+        project.values["overlay.protection"] = overlays.protection ? 1 : 0
+        return Request(project:project,mode:mode,time:time)
+    }
+    private var grid: Int { (1 << Int(document.project["power"])) + 1 }
+    private var title: String { full ? "Full simulation" : learned ? "Preview · learned" : "Preview · 65 × 65" }
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: Studio.symbol).foregroundStyle(Color.studio).font(.title2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(document.project.name).font(.headline).lineLimit(1)
-                    Text(document.project.inputName ?? Workspace.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        NavigationSplitView {
+            TerrainLayers(document:document,selected:$selected,brush:$brush,painting:$painting)
+                .navigationSplitViewColumnWidth(min:165,ideal:190,max:260)
+        } detail: {
+            VStack(spacing:0) {
+                toolbarRow
+                if painting, let preview {
+                    TerrainPad(document:document, colors:preview.mapColors, brush:brush, radius:radius, strength:strength)
+                } else {
+                    stage.clipShape(RoundedRectangle(cornerRadius:Theme.Radius.viewportPanel)).padding(Theme.Spacing.content)
                 }
-                Spacer()
-                Picker("Display", selection: $mode) {
-                    ForEach(Engine.modes, id: \.self) { title in
-                        Text(title).tag(Engine.modes.firstIndex(of: title) ?? 0)
-                    }
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
-            }.padding(.horizontal, 18).padding(.vertical, 12)
-            Divider()
-            if painting, let preview {
-                TerrainPad(document:document, colors:preview.mapColors, brush:brush, radius:radius, strength:strength)
-            } else { stage }
-            if let preview, !preview.curves.isEmpty {
-                Signals(data: preview.curves, labels: preview.labels, time: $time)
-                    .frame(height: 106).padding(.horizontal, 16).padding(.vertical, 10)
-                Divider()
+                statusBar
             }
-            statusBar
+            .inspector(isPresented:$inspector) {
+                Controls(document:document,selected:selected ?? .hydraulic,painting:$painting,brush:$brush,
+                         radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric)
+                    .inspectorColumnWidth(min:210,ideal:230,max:340)
+            }
         }
-        .inspector(isPresented: $inspector) {
-            Controls(document: document, painting:$painting, brush:$brush, radius:$radius, strength:$strength)
-                .inspectorColumnWidth(min: 245, ideal: 285, max: 380)
+        .navigationTitle(Studio.name)
+        .navigationSubtitle(document.project.name)
+        .onChange(of:selected) { _,value in
+            painting = value == .strokes
+            if value != nil { inspector = true }
         }
         .toolbar {
-            if !Engine.inputExtensions.isEmpty {
-                Button("Import", systemImage: "square.and.arrow.down") { importing = true }
-                    .help("Import " + Engine.inputExtensions.joined(separator: ", "))
-                    .keyboardShortcut("i", modifiers: [.command, .shift])
-            }
-            Button(painting ? "View in 3D" : "Brushes", systemImage: painting ? "cube" : "paintbrush") {
-                painting.toggle()
-                if painting { inspector = true }
-            }.keyboardShortcut("b", modifiers: [.command, .shift])
-            Button("Reset Camera", systemImage: "viewfinder") { camera = Camera() }
-                .keyboardShortcut("0", modifiers: .command)
-            Button("Export", systemImage: "square.and.arrow.up", action: save)
-                .keyboardShortcut("e", modifiers: [.command, .shift])
+            Button("Import",systemImage:"square.and.arrow.down") { importing = true }
+                .keyboardShortcut("i",modifiers:[.command,.shift])
+            Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }
+                .keyboardShortcut("0",modifiers:.command)
+            Button("Apply at coordinates…",systemImage:"scope") { numeric = true }
+                .keyboardShortcut("p",modifiers:[.command,.option])
+            Button("Inspector",systemImage:"sidebar.right") { inspector.toggle() }
+            Button("Export",systemImage:"square.and.arrow.up",action:save)
+                .primaryStudioAction().keyboardShortcut("e",modifiers:[.command,.shift])
                 .disabled(exporting || failure != nil || preview == nil)
-            Button("Inspector", systemImage: "sidebar.right") { inspector.toggle() }
+        }
+        .sheet(isPresented:$numeric) {
+            CoordinateBrush(document:document,brush:$brush,radius:radius,strength:strength)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Engine.inputExtensions.map { UTType(filenameExtension: $0) ?? .data }) { result in
             do {
@@ -88,22 +95,35 @@ struct Editor: View {
             } catch { failure = error.localizedDescription }
         }
         .task(id: request) { await refresh(request) }
-        .task(id: playing) {
-            guard playing else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
-                if !busy { time = (time + 0.01).truncatingRemainder(dividingBy: 1) }
-            }
-        }
-        .tint(Color.studio)
+        .tint(Theme.accent)
+    }
+
+    private var toolbarRow: some View {
+        HStack(spacing:8) {
+            Button(painting ? "View in 3D" : "Brushes",systemImage:painting ? "cube" : "paintbrush") {
+                painting.toggle()
+                selected = painting ? .strokes : .hydraulic
+            }.labelStyle(.iconOnly).keyboardShortcut("b",modifiers:[.command,.shift])
+            Picker("Brush",selection:Binding(get:{brush},set:{kind in
+                brush = kind; painting = true; selected = .strokes; inspector = true
+            })) {
+                ForEach(BrushKind.allCases,id:\.self) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
+            }.pickerStyle(.segmented).labelsHidden()
+            Spacer(minLength:0)
+            Picker("Simulation",selection:$full) {
+                Text("Preview").tag(false)
+                Text("Full").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }.padding(.horizontal,10).padding(.vertical,6).controlSize(.small)
     }
 
     private var stage: some View {
         ZStack {
-            Color(white: 0.10)
+            Theme.viewportBackground
             if let preview {
                 Viewport(mesh: preview.mesh, revision: revision, camera: camera) { rendererFailure = $0 }
                     .accessibilityLabel("\(document.project.name), \(Engine.modes[mode])")
+                    .accessibilityValue(preview.metrics.map { $0.0 + " " + $0.1 }.joined(separator:", ") + ", " + title)
                     .gesture(DragGesture().onChanged { value in
                         let start = dragStart ?? camera
                         dragStart = start
@@ -117,50 +137,61 @@ struct Editor: View {
                     .preferredColorScheme(.dark)
             } else if preview == nil { ProgressView().controlSize(.large) }
         }
-        .overlay(alignment: .topLeading) {
-            if showMetrics, let preview, failure == nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(preview.metrics, id: \.0) { pair in
-                        HStack(spacing: 12) {
-                            Text(pair.0).foregroundStyle(.white.opacity(0.68))
-                            Text(pair.1).monospacedDigit().foregroundStyle(.white)
-                        }
+        .overlay(alignment:.topLeading) {
+            if showMetrics && failure == nil {
+                HStack {
+                    Text(title).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
+                        .background(Theme.accentDark,in:Capsule())
+                    if busy { StudioHUD(text: "Computing…") }
+                    if (document.project["plateau"] > 0 || document.project.brushes?.contains(where:{$0.enabled && $0.kind == .protect}) == true) && overlays.protection {
+                        StudioHUD(text:"Protected region")
                     }
-                }
-                .font(.caption).padding(12)
-                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 10)).padding(14).allowsHitTesting(false)
+                }.padding(12).allowsHitTesting(false)
             }
         }
-        .overlay(alignment: .bottomLeading) {
-            if hints, preview != nil, failure == nil {
-                Text("Drag to orbit  ·  Double-click to reset").font(.caption)
-                    .foregroundStyle(.white.opacity(0.65)).padding(14).allowsHitTesting(false)
+        .overlay(alignment:.bottomLeading) {
+            if showMetrics, preview != nil {
+                StudioHUD(text:"\(grid) × \(grid) · 1 m spacing").padding(12).allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment:.bottomTrailing) {
+            if showMetrics, preview != nil {
+                VStack(alignment:.leading,spacing:5) {
+                    if overlays.flow { key("River (D8)",0x19B0F2) }
+                    key("Lake (filled)",0x2789B8)
+                    key("Steep rock",0x9D9285)
+                    key("Soil",0x7EA551)
+                }.font(.caption).foregroundStyle(Theme.hudText).padding(10)
+                    .background(Theme.hudFill.opacity(0.9),in:RoundedRectangle(cornerRadius:10))
+                    .padding(12).allowsHitTesting(false)
             }
         }
     }
-
+    private func key(_ text:String,_ color:UInt32) -> some View {
+        HStack { Circle().fill(Theme.color(color)).frame(width:8,height:8); Text(LocalizedStringKey(text)) }
+    }
     private var statusBar: some View {
-        HStack(spacing: 12) {
-            if Workspace.animated {
-                Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") { playing.toggle() }
-                    .labelStyle(.iconOnly).keyboardShortcut(.space, modifiers: [])
-                Slider(value: $time, in: 0...1) { Text("Playback") }.frame(maxWidth: 220)
-                Text(time, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-            }
+        HStack(spacing:8) {
             if busy || exporting { ProgressView().controlSize(.small) }
-            if exporting { Text("Exporting…") }
+            if busy && full {
+                Text("Full simulation…")
+                Button("Cancel") { full = false }.keyboardShortcut(.cancelAction)
+            } else if busy && learned { Text("Preparing U-Net preview…") }
+            else if exporting { Text("Exporting…") }
             else if let output {
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+                Button("Validated · Show export") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+            } else if let preview, preview.metrics.count >= 4 {
+                Text("Peak \(preview.metrics[2].1)  ·  \(preview.metrics[3].1) river reaches")
             }
             Spacer()
             if painting {
-                Text("Drag on the map to add a layer").foregroundStyle(.secondary)
+                Text("Drag to add a stroke").foregroundStyle(.secondary)
             } else {
-            Image(systemName: "magnifyingglass")
-            Slider(value: $camera.zoom, in: 0.35...3) { Text("Zoom") }.frame(width: 110)
-            Text(camera.zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(width: 42)
+                Image(systemName:"magnifyingglass")
+                Slider(value:$camera.zoom,in:0.35...3) { Text("Zoom") }.frame(width:100)
+                Text(camera.zoom,format:.percent.precision(.fractionLength(0))).monospacedDigit()
             }
-        }.font(.callout).controlSize(.small).padding(.horizontal, 16).frame(height: 42)
+        }.font(.caption).controlSize(.small).padding(.horizontal,14).frame(height:34)
     }
 
     private func refresh(_ input: Request) async {
@@ -283,5 +314,54 @@ private struct TerrainPad: View {
         layers.append(BrushLayer(kind:brush,path:points,radius:radius,strength:strength))
         project.brushes = layers
         document.change(project,undo:undo,name:brush.rawValue)
+    }
+}
+
+private struct CoordinateBrush: View {
+    let document: StudioDocument
+    @Binding var brush: BrushKind
+    @State var radius: Double
+    @State var strength: Double
+    @State private var x = 0.5
+    @State private var z = 0.5
+    @State private var endX = 0.75
+    @State private var endZ = 0.75
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.undoManager) private var undo
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text("Apply brush at coordinates").font(.headline)
+            Text("Use a fraction of the map width. The upper-left corner is (0, 0).").foregroundStyle(.secondary)
+            Form {
+                Picker("Tool",selection:$brush) {
+                    ForEach(BrushKind.allCases,id:\.self) { kind in Text(kind.rawValue).tag(kind) }
+                }
+                TextField("X",value:$x,format:.number)
+                TextField("Z",value:$z,format:.number)
+                if brush == .ramp {
+                    TextField("End X",value:$endX,format:.number)
+                    TextField("End Z",value:$endZ,format:.number)
+                }
+                TextField("Radius (0.01–0.2)",value:$radius,format:.number)
+                TextField("Strength (0.05–1)",value:$strength,format:.number)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    var next = document.project
+                    var points = [SIMD2(x,z)]
+                    if brush == .ramp { points.append(SIMD2(endX,endZ)) }
+                    let layer = BrushLayer(kind:brush,path:points,radius:radius,strength:strength)
+                    next.brushes = (next.brushes ?? []) + [layer]
+                    document.change(next,undo:undo,name:brush.rawValue)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(![x,z,endX,endZ].allSatisfy { (0...1).contains($0) } ||
+                          !(0.01...0.2).contains(radius) || !(0.05...1).contains(strength) ||
+                          (document.project.brushes?.count ?? 0) >= 256)
+            }
+        }.padding(20).frame(width:370)
     }
 }

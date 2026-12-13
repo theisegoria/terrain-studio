@@ -4,9 +4,13 @@
 
 Start with the procedural landscape or import a square PGM (P2 or P5) or little-endian unsigned R16 height map. Imports support 2–4097 samples per side. Imported values are normalized to the selected relief and bilinearly resampled. The seed changes the procedural source only.
 
-Choose **Brushes** (Shift-Command-B) for the top-down map. A drag records one undoable layer. Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Flatten uses the start elevation. Ramp interpolates between the elevations at each end. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the eye, arrow and trash buttons to toggle, reorder or remove layers. Choose **View in 3D** to return to the orbit camera.
+Select a stage in the layer stack to edit its settings. The inspector separates thermal transport, hydraulic erosion and fluvial incision. Hydraulic pickup and transport scale the rate of material removal. Increasing deposition reduces the net transfer. Bedrock, soil and sediment hardness attenuate that rate for each layer. The three adjustable rates are a simplified model. They do not independently simulate suspended particles. Overlay switches expose flow, wetness, surface strata and protected regions.
 
-Strokes are stored as normalized points in the document, so changing the export grid replays the same path. Each layer stores up to 256 points. There are at most 256 layers. The map first evaluates base heights and an optional protected plateau, then the ordered brush layers, erosion and drainage. The 65 × 65 preview is illustrative. Exports run the full configured resolution of 2 raised to the grid exponent, plus one sample on each axis. Exponents 6–11 span 65–2049 samples.
+Select **Full** to solve the document grid in the background. A new edit supersedes an in-progress solve. Cancel returns to the preview. To limit GPU memory, the viewport samples a regular mesh of at most 257 points per side from the resulting full field. The bundle retains every original grid point. Export verifies raster lengths, JSON structure and total outlet accumulation before installing the completed directory.
+
+Choose **Brushes** (Shift-Command-B) for the top-down map, or use **Apply at coordinates** (Option-Command-P) for keyboard entry. A drag records one undoable layer. Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Flatten uses the start elevation. Ramp interpolates between the elevations at each end. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the eye, arrow and trash buttons to toggle, reorder or remove layers. Choose **View in 3D** to return to the orbit camera.
+
+Strokes are stored as normalized points in the document, so changing the export grid replays the same path. Each layer stores up to 256 points. There are at most 256 layers. The map first evaluates base heights and an optional protected plateau, then the ordered brush layers, erosion and drainage. The solver preview uses a 65 × 65 grid. The U-Net view uses up to 257 × 257 samples. Exports run the full configured resolution of 2 raised to the grid exponent, plus one sample on each axis. Exponents 6–11 span 65–2049 samples.
 
 ## Erosion, drainage and learning
 
@@ -14,17 +18,34 @@ The conservative solver uses a thermal slope threshold and a runoff-weighted inc
 
 An integer priority flood fills closed basins from the perimeter. Eight-direction routing chooses the steepest descent, with integer weights 1000 and 707. Flat cells retain a flood parent. Reverse traversal calculates upstream area, including the current cell. The Swift and C++ implementations use the same queue and tie order. Determinism applies to the hydrology solve given identical integer heights.
 
-The **Learned** view uses a 157-parameter local network trained on demand on six generated landscapes. It predicts a height residual from eight neighbours, rain, slope, iteration count and a constant. The 12 hidden units use tanh. Training runs locally, once per process, with no downloads. The prediction is experimental and may lose or gain material. Exports always use the conservative solver. The model has no full-resolution or tiled training path.
+### Tiled neural preview
+
+Choose **U-Net** for the experimental Metal preview. On first use the app trains a 1,096,440-parameter convolutional network on eight solver-generated landscapes. The app retains its weights in memory until quit. No downloads or remote services are involved. Training and graph setup can take several seconds. Use Relief for the standard solver view.
+
+The MPSGraph encoder operates at four resolutions with 24, 48, 96 and 192 channels. Strided convolutions reduce resolution. The decoder duplicates rows and columns, concatenates the corresponding encoder features, then applies two convolutions per level. A final 1 × 1 convolution predicts the change in elevation. The model receives eight local height differences, stream power, talus slope, erosion passes and the protection mask. It trains all 15 convolution kernels using Adam, with a default of 64 steps on 64 × 64 patches. The loss uses squared residual errors in units of two metres.
+
+At inference, 256 × 256 tiles overlap by 32 samples along each shared edge. The engine blends predicted residuals with complementary weights on both axes. Edge tiles repeat border samples and the solver restores protected heights exactly. An iteration count of zero bypasses inference. The model predicts heights only. Its approximation can change material volume, so **exports always run the conservative simulation independently**.
 
 ```sh
-swift run -c release terrain-studio train --out erosion.json
-swift run -c release terrain-studio compare erosion.json
-swift run -c release terrain-studio compare erosion.json Examples/Sample.terrainproject
+swift run -c release terrain-studio train-unet --out model.json --steps 64
+swift run -c release terrain-studio compare-unet model.json Examples/Sample.terrainproject
 swift run -c release terrain-studio build --size 2049 --seed 19 --out valley.terrain
 swift run -c release terrain-studio hydro valley.terrain/height.u16 --out drainage
 ```
 
-The comparison reports root mean square error in centimetres for both the learned result and the uneroded field against the solver on the same 65 × 65 grid. The sample seed 19 is outside the six training seeds. One local run measured 91.85 cm and 162.96 cm respectively. This single landscape does not establish performance on imported maps or other settings.
+The CLI writes the learned Float32 kernels and training loss history into a JSON model. The comparison uses the project’s export grid size and runs the full solver on exactly the same terrain. A local 64-step run yielded the following height errors on seeds outside the training set. Each number is root mean square error in centimetres. The first and last eight training steps averaged 0.4281 and 0.0722 loss respectively.
+
+| Seed | Grid | Tiles | U-Net | Before erosion |
+|---|---|---|---|---|
+| 19 | 65 × 65 | 1 | 63.38 | 162.96 |
+| 19 | 257 × 257 | 4 | 25.80 | 47.53 |
+| 271 | 257 × 257 | 4 | 26.17 | 48.30 |
+| 672 | 513 × 513 | 9 | 19.70 | 23.55 |
+| 19 | 2049 × 2049 | 100 | 6.00 | 6.77 |
+
+The 2049 × 2049 prediction took 1.34 seconds including graph creation on this run. This excludes training, terrain generation and reference calculation. A speed advantage over the solver has not been established. The benchmark covers procedural inputs at default erosion settings. Imported maps and extreme controls may have larger errors.
+
+The earlier 157-parameter predictor remains available through `train --out small.json` and `compare small.json`. On seed 19 at 65 × 65 it measured 91.85 cm RMSE. Use its own JSON format and commands for compatibility.
 
 ## Terrain bundle version 1
 

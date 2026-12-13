@@ -11,33 +11,52 @@ public enum Engine {
         Control("catchment", "River threshold (%)", 0.05...4, 0.75, 0.05),
         Control("power", "Grid exponent", 6...11, 8, 1)
     ]
-    public static let modes = ["Relief", "Flow", "Strata", "Changes", "Learned"]
+    public static let layerControls: [Control] = [
+        Control("ridges","Ridge height",0...1.4,1),
+        Control("pickup","Pickup",0...2,1),
+        Control("transport","Transport",0...2,1),
+        Control("deposition","Deposition",0...2,1),
+        Control("bedrockHardness","Bedrock",0...1,0.82),
+        Control("soilHardness","Soil",0...1,0),
+        Control("sandHardness","Sediment",0...1,0),
+        Control("thermalEnabled","Thermal erosion",0...1,1,1),
+        Control("hydraulicEnabled","Hydraulic erosion",0...1,1,1),
+        Control("flowEnabled","Fluvial erosion",0...1,1,1)
+    ]
+    public static let modes = ["Relief", "Flow", "Strata", "Changes", "U-Net", "Full"]
     public static let inputExtensions = ["pgm", "r16"]
     public static let outputExtension = "terrain"
     public static let help = """
     build [map.pgm|map.r16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
+    train-unet --out model.json [--steps 64]     Train a tiled U-Net on local simulations.
+    compare-unet model.json [project.terrainproject]     Report same-resolution height error.
     train --out model.json                  Fit a local erosion predictor on six generated terrains.
     compare <model.json> [project.terrainproject]   Evaluate height error against the erosion solver.
     hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
     """
     public static func preview(_ project: Project, mode: Int, time: Double) throws -> Preview {
-        let model = mode == 4 ? try ErosionNetwork.trained.get() : nil
-        let map = try Landscape(project, size: 65, model: model)
+        let model = mode == 4 ? try TerrainUNet.cached.get() : nil
+        let size = (1 << Int(project["power"])) + 1
+        let width = mode == 5 ? size : (model == nil ? 65 : min(257,size))
+        let showFlow = project.values["overlay.flow"] != 0
+        let showProtection = project.values["overlay.protection"] != 0
+        let paint = project.values["overlay.strata"] == 1 ? 2 : (project.values["overlay.wet"] == 1 ? 1 : mode)
+        let map = try Landscape(project, size: width, model: model)
         let n = map.n, wet = map.wetness
         var mesh = Mesh()
         typealias V = SIMD3<Float>
         func point(_ i: Int) -> V {
             let x = Float(i % n) / Float(n - 1), z = Float(i / n) / Float(n - 1)
-            let h = Float(map.height[i]) / (Float(map.relief) * 100)
+            let h = Float(map.water.level[i]) / (Float(map.relief) * 100)
             return V((x - 0.5) * 2.15, h * 0.98 - 0.35, (z - 0.5) * 2.15)
         }
         func color(_ i: Int) -> V {
             let h = Float(map.height[i]) / (Float(map.relief) * 100)
             let moisture = Float(wet[i]) / 255
-            switch mode {
+            if showProtection && map.protected[i] { return V(0.84,0.58,0.14) }
+            switch paint {
             case 1: return V(0.21, 0.23, 0.28) + V(-0.14, 0.51, 0.65) * moisture
             case 2:
-                if map.protected[i] { return V(0.98, 0.78, 0.26) }
                 let soil = Float(map.soil[i]) / 160
                 let sand = min(1, Float(map.sediment[i]) / 160)
                 return V(0.33,0.33,0.34) + V(0.08,0.25,-0.04) * soil + V(0.45,0.25,0.02) * sand
@@ -46,18 +65,26 @@ public enum Engine {
                 return V(repeating: 0.48) + V(-0.4,0.13,0.41) * delta
             default:
                 if map.water.level[i] > map.height[i] { return V(0.09, 0.53, 0.76) }
-                let ramp = max(0, min(1, (h - 0.32) * 2))
-                return V(0.23,0.48,0.30) + V(0.50,0.19,0.30) * ramp + V(0.13,0.07,0.02) * (1 - moisture)
+                if h > 0.79 { return V(0.84,0.87,0.88) }
+                let next = min(map.height.count - 1,i + 1)
+                let below = min(map.height.count - 1,i + n)
+                let rise = max(abs(Int(map.height[next])-Int(map.height[i])),abs(Int(map.height[below])-Int(map.height[i])))
+                if rise > 150 { return V(0.44,0.40,0.35) + V(repeating:h * 0.28) }
+                if moisture > 0.55 { return V(0.73,0.57,0.34) }
+                return V(0.21,0.38,0.12) + V(0.34,0.24,0.17) * h
             }
         }
-        for z in 0..<(n - 1) {
-            for x in 0..<(n - 1) {
+        let increment = max(1,(n - 1) / 192)
+        let step = 1 << (Int.bitWidth - 1 - increment.leadingZeroBitCount)
+        for z in stride(from:0,to:n-1,by:step) {
+            try Task.checkCancellation()
+            for x in stride(from:0,to:n-1,by:step) {
                 let i = z * n + x, c = color(i)
-                mesh.triangle(point(i), point(i + n), point(i + 1), c)
-                mesh.triangle(point(i + 1), point(i + n), point(i + n + 1), c)
+                mesh.triangle(point(i), point(i + n * step), point(i + step), c)
+                mesh.triangle(point(i + step), point(i + n * step), point(i + n * step + step), c)
             }
         }
-        if mode == 0 || mode == 1 || mode == 4 {
+        if showFlow {
             for i in map.height.indices where map.water.area[i] >= map.threshold {
                 guard let j = map.water.downstream(i) else { continue }
                 let lift = V(0,0.006,0)
@@ -66,16 +93,17 @@ public enum Engine {
             }
         }
         let profile = (0..<n).map { ($0 * n) + n / 2 }
-        let size = (1 << Int(project["power"])) + 1
         var preview = Preview(mesh: mesh, metrics: [
-            (model == nil ? "Preview" : "Learned", "65 × 65"), ("Export", "\(size)²"),
+            (model == nil ? "Preview" : "U-Net", "\(width) × \(width)"), ("Export", "\(size)²"),
             ("Peak", String(format: "%.1f m", Double(map.height.max() ?? 0) / 100)),
             ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
         ], curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
            labels: ["Start · m", model == nil ? "Eroded · m" : "Estimate · m"])
-        preview.mapColors = map.height.indices.map { i in
-            if map.protected[i] { return V(0.98, 0.78, 0.26) }
-            if map.water.area[i] >= map.threshold { return V(0.09, 0.53, 0.76) }
+        let mapStep = max(1,(n-1)/128), mapSize = (n-1)/mapStep + 1
+        preview.mapColors = (0..<(mapSize*mapSize)).map { position in
+            let i = ((position / mapSize) * n + position % mapSize) * mapStep
+            if showProtection && map.protected[i] { return V(0.98, 0.78, 0.26) }
+            if showFlow && map.water.area[i] >= map.threshold { return V(0.09, 0.53, 0.76) }
             return color(i)
         }
         return preview
@@ -88,6 +116,9 @@ public enum Engine {
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "train-unet" || arguments.first == "compare-unet" {
+            return try TerrainUNet.command(arguments)
+        }
         if arguments.first == "train", arguments.count == 3, arguments[1] == "--out" {
             let model = try ErosionNetwork.trained.get()
             let encoder = JSONEncoder()

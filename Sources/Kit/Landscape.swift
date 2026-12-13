@@ -1,5 +1,12 @@
 import Foundation
 
+protocol HeightPredictor {
+    func predict(_ heights: [UInt16], n: Int, project: Project, mask: [Bool]) throws -> [UInt16]
+}
+
+extension ErosionNetwork: HeightPredictor {}
+extension TerrainUNet: HeightPredictor {}
+
 struct Landscape {
     let n: Int
     let height: [UInt16]
@@ -36,11 +43,12 @@ struct Landscape {
         return result
     }
 
-    init(_ p: Project, size n: Int, model: ErosionNetwork? = nil, cancellable: Bool = true) throws {
+    init(_ p: Project, size n: Int, model: (any HeightPredictor)? = nil, cancellable: Bool = true) throws {
         let source = try p.input.map { try HeightMap(bytes: $0, name: p.inputName ?? "height.pgm") }
         let seed = Int(p["seed"]), relief = p["relief"], erosion = Int(p["iterations"])
         let rain = p["rain"], talus = p["talus"], protection = p["plateau"]
         let count = n * n
+        let ridgeGain = p["ridges"]
         var h = [UInt16](repeating: 0, count: count)
         var mask = [Bool](repeating: false, count: count)
         for z in 0..<n {
@@ -54,7 +62,7 @@ struct Landscape {
                 else {
                     let bank = min(1, abs(u - channel) * 2.8)
                     let ridge = Self.ridge(u, v, seed: seed)
-                    f = 0.035 + 0.18 * (1 - v) + pow(bank, 0.82) * (0.12 + 0.62 * ridge)
+                    f = 0.035 + 0.18 * (1 - v) + pow(bank, 0.82) * (0.12 + 0.62 * ridge * ridgeGain)
                     f += 0.035 * Self.noise(u * 18, v * 18, seed: seed)
                 }
                 if protection > 0 {
@@ -77,11 +85,19 @@ struct Landscape {
         var soil = h.map { min($0 / 7, 160) }
         var sediment = [UInt16](repeating: 0, count: count)
         if let model {
-            h = model.predict(h, n: n, project: p, mask: mask)
+            h = try model.predict(h, n: n, project: p, mask: mask)
             soil = h.map { min($0 / 7, 160) }
         } else if erosion > 0 {
             let runoff = Drainage(h, size: n)
-            let cut = runoff.area.map { rain * min(8, sqrt(Double($0)) * 0.31) }
+            let power = p["flowEnabled"] > 0.5 ? rain : 0
+            let transport = p["transport"], pickup = p["pickup"], deposition = p["deposition"]
+            let thermalFactor = p["thermalEnabled"] > 0.5 ? 0.18 : 0
+            let hydraulicFactor = p["hydraulicEnabled"] > 0.5 ? pickup * transport : 0
+            let bedrock = 1 - p["bedrockHardness"], earth = 1 - p["soilHardness"], sand = 1 - p["sandHardness"]
+            let cut = runoff.area.map { area in
+                let channel = min(8,sqrt(Double(area)) * 0.31)
+                return hydraulicFactor * (rain * min(0.31,channel) + power * max(0,channel - 0.31))
+            }
             let cardinal = [1, -1, n, -n]
             // Mutate pairs conservatively. Reverse scan order every pass to reduce directional bias.
             for pass in 0..<erosion {
@@ -93,9 +109,9 @@ struct Landscape {
                     for d in cardinal where h[i + d] < h[target] && !mask[i + d] { target = i + d }
                     if target == i { continue }
                     let drop = Int(h[i]) - Int(h[target])
-                    let thermal = max(0, Double(drop) - talus * 100) * 0.18
-                    let hardness = (soil[i] == 0 && sediment[i] == 0) ? 0.18 : 1.0
-                    let hydraulic = cut[i] * sqrt(Double(drop)) * hardness
+                    let thermal = max(0, Double(drop) - talus * 100) * thermalFactor
+                    let hardness = sediment[i] > 0 ? sand : (soil[i] > 0 ? earth : bedrock)
+                    let hydraulic = cut[i] * sqrt(Double(drop)) * hardness * (2 - deposition)
                     let transfer = UInt16(min(drop / 2, Int((thermal + hydraulic).rounded())))
                     if transfer == 0 { continue }
                     let loose = min(transfer, sediment[i])

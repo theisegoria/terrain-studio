@@ -1,61 +1,168 @@
 import SwiftUI
 import StudioKit
 
-struct Controls: View {
-    let document: StudioDocument
-    @Binding var painting: Bool
-    @Binding var brush: BrushKind
-    @Binding var radius: Double
-    @Binding var strength: Double
-    @Environment(\.undoManager) private var undo
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if painting {
-                        Text("Brush").font(.headline)
-                        Picker("Tool", selection: $brush) {
-                            ForEach(BrushKind.allCases, id: \.self) { kind in Text(kind.rawValue).tag(kind) }
-                        }
-                        LabeledContent("Radius", value: radius, format: .percent.precision(.fractionLength(1)))
-                        Slider(value: $radius, in: 0.01...0.2, step: 0.005) { Text("Radius") }.labelsHidden()
-                        if brush != .protect {
-                            LabeledContent("Strength", value: strength, format: .percent)
-                            Slider(value: $strength, in: 0.05...1, step: 0.05) { Text("Strength") }.labelsHidden()
-                        }
-                        Text(brush.hint).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if painting || !(document.project.brushes ?? []).isEmpty {
-                        StrokeList(document: document)
-                        Divider()
-                    }
-                    Text(Workspace.section).font(.headline)
-                    ForEach(Engine.controls) { control in
-                        ParameterRow(control: control, document: document)
-                    }
-                    Divider()
-                    Text("Export").font(.headline)
-                    Text(Workspace.details).font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Label("." + Engine.outputExtension, systemImage: "doc").font(.system(.caption, design: .monospaced))
-                }.padding(18)
-            }
-            Divider()
-            HStack {
-                Button("Reset Controls") {
-                    var updated = document.project
-                    updated.values = Project().values
-                    document.change(updated, undo: undo, name: "Reset Controls")
-                }
-                Spacer()
-                if document.project.input != nil {
-                    Button("Use Sample") { document.change(Project(), undo: undo, name: "Use Sample") }
-                }
-            }.controlSize(.small).padding(14)
+enum TerrainSection: String, CaseIterable, Hashable {
+    case base = "fBm base", ridge = "Ridged noise", strokes = "Brush strokes", plateau = "Plateau, protected"
+    case thermal = "Thermal erosion", hydraulic = "Hydraulic erosion", fluvial = "Fluvial erosion", water = "Hydrology solve"
+    var keys: [String] {
+        switch self {
+        case .base: ["seed","relief","power"]
+        case .ridge: ["ridges","seed"]
+        case .strokes: []
+        case .plateau: ["plateau"]
+        case .thermal: ["thermalEnabled","talus","iterations"]
+        case .hydraulic: ["hydraulicEnabled","pickup","transport","deposition","iterations"]
+        case .fluvial: ["flowEnabled","rain","iterations"]
+        case .water: ["catchment","power"]
+        }
+    }
+    var icon: String {
+        switch self {
+        case .base,.ridge:"mountain.2"
+        case .strokes:"paintbrush.pointed"
+        case .plateau:"square.3.layers.3d"
+        case .thermal:"waveform"
+        case .hydraulic,.fluvial,.water:"drop"
         }
     }
 }
 
+struct TerrainLayers: View {
+    let document: StudioDocument
+    @Binding var selected: TerrainSection?
+    @Binding var brush: BrushKind
+    @Binding var painting: Bool
+    @Environment(\.undoManager) private var undo
+    @State private var active: UUID?
+    private var layers: [BrushLayer] { document.project.brushes ?? [] }
+    private func change(_ title: String, _ action:(inout [BrushLayer]) -> Void) {
+        var next = document.project, result = layers
+        action(&result)
+        next.brushes = result.isEmpty ? nil : result
+        document.change(next,undo:undo,name:title)
+    }
+    private func move(_ delta:Int) {
+        guard let i = layers.firstIndex(where: { $0.id == active }), layers.indices.contains(i+delta) else { return }
+        change("Move layer") { $0.swapAt(i,i+delta) }
+    }
+    var body: some View {
+        VStack(spacing:0) {
+            List(selection:$selected) {
+                Section("Layer stack") {
+                    ForEach(TerrainSection.allCases,id:\.self) { layer in
+                        Label(LocalizedStringKey(layer.rawValue),systemImage:layer.icon).tag(layer)
+                    }
+                }
+                if !layers.isEmpty {
+                    Section("Strokes") {
+                        ForEach(layers) { layer in
+                            HStack {
+                                Toggle("Enabled",isOn:Binding(get:{layer.enabled},set:{ enabled in
+                                    change("Toggle layer") { list in
+                                        if let i = list.firstIndex(where:{$0.id == layer.id}) { list[i].enabled = enabled }
+                                    }
+                                })).toggleStyle(.checkbox).labelsHidden().accessibilityLabel(layer.kind.rawValue)
+                                Button(layer.kind.rawValue) { active = layer.id; selected = .strokes }
+                                    .buttonStyle(.plain).fontWeight(active == layer.id ? .bold : .regular)
+                                Spacer()
+                                Button("Remove",systemImage:"trash") { change("Remove stroke"){ $0.removeAll { $0.id == layer.id } } }
+                                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                            }
+                        }.onMove { indices,to in change("Move layer") { $0.move(fromOffsets:indices,toOffset:to) } }
+                    }
+                }
+            }.listStyle(.sidebar)
+            .onDeleteCommand {
+                if let active { change("Remove stroke") { $0.removeAll { $0.id == active } } }
+            }
+            Divider()
+            HStack {
+                Menu("Add brush",systemImage:"plus") {
+                    ForEach(BrushKind.allCases,id:\.self) { kind in
+                        Button(kind.rawValue) { brush = kind; selected = .strokes; painting = true }
+                    }
+                }.menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+                Button("Move earlier",systemImage:"chevron.up") { move(-1) }
+                    .keyboardShortcut(.upArrow,modifiers:[.option,.command])
+                Button("Move later",systemImage:"chevron.down") { move(1) }
+                    .keyboardShortcut(.downArrow,modifiers:[.option,.command])
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(12)
+        }
+    }
+}
+
+struct OverlayOptions: Equatable {
+    var flow = true, wet = false, strata = false, protection = true
+}
+
+struct Controls: View {
+    let document: StudioDocument
+    let selected: TerrainSection
+    @Binding var painting: Bool
+    @Binding var brush: BrushKind
+    @Binding var radius: Double
+    @Binding var strength: Double
+    @Binding var overlays: OverlayOptions
+    @Binding var learned: Bool
+    @Binding var numeric: Bool
+    @Environment(\.undoManager) private var undo
+    private func header(_ title: String) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(LocalizedStringKey(title)).font(.caption.bold()).textCase(.uppercase).foregroundStyle(.secondary)
+            Divider()
+        }
+    }
+    private func parameters(_ keys:[String]) -> some View {
+        ForEach(keys,id:\.self) { key in
+            if let control = (Engine.controls + Engine.layerControls).first(where:{$0.key == key}) {
+                ParameterRow(control:control,document:document)
+                    .tint(key == "bedrockHardness" ? Theme.color(0x7C746A) : key == "soilHardness" ? Theme.color(0x9B7B52) : key == "sandHardness" ? Theme.color(0xD2BD8C) : Theme.accent)
+            }
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:12) {
+                header(selected.rawValue)
+                parameters(selected.keys)
+                if selected == .strokes || painting {
+                    Picker("Tool",selection:$brush) {
+                        ForEach(BrushKind.allCases,id:\.self) { kind in Text(kind.rawValue).tag(kind) }
+                    }
+                    LabeledContent("Radius",value:radius,format:.percent.precision(.fractionLength(1)))
+                    Slider(value:$radius,in:0.01...0.2) { Text("Radius") }.labelsHidden()
+                    if brush != .protect {
+                        LabeledContent("Strength",value:strength,format:.percent)
+                        Slider(value:$strength,in:0.05...1) { Text("Strength") }.labelsHidden()
+                    }
+                    Text(brush.hint).font(.caption).foregroundStyle(.secondary)
+                    Button("Apply at coordinates…") { numeric = true }
+                }
+                if [.thermal,.hydraulic,.fluvial].contains(selected) {
+                    header("Strata hardness")
+                    parameters(["bedrockHardness","soilHardness","sandHardness"])
+                }
+                header("Overlays")
+                Toggle("Flow",isOn:$overlays.flow)
+                Toggle("Wetness",isOn:$overlays.wet)
+                Toggle("Strata",isOn:$overlays.strata)
+                Toggle("Protected regions",isOn:$overlays.protection)
+                header("Simulation")
+                Toggle("U-Net preview",isOn:$learned)
+                if !selected.keys.contains("power") { parameters(["power"]) }
+                Button("Reset controls") {
+                    var next = document.project
+                    next.values = Project().values
+                    document.change(next,undo:undo,name:"Reset controls")
+                }
+                if document.project.input != nil {
+                    Button("Use sample") { document.change(Project(),undo:undo,name:"Use sample") }
+                }
+            }.padding(Theme.Spacing.inspector).toggleStyle(.switch).controlSize(.small)
+        }
+    }
+}
 private struct ParameterRow: View {
     let control: Control
     let document: StudioDocument
@@ -78,8 +185,12 @@ private struct ParameterRow: View {
                     Text(value, format: .number.precision(.fractionLength(0...3))).monospacedDigit().foregroundStyle(.secondary)
                 }
                 Slider(value: Binding(get: { value }, set: { newValue in
-                    if draft == nil { update(newValue) } else { draft = newValue }
-                }), in: control.range, step: control.step) {
+                    // Quantize the value without asking SwiftUI to lay out thousands of tick labels.
+                    let start = control.range.lowerBound
+                    let ticks = ((newValue - start) / control.step).rounded()
+                    let next = min(control.range.upperBound, max(start, start + ticks * control.step))
+                    if draft == nil { update(next) } else { draft = next }
+                }), in: control.range) {
                     Text(control.title)
                 } onEditingChanged: { editing in
                     if editing { draft = value }
@@ -87,47 +198,6 @@ private struct ParameterRow: View {
                 }.labelsHidden().controlSize(.small)
             }
         }
-    }
-}
-
-struct Signals: View {
-    let data: [[Float]]
-    let labels: [String]
-    @Binding var time: Double
-    private let colors: [Color] = [.studio, .teal, .indigo, .orange, .pink, .green]
-    var body: some View {
-        let series = Array(data.enumerated())
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 16) {
-                ForEach(labels, id: \.self) { name in
-                    let i = labels.firstIndex(of: name) ?? 0
-                    Label { Text(name).lineLimit(1) } icon: {
-                        Circle().fill(colors[i % colors.count]).frame(width: 7, height: 7)
-                    }
-                }
-            }.font(.caption)
-            GeometryReader { geometry in
-                Canvas { context, size in
-                    for i in 0...8 {
-                        let x = CGFloat(i) * size.width / 8
-                        context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(.secondary.opacity(0.16)))
-                    }
-                    for (index, values) in series where values.count > 1 {
-                        let minY = min(0, data.compactMap { $0.min() }.min() ?? 0), maxY = max(0.001, data.compactMap { $0.max() }.max() ?? 1)
-                        var line = Path()
-                        for (i,v) in values.enumerated() {
-                            let p = CGPoint(x: Double(i) * size.width / Double(values.count-1),
-                                y: 2 + Double((maxY - v)/(maxY - minY)) * (size.height - 4))
-                            if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
-                        }
-                        context.stroke(line, with: .color(colors[index % colors.count]), lineWidth: 1.5)
-                    }
-                    context.fill(Path(CGRect(x: time * size.width, y: 0, width: 1.5, height: size.height)), with: .color(.primary))
-                }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { event in
-                    time = min(1, max(0, event.location.x / max(1, geometry.size.width)))
-                })
-            }
-        }.accessibilityElement(children: .combine)
     }
 }
 
@@ -141,48 +211,5 @@ private extension BrushKind {
         case .ramp: "Grade the path from its starting height to its end height."
         case .protect: "Lock terrain against later strokes and erosion. Protected areas appear gold."
         }
-    }
-}
-
-private struct StrokeList: View {
-    let document: StudioDocument
-    @Environment(\.undoManager) private var undo
-
-    private var layers: [BrushLayer] { document.project.brushes ?? [] }
-    private func change(_ layer: BrushLayer, _ name: String, _ edit: (inout [BrushLayer],Int) -> Void) {
-        var next = document.project
-        var list = next.brushes ?? []
-        guard let i = list.firstIndex(where: { $0.id == layer.id }) else { return }
-        edit(&list,i)
-        next.brushes = list.isEmpty ? nil : list
-        document.change(next,undo:undo,name:name)
-    }
-    var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text("Layer stack").font(.headline)
-            Label(document.project.inputName ?? "Ridged landscape",systemImage:"mountain.2")
-                .foregroundStyle(.secondary).lineLimit(1)
-            ForEach(layers) { layer in
-                HStack(spacing:7) {
-                    Button(layer.enabled ? "Hide" : "Show", systemImage:layer.enabled ? "eye" : "eye.slash") {
-                        change(layer, "Toggle layer") { $0[$1].enabled.toggle() }
-                    }.help("Toggle layer")
-                    Text(layer.kind.rawValue).foregroundStyle(layer.enabled ? .primary : .secondary)
-                    Spacer()
-                    Button("Move earlier",systemImage:"chevron.up") {
-                        change(layer,"Move earlier") { $0.swapAt($1,$1-1) }
-                    }.disabled(layer.id == layers.first?.id).help("Apply earlier")
-                    Button("Move later",systemImage:"chevron.down") {
-                        change(layer,"Move later") { $0.swapAt($1,$1+1) }
-                    }.disabled(layer.id == layers.last?.id).help("Apply later")
-                    Button("Remove layer",systemImage:"trash") {
-                        change(layer,"Remove layer") { $0.remove(at:$1) }
-                    }.help("Remove layer")
-                }
-                .buttonStyle(.borderless).labelStyle(.iconOnly)
-            }
-            Label("Erosion and drainage",systemImage:"drop").foregroundStyle(.secondary)
-            if layers.count >= 256 { Text("Remove a layer to add more strokes.").foregroundStyle(.secondary) }
-        }.font(.callout)
     }
 }

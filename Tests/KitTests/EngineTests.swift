@@ -105,3 +105,22 @@ import Testing
     project.brushes = [raise,raise]
     #expect(throws:StudioError.self) { try Project.read(project.encoded()) }
 }
+
+@Test func terrainControlsChangeTheSimulation() throws {
+    var p = Project()
+    p["power"] = 7
+    let initial = try Landscape(p,size:65)
+    p["hydraulicEnabled"] = 0
+    p["thermalEnabled"] = 0
+    let still = try Landscape(p,size:65)
+    #expect(still.height == still.original)
+    #expect(still.height != initial.height)
+    p["ridges"] = 0
+    #expect(try Landscape(p,size:65).original != initial.original)
+    let full = try Engine.preview(p,mode:5,time:0)
+    #expect(full.metrics.first?.1 == "129 × 129")
+    #expect(!full.mesh.vertices.isEmpty)
+    p.values["overlay.flow"] = 0
+    let hidden = try Engine.preview(p,mode:5,time:0)
+    #expect(hidden.mesh.vertices.count < full.mesh.vertices.count)
+}

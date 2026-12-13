@@ -8,6 +8,6 @@ A `.terrainproject` project is a versioned JSON document with the tool identifie
 
 These are targets for continued development. A passing demo covers only the included fixture.
 
-1. Compare priority-flood drainage and accumulation against a portable reader.
-2. Evaluate tiled learned previews against full simulation.
+1. Extend the existing C++ drainage parity tests to multi-basin worlds and larger imported maps.
+2. Broaden the [tiled U-Net comparison](Engine.md) to custom maps and measure solver and inference latency together.
 3. Expand brush replay and material layers.

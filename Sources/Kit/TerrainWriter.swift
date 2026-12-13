@@ -50,7 +50,25 @@ enum TerrainWriter {
                 "flowDirections": ["E","SE","S","SW","W","NW","N","NE"], "outlet": 255,
                 "meshStep": (t.n - 1) / 64, "mesh": "scene.gltf"
             ], to: file("manifest.json"))
+            try validate(folder, width:t.n, drainage:t.water)
         }
+    }
+
+    static func validate(_ folder: URL, width: Int, drainage: Drainage) throws {
+        for (name, stride) in [("height.u16",2),("soil.u16",2),("sediment.u16",2),("bedrock.u16",2),
+                               ("flow_direction.u8",1),("flow_accumulation.u32",4),("filled.u16",2),
+                               ("wetness.u8",1),("protected.u8",1)] {
+            let attrs = try folder.appendingPathComponent(name).resourceValues(forKeys:[.fileSizeKey])
+            guard attrs.fileSize == width * width * stride else {
+                throw StudioError("Incorrect raster length for " + name)
+            }
+        }
+        for name in ["manifest.json","rivers.json","lakes.json","scene.gltf"] {
+            _ = try JSONSerialization.jsonObject(with:Data(contentsOf:folder.appendingPathComponent(name)))
+        }
+        var total: UInt64 = 0
+        for i in drainage.area.indices where drainage.direction[i] == 255 { total += UInt64(drainage.area[i]) }
+        guard total == UInt64(width * width) else { throw StudioError("Drainage does not reach the perimeter.") }
     }
 
     /// A single embedded buffer makes the mesh portable through document-based importers.

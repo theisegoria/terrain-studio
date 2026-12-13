@@ -25,12 +25,16 @@ targets:
       - path: Resources/TerrainStudio.icon
         type: file
         buildPhase: resources
+      - path: Runtime
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: TerrainStudio
         product: StudioKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_APPICON_NAME: TerrainStudio
         PRODUCT_NAME: "Terrain Studio"
         INFOPLIST_FILE: App/Info.plist
