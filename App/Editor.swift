@@ -23,6 +23,7 @@ struct Editor: View {
         return full ? 5 : (learned && Engine.supportsNeuralPreview(document.project) ? 4 : 0)
     }
     @State private var preview: StudioKit.Preview?
+    @State private var scatterCache = ScatterPreviewCache()
     @State private var revision = 0
     @State private var time = 0.25
     @State private var playing = false
@@ -72,7 +73,8 @@ struct Editor: View {
             }
             .inspector(isPresented:$inspector) {
                 Controls(document:document,selected:selected ?? .hydraulic,painting:$painting,brush:$brush,
-                         radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric)
+                         radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric,
+                         placement:preview == nil || busy || mode == 6 ? nil : PlacementSummary(scatterCache))
                     .inspectorColumnWidth(min:210,ideal:230,max:340)
             }
         }
@@ -249,12 +251,16 @@ struct Editor: View {
         busy = true
         do {
             if !playing { try await Task.sleep(for: .milliseconds(65)) }
+            let previous = scatterCache
             let job = Task.detached(priority: .userInitiated) {
-                if input.mode == 6 { return try Engine.volumePreview(input.project) }
-                return try Engine.preview(input.project, mode: input.mode, time: input.time)
+                if input.mode == 6 { return (try Engine.volumePreview(input.project), previous) }
+                var next = previous
+                let frame = try Engine.preview(input.project, mode:input.mode, time:input.time, scatterCache:&next)
+                return (frame, next)
             }
-            let result = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+            let (result, next) = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
             try Task.checkCancellation()
+            scatterCache = next
             preview = result
             revision += 1
             failure = nil

@@ -1,0 +1,74 @@
+{
+  "brushes": [
+    {
+      "enabled": true,
+      "id": "CA31F5B4-29C4-4614-9B92-9FE1A4A7AB48",
+      "kind": "Protect",
+      "path": [
+        [
+          0.125,
+          0.125
+        ]
+      ],
+      "radius": 0.03125,
+      "strength": 1
+    }
+  ],
+  "format": "io.github.theisegoria.terrainstudio",
+  "name": "Protected glade",
+  "scatterLayers": [
+    {
+      "allowProtected": false,
+      "classes": [
+        {
+          "kind": "plant",
+          "maxScale": 1.2,
+          "maxYawDegrees": 360,
+          "minScale": 0.8,
+          "minYawDegrees": 0,
+          "prototype": "pine",
+          "radiusM": 1.4,
+          "weight": 3
+        },
+        {
+          "kind": "rock",
+          "maxScale": 1.2,
+          "maxYawDegrees": 360,
+          "minScale": 0.8,
+          "minYawDegrees": 0,
+          "prototype": "boulder",
+          "radiusM": 0.9,
+          "weight": 1
+        }
+      ],
+      "clustering": 0.35,
+      "densityPerHectare": 350,
+      "displacementM": 0.15,
+      "enabled": true,
+      "id": "ground-cover",
+      "maxDepthMM": 0,
+      "maxFlowCells": 16785409,
+      "maxHeightM": 655.35,
+      "maxSedimentCM": 65535,
+      "maxSlopeDegrees": 40,
+      "maxWetness": 255,
+      "minFlowCells": 1,
+      "minHeightM": 0,
+      "minSedimentCM": 0,
+      "minWetness": 0,
+      "riverSetbackM": 2,
+      "seed": 19
+    }
+  ],
+  "values": {
+    "catchment": 0.75,
+    "iterations": 8,
+    "plateau": 0,
+    "power": 8,
+    "rain": 1.2,
+    "relief": 82,
+    "seed": 19,
+    "talus": 0.56
+  },
+  "version": 1
+}

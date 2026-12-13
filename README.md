@@ -44,6 +44,13 @@ swift run terrain-studio scatter-check Forest.terrain
 ./script/test_scatter.sh
 ```
 
+To see local regeneration, open [Glade](Examples/Glade.terrainproject), select **Full** and disable the Protect stroke in the layer stack. The inspector shows one resampled tile and four spacing checks out of sixteen. Undo restores the clearing. Compare the editable example with the unprotected forest from the command line.
+
+```sh
+swift run terrain-studio scatter Examples/Sample.terrainproject --rules Examples/Forest.json --out Forest.terrainproject
+swift run terrain-studio scatter-refresh Forest.terrainproject Examples/Glade.terrainproject --runs 7
+```
+
 See the [placement guide](docs/Engine.md#plants-and-rocks) and [portable reader](Runtime/terrain_scatter.h).
 
 ## Interoperability

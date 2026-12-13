@@ -90,7 +90,7 @@ public extension Project {
 
 /// Positions are whole-metre support samples. Radius includes the actual encoded scale,
 /// and a shrunken prototype still reserves its authored footprint.
-struct ScatterPoint: Equatable {
+struct ScatterPoint: Equatable, Sendable {
     let cell: Int
     let classIndex: Int
     let x, z: Int
@@ -248,51 +248,12 @@ enum Scatter {
             let tx = tile%width, tz = tile/width
             let wanted = tiles?.contains(tile) ?? true
             if !wanted, let tiles, !tiles.contains(where: { abs($0%width-tx) <= halo && abs($0/width-tz) <= halo }) { continue }
-            var local = Bins()
-            for (l,f) in filters.enumerated() {
-                try Task.checkCancellation()
-                let rule = f.rule
-                guard rule.densityPerHectare > 0 else { continue }
-                let seed = hash((UInt64(rule.seed) << 32) | (UInt64(tz)<<16) | UInt64(tx))
-                var candidates = [Candidate]()
-                var area = 0.0
-                for z in (tz*tileM)..<min(edge,(tz+1)*tileM) {
-                    for x in (tx*tileM)..<min(edge,(tx+1)*tileM) {
-                        let i = z*n+x
-                        let density = f.multiplier(map,water:water,wet:wet,i:i)
-                        guard density > 0 else { continue }
-                        area += density
-                        let key = hash(seed ^ UInt64(z*4096+x))
-                        let patch = unit(seed ^ UInt64((z/8)*4096+x/8) ^ 0x69ad3677)
-                        let weight = density * (1-rule.clustering + rule.clustering*patch*patch*patch)
-                        let rank = -log(unit(key))/weight
-                        candidates.append(Candidate(index:i,key:key,rank:rank))
-                    }
-                }
-                let target = area*rule.densityPerHectare/10000
-                if wanted { results[l].expected += target }
-                var remaining = Int(floor(target+unit(seed)))
-                guard remaining > 0 else { continue }
-                candidates.sort { $0.rank == $1.rank ? $0.index < $1.index : $0.rank < $1.rank }
-                for candidate in candidates {
-                    let key = candidate.key, i = candidate.index
-                    var choice = unit(key &+ 1) * f.weight
-                    let id = rule.classes.firstIndex { choice -= $0.weight; return choice <= 0 } ?? rule.classes.count-1
-                    let item = rule.classes[id]
-                    let scale = Float(item.minScale + (item.maxScale-item.minScale)*unit(key &+ 2))
-                    let yaw = item.minYawDegrees + (item.maxYawDegrees-item.minYawDegrees)*unit(key &+ 3)
-                    let p = ScatterPoint(cell:i,classIndex:id,x:i%n,z:i/n,y:Float(map.height[i])/100,
-                                         yaw:Float(yaw * .pi / 180),scale:scale,
-                                         radius:item.radiusM*max(1,Double(scale)),priority:hash(key &+ 4),layer:l)
-                    guard !local.blocks(p,higherOnly:false) else { continue }
-                    local.insert(p)
-                    all.insert(p)
-                    guard proposals.count < limit else { throw StudioError("Scatter exceeds one million candidates. Reduce density.") }
-                    proposals.append(p)
-                    remaining -= 1
-                    if remaining == 0 { break }
-                }
+            let part = try propose(tile, map, water, wet, filters, capacity:limit-proposals.count)
+            if wanted {
+                for i in results.indices { results[i].expected += part.expected[i] }
             }
+            for p in part.proposals { all.insert(p) }
+            proposals.append(contentsOf:part.proposals)
         }
         for (j,p) in proposals.enumerated() {
             if j % 1024 == 0 { try Task.checkCancellation() }
@@ -301,5 +262,190 @@ enum Scatter {
             results[p.layer].points.append(p)
         }
         return results
+    }
+
+    fileprivate struct Tile: Sendable {
+        // Whole metres in a 64 m tile, including excluded sites. The low byte
+        // stores layer eligibility and the next two bytes store support height.
+        var inputs = [UInt32]()
+        var expected: [Double]
+        var proposals = [ScatterPoint]()
+        var accepted = [Int]()
+    }
+
+    private static func propose(_ tile: Int, _ map: Landscape, _ water: TransientWater?,
+                                _ wet: [UInt8], _ filters: [Filters], capacity: Int) throws -> Tile {
+        let n = map.n, edge = n-1, width = (edge+tileM-1)/tileM
+        let tx = tile%width, tz = tile/width
+        var result = Tile(expected:Array(repeating:0, count:filters.count))
+        var local = Bins()
+        for (l,f) in filters.enumerated() {
+            try Task.checkCancellation()
+            let rule = f.rule
+            guard rule.densityPerHectare > 0 else { continue }
+            let seed = hash((UInt64(rule.seed) << 32) | (UInt64(tz)<<16) | UInt64(tx))
+            var candidates = [Candidate]()
+            var area = 0.0
+            for z in (tz*tileM)..<min(edge,(tz+1)*tileM) {
+                for x in (tx*tileM)..<min(edge,(tx+1)*tileM) {
+                    let i = z*n+x
+                    let density = f.multiplier(map,water:water,wet:wet,i:i)
+                    guard density > 0 else { continue }
+                    area += density
+                    let key = hash(seed ^ UInt64(z*4096+x))
+                    let patch = unit(seed ^ UInt64((z/8)*4096+x/8) ^ 0x69ad3677)
+                    let weight = density * (1-rule.clustering + rule.clustering*patch*patch*patch)
+                    let rank = -log(unit(key))/weight
+                    candidates.append(Candidate(index:i,key:key,rank:rank))
+                }
+            }
+            let target = area*rule.densityPerHectare/10000
+            result.expected[l] = target
+            var remaining = Int(floor(target+unit(seed)))
+            guard remaining > 0 else { continue }
+            candidates.sort { $0.rank == $1.rank ? $0.index < $1.index : $0.rank < $1.rank }
+            for candidate in candidates {
+                let key = candidate.key, i = candidate.index
+                var choice = unit(key &+ 1) * f.weight
+                let id = rule.classes.firstIndex { choice -= $0.weight; return choice <= 0 } ?? rule.classes.count-1
+                let item = rule.classes[id]
+                let scale = Float(item.minScale + (item.maxScale-item.minScale)*unit(key &+ 2))
+                let yaw = item.minYawDegrees + (item.maxYawDegrees-item.minYawDegrees)*unit(key &+ 3)
+                let p = ScatterPoint(cell:i,classIndex:id,x:i%n,z:i/n,y:Float(map.height[i])/100,
+                                     yaw:Float(yaw * .pi / 180),scale:scale,
+                                     radius:item.radiusM*max(1,Double(scale)),priority:hash(key &+ 4),layer:l)
+                guard !local.blocks(p,higherOnly:false) else { continue }
+                local.insert(p)
+                guard result.proposals.count < capacity else { throw StudioError("Scatter exceeds one million candidates. Reduce density.") }
+                result.proposals.append(p)
+                remaining -= 1
+                if remaining == 0 { break }
+            }
+        }
+        return result
+    }
+
+    // The terrain can change nonlocally through erosion, drainage and water.
+    // Compare the actual gate results, rather than guessing an edit rectangle.
+    // A positive density multiplier depends only on the unchanged layer, grid
+    // size and cell. Therefore eligibility and support height suffice exactly.
+    private static func inputs(_ tile: Int, _ map: Landscape, _ water: TransientWater?,
+                               _ wet: [UInt8], _ filters: [Filters]) throws -> [UInt32] {
+        let n = map.n, edge = n-1, width = (edge+tileM-1)/tileM
+        let tx = tile%width, tz = tile/width
+        var keys = [UInt32]()
+        keys.reserveCapacity(tileM*tileM)
+        for z in (tz*tileM)..<min(edge,(tz+1)*tileM) {
+            try Task.checkCancellation()
+            for x in (tx*tileM)..<min(edge,(tx+1)*tileM) {
+                let i = z*n+x
+                var mask: UInt32 = 0
+                for (layer, filter) in filters.enumerated() where filter.rule.densityPerHectare > 0 {
+                    if filter.multiplier(map,water:water,wet:wet,i:i) > 0 { mask |= 1 << layer }
+                }
+                keys.append(mask == 0 ? 0 : mask | (UInt32(map.height[i]) << 8))
+            }
+        }
+        return keys
+    }
+
+    private static func expanded(_ ids: Set<Int>, width: Int, halo: Int) -> Set<Int> {
+        guard ids.count != width*width else { return ids }
+        var result = ids
+        for id in ids {
+            let x = id%width, z = id/width
+            for row in max(z-halo,0)...min(z+halo,width-1) {
+                for col in max(x-halo,0)...min(x+halo,width-1) { result.insert(row*width+col) }
+            }
+        }
+        return result
+    }
+
+    /// Reuse complete proposal lists across edits. A priority decision only
+    /// reads the *original* proposals in range, so it cannot cascade.
+    static func update(_ map: Landscape, water: TransientWater?, layers: [ScatterLayer],
+                       cache: inout ScatterPreviewCache) throws -> [ScatterResult] {
+        try Task.checkCancellation()
+        try ScatterLayer.validate(layers)
+        let enabled = layers.filter(\.enabled)
+        guard !enabled.isEmpty else { cache = ScatterPreviewCache(); return [] }
+        let width = (map.n-1+tileM-1)/tileM
+        let filters = try enabled.map { try Filters($0,map) }
+        let wet = map.wetness
+        let reuse = cache.n == map.n && cache.layers == enabled
+        var parts = [Tile]()
+        parts.reserveCapacity(width*width)
+        var changed = Set<Int>()
+        var count = 0
+        for id in 0..<(width*width) {
+            let keys = try inputs(id,map,water,wet,filters)
+            if reuse, cache.tiles[id].inputs == keys {
+                parts.append(cache.tiles[id])
+            } else {
+                var tile = try propose(id,map,water,wet,filters,capacity:limit-count)
+                tile.inputs = keys
+                parts.append(tile)
+                changed.insert(id)
+            }
+            count += parts[id].proposals.count
+            guard count <= limit else { throw StudioError("Scatter exceeds one million candidates. Reduce density.") }
+        }
+
+        // Use the encoded Float scale bound. A neighbouring tile can lose a
+        // blocker as well as gain one, including beyond the first ring.
+        let largest = enabled.flatMap(\.classes).map { $0.radiusM * max(1,Double(Float($0.maxScale))) }.max() ?? 0
+        let halo = Int(ceil(2*largest/Double(tileM)))
+        let reconsider = expanded(changed,width:width,halo:halo)
+        let needed = expanded(reconsider,width:width,halo:halo)
+        var bins = Bins()
+        for id in parts.indices where needed.contains(id) {
+            try Task.checkCancellation()
+            for p in parts[id].proposals { bins.insert(p) }
+        }
+        var results = enabled.map { ScatterResult(rules:$0) }
+        for id in parts.indices {
+            try Task.checkCancellation()
+            let proposals = parts[id].proposals
+            if reconsider.contains(id) {
+                var accepted = [Int]()
+                for (j,p) in proposals.enumerated() {
+                    if j % 256 == 0 { try Task.checkCancellation() }
+                    if !bins.blocks(p,higherOnly:true) { accepted.append(j) }
+                }
+                parts[id].accepted = accepted
+            }
+            for i in results.indices { results[i].expected += parts[id].expected[i] }
+            for j in parts[id].accepted {
+                let p = proposals[j]
+                results[p.layer].points.append(p)
+            }
+        }
+        try Task.checkCancellation()
+        cache = ScatterPreviewCache(n:map.n,layers:enabled,tiles:parts,regenerated:changed,reconciled:reconsider)
+        return results
+    }
+}
+
+/// Editor-owned, copy-on-write state. A cancelled job cannot publish a partial
+/// generation. Nothing in this value is written to the project or export.
+public struct ScatterPreviewCache: Sendable {
+    fileprivate let n: Int
+    fileprivate let layers: [ScatterLayer]
+    fileprivate let tiles: [Scatter.Tile]
+    public let regenerated: Set<Int>
+    public let reconciled: Set<Int>
+    public var tileCount: Int { tiles.count }
+
+    public init() {
+        self.init(n:0,layers:[],tiles:[],regenerated:[],reconciled:[])
+    }
+
+    fileprivate init(n: Int, layers: [ScatterLayer], tiles: [Scatter.Tile],
+                     regenerated: Set<Int>, reconciled: Set<Int>) {
+        self.n = n
+        self.layers = layers
+        self.tiles = tiles
+        self.regenerated = regenerated
+        self.reconciled = reconciled
     }
 }

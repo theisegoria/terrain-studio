@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Scatter tiles": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Scatter tiles"}},"ja":{"stringUnit":{"state":"needs_review","value":"散布タイル"}}}},
+    "Resampled": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Resampled"}},"ja":{"stringUnit":{"state":"needs_review","value":"再サンプリング"}}}},
+    "Spacing checked": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Spacing checked"}},"ja":{"stringUnit":{"state":"needs_review","value":"間隔の確認"}}}},
+    "The editor resamples tiles where placement inputs changed. It also checks spacing in nearby tiles.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The editor resamples tiles where placement inputs changed. It also checks spacing in nearby tiles."}},"ja":{"stringUnit":{"state":"needs_review","value":"配置条件が変わったタイルを再サンプリングし、周囲のタイルの間隔も確認します。"}}}},
     "Dig and flow…": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Dig and flow…"}},"ja":{"stringUnit":{"state":"needs_review","value":"地面を掘って水を流す…"}}}},
     "Dig and flow": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Dig and flow"}},"ja":{"stringUnit":{"state":"needs_review","value":"地面を掘って水を流す"}}}},
     "Fixed 1 m grid · centimetre heights": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Fixed 1 m grid · centimetre heights"}},"ja":{"stringUnit":{"state":"needs_review","value":"1 m 固定グリッド · 高さは cm 単位"}}}},

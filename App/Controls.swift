@@ -100,6 +100,17 @@ struct OverlayOptions: Equatable {
     var flow = true, wet = false, strata = false, protection = true
 }
 
+struct PlacementSummary: Equatable {
+    let regenerated, reconciled, total: Int
+
+    init?(_ cache: ScatterPreviewCache) {
+        guard cache.tileCount > 0 else { return nil }
+        regenerated = cache.regenerated.count
+        reconciled = cache.reconciled.count
+        total = cache.tileCount
+    }
+}
+
 struct Controls: View {
     let document: StudioDocument
     let selected: TerrainSection
@@ -110,6 +121,7 @@ struct Controls: View {
     @Binding var overlays: OverlayOptions
     @Binding var learned: Bool
     @Binding var numeric: Bool
+    var placement: PlacementSummary? = nil
     @State private var waterSheet = false
     @Environment(\.undoManager) private var undo
     private func header(_ title: String) -> some View {
@@ -143,6 +155,16 @@ struct Controls: View {
                 if selected == .water {
                     Button("Dig and flow…",systemImage:"drop") { waterSheet = true }
                         .sheet(isPresented:$waterSheet) { WaterSheet(project:document.project) }
+                }
+                if selected == .scatter || selected == .strokes, let placement {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text("Scatter tiles").font(.caption.bold())
+                        LabeledContent("Resampled", value:"\(placement.regenerated) / \(placement.total)")
+                        LabeledContent("Spacing checked", value:"\(placement.reconciled) / \(placement.total)")
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help("The editor resamples tiles where placement inputs changed. It also checks spacing in nearby tiles.")
                 }
                 if selected == .scatter { ScatterControls(document:document) }
                 if selected == .water && document.project["waterEnabled"] == 1 {

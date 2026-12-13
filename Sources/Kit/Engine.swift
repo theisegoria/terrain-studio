@@ -43,6 +43,8 @@ public enum Engine {
         [--clustering 0...1] [--setback-m 0...32] [--max-slope degrees] [--max-water-mm N]
         [--mask gate.pgm] [--density-map density.pgm] --out folder.terrain|new.terrainproject
     scatter-check <folder.terrain>         Verify counts, transforms, support samples and CRCs.
+    scatter-refresh <before.terrainproject> <after.terrainproject> [--runs odd 1...21]
+        Compare incremental placement with a full solve, timing both and verifying identical scatter bytes.
     volume <project.terrainproject> --rules layers.json --out folder.terrain|new.terrainproject
     volume-check <folder.terrain>          Replay sparse distance bricks and the combined mesh.
     hydro <height.u16> --out directory     Recompute drainage from a square little-endian centimetre raster.
@@ -73,6 +75,12 @@ public enum Engine {
     }
 
     public static func preview(_ project: Project, mode: Int, time: Double) throws -> Preview {
+        var cache = ScatterPreviewCache()
+        return try preview(project,mode:mode,time:time,scatterCache:&cache)
+    }
+
+    /// Retain this cache in the window that owns the preview. Export always runs a fresh solve.
+    public static func preview(_ project: Project, mode: Int, time: Double, scatterCache: inout ScatterPreviewCache) throws -> Preview {
         let model = mode == 4 && supportsNeuralPreview(project) ? try TerrainUNet.cached.get() : nil
         let size = (1 << Int(project["power"])) + 1
         let width = mode == 5 ? size : (model == nil ? 65 : min(257,size))
@@ -81,7 +89,7 @@ public enum Engine {
         let paint = project.values["overlay.strata"] == 1 ? 2 : (project.values["overlay.wet"] == 1 ? 1 : mode)
         let map = try Landscape(project, size: width, model: model)
         let transient = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
-        let scatter = try Scatter.generate(map,water:transient,layers:project.activeScatter)
+        let scatter = try Scatter.update(map,water:transient,layers:project.activeScatter,cache:&scatterCache)
         let n = map.n, wet = map.wetness
         var mesh = Mesh()
         typealias V = SIMD3<Float>
@@ -199,6 +207,7 @@ public enum Engine {
             return try VolumeBundle.verify(URL(fileURLWithPath:arguments[1]))
         }
         if arguments.first == "scatter" { return try ScatterBundle.command(arguments) }
+        if arguments.first == "scatter-refresh" { return try ScatterBundle.refresh(arguments) }
         if arguments.first == "scatter-check", arguments.count == 2 {
             return try ScatterBundle.verify(URL(fileURLWithPath:arguments[1]))
         }

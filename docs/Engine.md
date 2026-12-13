@@ -98,7 +98,24 @@ Each 1 m² ground cell proposes its minimum-X, minimum-Z sample. Eligibility app
 
 Each 64 m tile has a coordinate-derived seed per layer. The integral of eligible density determines its stochastically rounded target. A weighted random order favours denser samples and, with clustering enabled, selected 8 m patches. The sampler accepts candidates until it reaches the target or exhausts the tile. Classes use relative weights. Each footprint reserves its nominal radius multiplied by the larger of one and the stored uniform scale. Neighbours closer than the sum of those radii conflict, including across layers. Earlier layers have first choice inside a tile.
 
-A single priority comparison against all original neighbouring proposals settles cross-tile conflicts. This prevents chains of replacements spreading beyond the affected margin. The kit can regenerate selected tile IDs with sufficient surrounding proposals for their maximum footprint. The editor currently recalculates the whole field. A brush can alter downstream water, so the affected region includes any changed physical masks. Where inputs remain unchanged beyond this margin, records remain identical, although offsets in concatenated arrays can shift. Dense or oversized footprints may prevent the requested count. The proposal limit is one million.
+A single priority comparison against all original neighbouring proposals settles cross-tile conflicts. This prevents chains of replacements spreading beyond the affected margin. The kit can regenerate selected tile IDs with sufficient surrounding proposals for their maximum footprint. The editor keeps one placement cache per window. A brush can change downstream water, so the editor checks the actual physical masks across the whole grid before reusing any tile. Where inputs remain unchanged beyond this margin, records remain identical, although offsets in concatenated arrays can shift. Dense or oversized footprints may prevent the requested count. The proposal limit is one million.
+
+### Brush edits and placement reuse
+
+Select **Full** to use the export resolution. In **Brush strokes** or **Plants and rocks**, **Resampled** counts the 64 m tiles whose candidate lists were rebuilt. **Spacing checked** also includes neighbours close enough to gain or lose a blocking proposal. The 65 × 65 preview has just one tile.
+
+A cache key stores eight layer-eligibility bits per site plus the exact support height in centimetres for eligible sites. For a fixed resolution and rule list, a positive density depends only on the layer and cell coordinates. This makes an exact comparison possible without a hash or a guessed brush boundary. A resolution or rule change rebuilds the cache. During a brush edit, the cache also detects changes in water depth, river setbacks, sediment and slope wherever these change eligibility. Rebuilding a neighbouring tile's spacing uses all original proposals in its own margin, including proposals which lost a previous tie. The footprint bound accounts for the stored Float scale. The editor publishes a completed frame and its cache together. Undo, redo, cancellation and switching documents do not change the exported format.
+
+To check the editor path against full placement, follow the [two-project walkthrough](../README.md#plants-and-rocks). `scatter-refresh` accepts two documents and an optional odd run count from 1 to 21. Tile IDs are zero-based, in row-major order from the minimum X and Z. Each trial starts with the same before-state. The command alternates execution order and compares every byte in the metadata, transforms, class IDs and cell IDs after each pair of runs. A mismatch exits with an error. The time samples include eligibility checks, placement and conflict resolution. Terrain generation, water simulation, serialization, drawing and storage are outside these timings.
+
+| Width | Edit | Resampled / total | Spacing checked | Equal bytes per run | Full median | Refresh median |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 257 | Protect | 1 / 16 | 4 | 32,623 | 2.896 ms | 1.074 ms |
+| 513 | Protect | 4 / 64 | 9 | 196,762 | 15.077 ms | 3.745 ms |
+| 1,025 | Protect | 4 / 256 | 16 | 812,965 | 62.507 ms | 11.933 ms |
+| 1,025 | Raise | 5 / 256 | 19 | 814,880 | 62.975 ms | 12.500 ms |
+
+Seven Release trials per pair on an Apple M5, macOS 27.2.1. The 513 and 1,025 runs set `values.power` in both projects to 9 and 10 respectively. Raise uses the same centre and radius as Glade, replacing Protect with Raise and setting strength to 0.85. The raised area overlaps tiles 17, 18, 33 and 34. The input comparison also caught a change in tile 50. Timings depend on the workload and system load.
 
 ### Measured fixture
 

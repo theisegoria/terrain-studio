@@ -1,6 +1,7 @@
 CONTRIBUTING.md
 Examples/Caves.json
 Examples/Forest.json
+Examples/Glade.terrainproject
 Examples/History.terrainproject
 Examples/Interop/README.md
 Examples/Interop/check.cpp

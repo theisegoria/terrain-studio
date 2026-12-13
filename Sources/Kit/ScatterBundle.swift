@@ -26,6 +26,22 @@ enum ScatterBundle {
     }
     private static let suffixes = [".json",".instances.f32",".class.u16",".cell.u32"]
 
+    private static func encoded(_ layer: ScatterResult, encoder: JSONEncoder) throws -> [Data] {
+        var counts = [Int](repeating:0,count:layer.rules.classes.count)
+        var values = [UInt32]()
+        values.reserveCapacity(layer.points.count*5)
+        for p in layer.points {
+            counts[p.classIndex] += 1
+            values.append(contentsOf:[Float(p.x).bitPattern,p.y.bitPattern,Float(p.z).bitPattern,
+                                      p.yaw.bitPattern,p.scale.bitPattern])
+        }
+        let metadata = Metadata(schemaVersion:1,tileM:Scatter.tileM,rules:layer.rules,
+                                count:layer.points.count,classCounts:counts,integratedDensity:layer.expected)
+        return [try encoder.encode(metadata), TerrainWriter.binary(values),
+                     TerrainWriter.binary(layer.points.map { UInt16($0.classIndex) }),
+                     TerrainWriter.binary(layer.points.map { UInt32($0.cell) })]
+    }
+
     static func write(_ scatter: [ScatterResult], in folder: URL) throws -> Any {
         let base = folder.appendingPathComponent("scatter",isDirectory:true)
         try FileManager.default.createDirectory(at:base,withIntermediateDirectories:false)
@@ -35,19 +51,7 @@ enum ScatterBundle {
         for layer in scatter {
             try Task.checkCancellation()
             let id = layer.rules.id
-            var counts = [Int](repeating:0,count:layer.rules.classes.count)
-            var values = [UInt32]()
-            values.reserveCapacity(layer.points.count*5)
-            for p in layer.points {
-                counts[p.classIndex] += 1
-                values.append(contentsOf:[Float(p.x).bitPattern,p.y.bitPattern,Float(p.z).bitPattern,
-                                          p.yaw.bitPattern,p.scale.bitPattern])
-            }
-            let metadata = Metadata(schemaVersion:1,tileM:Scatter.tileM,rules:layer.rules,
-                                    count:layer.points.count,classCounts:counts,integratedDensity:layer.expected)
-            let files = [try encoder.encode(metadata), TerrainWriter.binary(values),
-                         TerrainWriter.binary(layer.points.map { UInt16($0.classIndex) }),
-                         TerrainWriter.binary(layer.points.map { UInt32($0.cell) })]
+            let files = try encoded(layer,encoder:encoder)
             var members = [Member]()
             for (suffix,data) in zip(suffixes,files) {
                 let path = "scatter/" + id + suffix
@@ -126,6 +130,77 @@ enum ScatterBundle {
             guard counts == meta.classCounts else { throw StudioError("Scatter class counts disagree.") }
         }
         return "Verified \(total) instances across \(manifest.scatter.count) scatter layers."
+    }
+
+    /// Compare the editor path with an independent full scatter solve. Time only
+    /// placement (including physical masks) and compare all four shipping records.
+    static func refresh(_ args: [String]) throws -> String {
+        guard args.count == 3 || (args.count == 5 && args[3] == "--runs"),
+              let runs = Int(args.count == 3 ? "1" : args[4]), (1...21).contains(runs), !runs.isMultiple(of:2) else {
+            throw StudioError("Use scatter-refresh before.terrainproject after.terrainproject [--runs odd-count-from-1-to-21].")
+        }
+        func source(_ path: String) throws -> (Landscape, TransientWater?, [ScatterLayer]) {
+            let p = try Project.read(Data(contentsOf:URL(fileURLWithPath:path)))
+            guard !p.activeScatter.isEmpty else { throw StudioError("Enable a scatter layer in both projects.") }
+            let map = try Landscape(p,size:(1 << Int(p["power"]))+1)
+            let water = p["waterEnabled"] == 1 ? try TransientWater(map,project:p) : nil
+            return (map,water,p.activeScatter)
+        }
+        func initial() throws -> ScatterPreviewCache {
+            let (map,water,layers) = try source(args[1])
+            var cache = ScatterPreviewCache()
+            _ = try Scatter.update(map,water:water,layers:layers,cache:&cache)
+            return cache
+        }
+        let before = try initial()
+        let (map,water,layers) = try source(args[2])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
+        var incremental = [Double](), full = [Double]()
+        var next = before
+        var verifiedBytes = 0, instances = 0
+        for trial in 0..<runs {
+            try Task.checkCancellation()
+            next = before
+            func measure(_ body: () throws -> [ScatterResult], _ samples: inout [Double]) throws -> [ScatterResult] {
+                let start = DispatchTime.now().uptimeNanoseconds
+                let result = try body()
+                samples.append(Double(DispatchTime.now().uptimeNanoseconds-start)/1e6)
+                return result
+            }
+            var fromScratch = [ScatterResult](), refreshed = [ScatterResult]()
+            for step in 0..<2 {
+                if (trial+step).isMultiple(of:2) {
+                    fromScratch = try measure({ try Scatter.generate(map,water:water,layers:layers) },&full)
+                } else {
+                    refreshed = try measure({ try Scatter.update(map,water:water,layers:layers,cache:&next) },&incremental)
+                }
+            }
+            guard fromScratch.count == layers.count, refreshed.count == layers.count else {
+                throw StudioError("Scatter refresh produced a different layer count.")
+            }
+            verifiedBytes = 0
+            for i in layers.indices {
+                let expected = try encoded(fromScratch[i],encoder:encoder)
+                let actual = try encoded(refreshed[i],encoder:encoder)
+                for j in suffixes.indices {
+                    guard expected[j] == actual[j] else {
+                        throw StudioError("Scatter refresh differs in " + layers[i].id + suffixes[j])
+                    }
+                    verifiedBytes += actual[j].count
+                }
+            }
+            instances = refreshed.reduce(0) { $0 + $1.points.count }
+        }
+        let report: [String:Any] = [
+            "width":map.n, "tileMetres":Scatter.tileM, "tiles":next.tileCount,
+            "regenerated":next.regenerated.sorted(), "spacingChecked":next.reconciled.sorted(),
+            "instances":instances, "equalBytesPerRun":verifiedBytes, "layers":layers.count,
+            "fullMS":full, "refreshMS":incremental,
+            "fullMedianMS":full.sorted()[runs/2], "refreshMedianMS":incremental.sorted()[runs/2]
+        ]
+        let data = try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys])
+        return String(decoding:data,as:UTF8.self)
     }
 
     static func command(_ args: [String]) throws -> String {

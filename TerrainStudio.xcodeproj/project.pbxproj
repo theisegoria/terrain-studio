@@ -190,6 +190,7 @@
 		951AD332C13152FF151D79A2 /* ReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceTests.swift; sourceTree = "<group>"; };
 		96C17041876B77F3A9086428 /* receiver.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = receiver.c; sourceTree = "<group>"; };
 		A19A310BB0AF0795E3DB0F28 /* StudioHistoryUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioHistoryUI.swift; sourceTree = "<group>"; };
+		A28CCA0806A98ECF7E889D19 /* Glade.terrainproject */ = {isa = PBXFileReference; path = Glade.terrainproject; sourceTree = "<group>"; };
 		A3986662BC5B95460B33AE63 /* EngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineTests.swift; sourceTree = "<group>"; };
 		A42F24A379BBF687150D7712 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		A5CAB0BDB17253836F560508 /* CONTRIBUTING.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CONTRIBUTING.md; sourceTree = "<group>"; };
@@ -281,6 +282,7 @@
 			children = (
 				75901070F281E893023A1182 /* Caves.json */,
 				BAB1C2BA8A011EA1358BF318 /* Forest.json */,
+				A28CCA0806A98ECF7E889D19 /* Glade.terrainproject */,
 				829A21AC427C8A521291ACF4 /* History.terrainproject */,
 				96C17041876B77F3A9086428 /* receiver.c */,
 				39209BC5B2582EE61B20745B /* Sample.terrainproject */,

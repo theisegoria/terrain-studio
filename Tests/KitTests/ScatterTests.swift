@@ -192,3 +192,128 @@ private func spaced(_ points: [ScatterPoint]) -> Bool {
     layer.enabled = false
     #expect(try Scatter.generate(flat,water:nil,layers:[layer]).isEmpty)
 }
+
+private func confirmPlacement(_ map: Landscape, _ layers: [ScatterLayer], _ cache: inout ScatterPreviewCache,
+                              water: TransientWater? = nil) throws -> [ScatterResult] {
+    let incremental = try Scatter.update(map,water:water,layers:layers,cache:&cache)
+    let baseline = try Scatter.generate(map,water:water,layers:layers)
+    #expect(incremental.map(\.expected) == baseline.map(\.expected))
+    #expect(incremental.map(\.points) == baseline.map(\.points))
+    return incremental
+}
+
+@Test func scatterResamplesOnlyChangedTilesAndRestoresBlockersOnUndo() throws {
+    var p = try levelField()
+    var a = ScatterLayer(id:"bush")
+    a.riverSetbackM = 0
+    a.densityMap = Data("P2\n2 2\n4\n4 2 1 0".utf8)
+    var b = ScatterLayer(id:"stone")
+    b.classes = [ScatterClass("granite",kind:.rock,radiusM:1)]
+    b.riverSetbackM = 0
+    b.allowProtected = true
+    let rules = [a,b]
+    var state = ScatterPreviewCache()
+    let original = try Landscape(p,size:257)
+    let before = try confirmPlacement(original,rules,&state)
+    #expect(state.regenerated == Set(0..<16))
+    _ = try confirmPlacement(original,rules,&state)
+    #expect(state.regenerated.isEmpty && state.reconciled.isEmpty)
+    p.brushes = [BrushLayer(kind:.protect,path:[SIMD2(0.125,0.125)],radius:0.06,strength:1)]
+    let changed = try Landscape(p,size:257)
+    let after = try confirmPlacement(changed,rules,&state)
+    #expect(state.regenerated == [0])
+    #expect(state.reconciled == [0,1,4,5])
+    #expect(before[0].points != after[0].points)
+    for i in rules.indices {
+        let farBefore = before[i].points.filter { $0.x >= 128 || $0.z >= 128 }
+        let farAfter = after[i].points.filter { $0.x >= 128 || $0.z >= 128 }
+        #expect(farBefore == farAfter)
+    }
+    let undo = try confirmPlacement(original,rules,&state)
+    #expect(undo.map(\.points) == before.map(\.points))
+    #expect(state.regenerated == [0])
+    b.classes[0].radiusM = 70
+    _ = try confirmPlacement(original,[a,b],&state)
+    #expect(state.regenerated.count == 16)
+    _ = try confirmPlacement(changed,[a,b],&state)
+    #expect(state.regenerated == [0])
+    #expect(state.reconciled.count == 16)
+}
+
+@Test func scatterRefreshChecksWaterGatesAllEightLayersAndSupportHeight() throws {
+    let p = try levelField()
+    let map = try Landscape(p,size:129)
+    var layers = (0..<8).map { ScatterLayer(id:"cover-\($0)") }
+    for i in layers.indices {
+        layers[i].riverSetbackM = 0
+        layers[i].maxSlopeDegrees = 90
+        layers[i].maxDepthMM = i == 7 ? 0 : 80
+        layers[i].densityPerHectare = i == 7 ? 300 : 20
+        layers[i].classes = [ScatterClass("grass",kind:.plant,radiusM:0.2)]
+    }
+    var state = ScatterPreviewCache()
+    let start = try confirmPlacement(map,layers,&state)
+    let site = try #require(start[7].points.first { $0.x >= 64 && $0.z >= 64 })
+    var depths = [UInt16](repeating:0,count:map.height.count)
+    depths[site.cell] = 1
+    let rain = TransientWater(depth:depths,ticks:1,initial:0,total:1,added:1)
+    let flooded = try confirmPlacement(map,layers,&state,water:rain)
+    #expect(state.regenerated == [3])
+    #expect(!flooded[7].points.contains(site))
+    var h = map.height
+    h[site.cell] += 1
+    let higher = Landscape(rebuilding:map,heights:h,soil:map.soil,sediment:map.sediment)
+    _ = try confirmPlacement(map,layers,&state)
+    let moved = try confirmPlacement(higher,layers,&state)
+    #expect(state.regenerated == [3])
+    #expect(moved[7].points.first { $0.cell == site.cell }?.y == Float(h[site.cell])/100)
+    let snapshot = state
+    #expect(throws:StudioError.self) { try Scatter.update(map,water:nil,layers:layers+[layers[0]],cache:&state) }
+    #expect(snapshot.regenerated == state.regenerated)
+    _ = try confirmPlacement(higher,layers,&state)
+    #expect(state.regenerated.isEmpty)
+    _ = try confirmPlacement(higher,[],&state)
+    #expect(state.tileCount == 0)
+}
+
+@Test func scatterEditorPreviewRetainsExactPositionsAcrossModesAndBranches() throws {
+    var p = try levelField()
+    p.scatterLayers = [ScatterLayer()]
+    var state = ScatterPreviewCache()
+    _ = try Engine.preview(p,mode:5,time:0,scatterCache:&state)
+    #expect(state.tileCount == 4)
+    let copy = state
+    p.values["overlay.strata"] = 1
+    _ = try Engine.preview(p,mode:5,time:1,scatterCache:&state)
+    #expect(state.regenerated.isEmpty)
+    p.brushes = [BrushLayer(kind:.lower,path:[SIMD2(0.5,0.33)],radius:0.08,strength:0.15)]
+    let frame = try Engine.preview(p,mode:5,time:0,scatterCache:&state)
+    let rebuilt = try Engine.preview(p,mode:5,time:0)
+    #expect(frame.mapColors == rebuilt.mapColors)
+    #expect(frame.mesh.vertices.map(\.position) == rebuilt.mesh.vertices.map(\.position))
+    #expect(!state.regenerated.isEmpty)
+    _ = try Engine.preview(p,mode:0,time:0,scatterCache:&state)
+    #expect(state.tileCount == 1 && state.regenerated == [0])
+    #expect(copy.tileCount == 4)
+}
+
+@Test func scatterRefreshCommandVerifiesShippedRecordsAndRejectsInvalidRuns() throws {
+    let root = URL(fileURLWithPath:#filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let examples = root.appendingPathComponent("Examples")
+    let edited = examples.appendingPathComponent("Glade.terrainproject")
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".terrainproject")
+    defer { try? FileManager.default.removeItem(at:path) }
+    _ = try Engine.run(["scatter",examples.appendingPathComponent("Sample.terrainproject").path,
+                        "--rules",examples.appendingPathComponent("Forest.json").path,"--out",path.path])
+    let args = ["scatter-refresh",path.path,edited.path]
+    let json = try Engine.run(args)
+    let report = try #require(try JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any])
+    #expect(report["tiles"] as? Int == 16)
+    #expect(report["regenerated"] as? [Int] == [0])
+    #expect(report["spacingChecked"] as? [Int] == [0,1,4,5])
+    #expect((report["equalBytesPerRun"] as? Int ?? 0) > 0)
+    for invalid in [["--runs","0"],["--runs","2"],["--runs","23"],["--extra","1"],["--runs"]] {
+        #expect(throws:StudioError.self) { try Engine.run(args+invalid) }
+    }
+}
