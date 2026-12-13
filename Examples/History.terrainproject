@@ -1,0 +1,82 @@
+{"suite":{"createdWith":"0.1.0","format":"studio.project","history":{"head":{"activeSHA256":"286f02ec8f6dc7191ba6d5e7bf120d3df5584cf0f4b4a32d62a1da9993b5ed00","base":{"bytes":273,"parts":["fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a"],"references":[],"sha256":"fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a"},"budget":2147483648,"cursor":3,"highWater":4,"journalSHA256":"bc8400d093bee0a56106511f67ea2707e53e5ce481117b8bb018dba4348a1b5e","lineHashes":["fee54ed250ab0d67c1ca98b875ffdc6d32b6dc49814fb22e448b9bc54ffabc52","f6c2de0684132d6833b14790049f3d24f55ba9de66117e659b9c339c40c21461","d32f45fd2bacd9f32798906d474d356e8faae721355225d8fdaef0eef6abeebf","f9a24fbf9152c6224b9b99be3094772c4b7b9ba7bfcbb976787bb6ade14fce09"],"original":{"bytes":273,"parts":["fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a"],"references":[],"sha256":"fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a"},"stepCount":4},"journal":"{\"after\":{\"bytes\":263,\"parts\":[\"da12dc865a13a7236573f204f55df152448ccd5ca38e34b9d641fa75297b5d25\"],\"references\":[],\"sha256\":\"da12dc865a13a7236573f204f55df152448ccd5ca38e34b9d641fa75297b5d25\"},\"before\":{\"bytes\":273,\"parts\":[\"fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a\"],\"references\":[],\"sha256\":\"fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a\"},\"op\":\"Raise the relief to 105 m\",\"params\":{},\"seq\":1}\n{\"after\":{\"bytes\":618,\"parts\":[\"56eda6456130710dd2ebb9bc6d7f1f3411eff92a7a52f43cda6e40b55373edc5\"],\"references\":[],\"sha256\":\"56eda6456130710dd2ebb9bc6d7f1f3411eff92a7a52f43cda6e40b55373edc5\"},\"before\":{\"bytes\":263,\"parts\":[\"da12dc865a13a7236573f204f55df152448ccd5ca38e34b9d641fa75297b5d25\"],\"references\":[],\"sha256\":\"da12dc865a13a7236573f204f55df152448ccd5ca38e34b9d641fa75297b5d25\"},\"op\":\"Paint a ridge\",\"params\":{},\"seq\":2}\n{\"after\":{\"bytes\":1647,\"parts\":[\"286f02ec8f6dc7191ba6d5e7bf120d3df5584cf0f4b4a32d62a1da9993b5ed00\"],\"references\":[],\"sha256\":\"286f02ec8f6dc7191ba6d5e7bf120d3df5584cf0f4b4a32d62a1da9993b5ed00\"},\"before\":{\"bytes\":618,\"parts\":[\"56eda6456130710dd2ebb9bc6d7f1f3411eff92a7a52f43cda6e40b55373edc5\"],\"references\":[],\"sha256\":\"56eda6456130710dd2ebb9bc6d7f1f3411eff92a7a52f43cda6e40b55373edc5\"},\"op\":\"Add the forest scatter layer\",\"params\":{},\"seq\":3}\n{\"after\":{\"bytes\":1712,\"parts\":[\"068e7f78c204d6a17697a564d2bf9bc337a4594238f5f117e3b72f7a715002bc\"],\"references\":[],\"sha256\":\"068e7f78c204d6a17697a564d2bf9bc337a4594238f5f117e3b72f7a715002bc\"},\"before\":{\"bytes\":1647,\"parts\":[\"286f02ec8f6dc7191ba6d5e7bf120d3df5584cf0f4b4a32d62a1da9993b5ed00\"],\"references\":[],\"sha256\":\"286f02ec8f6dc7191ba6d5e7bf120d3df5584cf0f4b4a32d62a1da9993b5ed00\"},\"op\":\"Simulate 18 rainfall ticks\",\"params\":{},\"seq\":4}\n","objects":{"068e7f78c204d6a17697a564d2bf9bc337a4594238f5f117e3b72f7a715002bc":"ewogICJicnVzaGVzIjogWwogICAgewogICAgICAiZW5hYmxlZCI6IHRydWUsCiAgICAgICJpZCI6ICJGQjYxMjE2Ri00QjMxLTQ0ODMtQTNFRC03OERDQTUzM0E2MUMiLAogICAgICAia2luZCI6ICJSYWlzZSIsCiAgICAgICJwYXRoIjogWwogICAgICAgIFsKICAgICAgICAgIDAuMjQsCiAgICAgICAgICAwLjQ1CiAgICAgICAgXSwKICAgICAgICBbCiAgICAgICAgICAwLjM4LAogICAgICAgICAgMC40MQogICAgICAgIF0sCiAgICAgICAgWwogICAgICAgICAgMC42MywKICAgICAgICAgIDAuMjkKICAgICAgICBdCiAgICAgIF0sCiAgICAgICJyYWRpdXMiOiAwLjA4LAogICAgICAic3RyZW5ndGgiOiAwLjY1CiAgICB9CiAgXSwKICAiZm9ybWF0IjogImlvLmdpdGh1Yi50aGVpc2Vnb3JpYS50ZXJyYWluc3R1ZGlvIiwKICAibmFtZSI6ICJSaXZlciB2YWxsZXkiLAogICJzY2F0dGVyTGF5ZXJzIjogWwogICAgewogICAgICAiYWxsb3dQcm90ZWN0ZWQiOiBmYWxzZSwKICAgICAgImNsYXNzZXMiOiBbCiAgICAgICAgewogICAgICAgICAgImtpbmQiOiAicGxhbnQiLAogICAgICAgICAgIm1heFNjYWxlIjogMS4yLAogICAgICAgICAgIm1heFlhd0RlZ3JlZXMiOiAzNjAsCiAgICAgICAgICAibWluU2NhbGUiOiAwLjgsCiAgICAgICAgICAibWluWWF3RGVncmVlcyI6IDAsCiAgICAgICAgICAicHJvdG90eXBlIjogInBpbmUiLAogICAgICAgICAgInJhZGl1c00iOiAxLjQsCiAgICAgICAgICAid2VpZ2h0IjogMwogICAgICAgIH0sCiAgICAgICAgewogICAgICAgICAgImtpbmQiOiAicm9jayIsCiAgICAgICAgICAibWF4U2NhbGUiOiAxLjIsCiAgICAgICAgICAibWF4WWF3RGVncmVlcyI6IDM2MCwKICAgICAgICAgICJtaW5TY2FsZSI6IDAuOCwKICAgICAgICAgICJtaW5ZYXdEZWdyZWVzIjogMCwKICAgICAgICAgICJwcm90b3R5cGUiOiAiYm91bGRlciIsCiAgICAgICAgICAicmFkaXVzTSI6IDAuOSwKICAgICAgICAgICJ3ZWlnaHQiOiAxCiAgICAgICAgfQogICAgICBdLAogICAgICAiY2x1c3RlcmluZyI6IDAuMzUsCiAgICAgICJkZW5zaXR5UGVySGVjdGFyZSI6IDM1MCwKICAgICAgImRpc3BsYWNlbWVudE0iOiAwLjE1LAogICAgICAiZW5hYmxlZCI6IHRydWUsCiAgICAgICJpZCI6ICJncm91bmQtY292ZXIiLAogICAgICAibWF4RGVwdGhNTSI6IDAsCiAgICAgICJtYXhGbG93Q2VsbHMiOiAxNjc4NTQwOSwKICAgICAgIm1heEhlaWdodE0iOiA2NTUuMzUsCiAgICAgICJtYXhTZWRpbWVudENNIjogNjU1MzUsCiAgICAgICJtYXhTbG9wZURlZ3JlZXMiOiA0MCwKICAgICAgIm1heFdldG5lc3MiOiAyNTUsCiAgICAgICJtaW5GbG93Q2VsbHMiOiAxLAogICAgICAibWluSGVpZ2h0TSI6IDAsCiAgICAgICJtaW5TZWRpbWVudENNIjogMCwKICAgICAgIm1pbldldG5lc3MiOiAwLAogICAgICAicml2ZXJTZXRiYWNrTSI6IDIsCiAgICAgICJzZWVkIjogMTkKICAgIH0KICBdLAogICJ2YWx1ZXMiOiB7CiAgICAiY2F0Y2htZW50IjogMC43NSwKICAgICJpdGVyYXRpb25zIjogOCwKICAgICJwbGF0ZWF1IjogMCwKICAgICJwb3dlciI6IDgsCiAgICAicmFpbiI6IDEuMiwKICAgICJyZWxpZWYiOiAxMDUsCiAgICAic2VlZCI6IDE5LAogICAgInRhbHVzIjogMC41NiwKICAgICJ3YXRlckVuYWJsZWQiOiAxLAogICAgIndhdGVyUmFpbiI6IDIsCiAgICAid2F0ZXJUaWNrcyI6IDE4CiAgfSwKICAidmVyc2lvbiI6IDEKfQo=","286f02ec8f6dc7191ba6d5e7bf120d3df5584cf0f4b4a32d62a1da9993b5ed00":"ewogICJicnVzaGVzIjogWwogICAgewogICAgICAiZW5hYmxlZCI6IHRydWUsCiAgICAgICJpZCI6ICJGQjYxMjE2Ri00QjMxLTQ0ODMtQTNFRC03OERDQTUzM0E2MUMiLAogICAgICAia2luZCI6ICJSYWlzZSIsCiAgICAgICJwYXRoIjogWwogICAgICAgIFsKICAgICAgICAgIDAuMjQsCiAgICAgICAgICAwLjQ1CiAgICAgICAgXSwKICAgICAgICBbCiAgICAgICAgICAwLjM4LAogICAgICAgICAgMC40MQogICAgICAgIF0sCiAgICAgICAgWwogICAgICAgICAgMC42MywKICAgICAgICAgIDAuMjkKICAgICAgICBdCiAgICAgIF0sCiAgICAgICJyYWRpdXMiOiAwLjA4LAogICAgICAic3RyZW5ndGgiOiAwLjY1CiAgICB9CiAgXSwKICAiZm9ybWF0IjogImlvLmdpdGh1Yi50aGVpc2Vnb3JpYS50ZXJyYWluc3R1ZGlvIiwKICAibmFtZSI6ICJSaXZlciB2YWxsZXkiLAogICJzY2F0dGVyTGF5ZXJzIjogWwogICAgewogICAgICAiYWxsb3dQcm90ZWN0ZWQiOiBmYWxzZSwKICAgICAgImNsYXNzZXMiOiBbCiAgICAgICAgewogICAgICAgICAgImtpbmQiOiAicGxhbnQiLAogICAgICAgICAgIm1heFNjYWxlIjogMS4yLAogICAgICAgICAgIm1heFlhd0RlZ3JlZXMiOiAzNjAsCiAgICAgICAgICAibWluU2NhbGUiOiAwLjgsCiAgICAgICAgICAibWluWWF3RGVncmVlcyI6IDAsCiAgICAgICAgICAicHJvdG90eXBlIjogInBpbmUiLAogICAgICAgICAgInJhZGl1c00iOiAxLjQsCiAgICAgICAgICAid2VpZ2h0IjogMwogICAgICAgIH0sCiAgICAgICAgewogICAgICAgICAgImtpbmQiOiAicm9jayIsCiAgICAgICAgICAibWF4U2NhbGUiOiAxLjIsCiAgICAgICAgICAibWF4WWF3RGVncmVlcyI6IDM2MCwKICAgICAgICAgICJtaW5TY2FsZSI6IDAuOCwKICAgICAgICAgICJtaW5ZYXdEZWdyZWVzIjogMCwKICAgICAgICAgICJwcm90b3R5cGUiOiAiYm91bGRlciIsCiAgICAgICAgICAicmFkaXVzTSI6IDAuOSwKICAgICAgICAgICJ3ZWlnaHQiOiAxCiAgICAgICAgfQogICAgICBdLAogICAgICAiY2x1c3RlcmluZyI6IDAuMzUsCiAgICAgICJkZW5zaXR5UGVySGVjdGFyZSI6IDM1MCwKICAgICAgImRpc3BsYWNlbWVudE0iOiAwLjE1LAogICAgICAiZW5hYmxlZCI6IHRydWUsCiAgICAgICJpZCI6ICJncm91bmQtY292ZXIiLAogICAgICAibWF4RGVwdGhNTSI6IDAsCiAgICAgICJtYXhGbG93Q2VsbHMiOiAxNjc4NTQwOSwKICAgICAgIm1heEhlaWdodE0iOiA2NTUuMzUsCiAgICAgICJtYXhTZWRpbWVudENNIjogNjU1MzUsCiAgICAgICJtYXhTbG9wZURlZ3JlZXMiOiA0MCwKICAgICAgIm1heFdldG5lc3MiOiAyNTUsCiAgICAgICJtaW5GbG93Q2VsbHMiOiAxLAogICAgICAibWluSGVpZ2h0TSI6IDAsCiAgICAgICJtaW5TZWRpbWVudENNIjogMCwKICAgICAgIm1pbldldG5lc3MiOiAwLAogICAgICAicml2ZXJTZXRiYWNrTSI6IDIsCiAgICAgICJzZWVkIjogMTkKICAgIH0KICBdLAogICJ2YWx1ZXMiOiB7CiAgICAiY2F0Y2htZW50IjogMC43NSwKICAgICJpdGVyYXRpb25zIjogOCwKICAgICJwbGF0ZWF1IjogMCwKICAgICJwb3dlciI6IDgsCiAgICAicmFpbiI6IDEuMiwKICAgICJyZWxpZWYiOiAxMDUsCiAgICAic2VlZCI6IDE5LAogICAgInRhbHVzIjogMC41NgogIH0sCiAgInZlcnNpb24iOiAxCn0K","56eda6456130710dd2ebb9bc6d7f1f3411eff92a7a52f43cda6e40b55373edc5":"ewogICJicnVzaGVzIjogWwogICAgewogICAgICAiZW5hYmxlZCI6IHRydWUsCiAgICAgICJpZCI6ICJGQjYxMjE2Ri00QjMxLTQ0ODMtQTNFRC03OERDQTUzM0E2MUMiLAogICAgICAia2luZCI6ICJSYWlzZSIsCiAgICAgICJwYXRoIjogWwogICAgICAgIFsKICAgICAgICAgIDAuMjQsCiAgICAgICAgICAwLjQ1CiAgICAgICAgXSwKICAgICAgICBbCiAgICAgICAgICAwLjM4LAogICAgICAgICAgMC40MQogICAgICAgIF0sCiAgICAgICAgWwogICAgICAgICAgMC42MywKICAgICAgICAgIDAuMjkKICAgICAgICBdCiAgICAgIF0sCiAgICAgICJyYWRpdXMiOiAwLjA4LAogICAgICAic3RyZW5ndGgiOiAwLjY1CiAgICB9CiAgXSwKICAiZm9ybWF0IjogImlvLmdpdGh1Yi50aGVpc2Vnb3JpYS50ZXJyYWluc3R1ZGlvIiwKICAibmFtZSI6ICJSaXZlciB2YWxsZXkiLAogICJ2YWx1ZXMiOiB7CiAgICAiY2F0Y2htZW50IjogMC43NSwKICAgICJpdGVyYXRpb25zIjogOCwKICAgICJwbGF0ZWF1IjogMCwKICAgICJwb3dlciI6IDgsCiAgICAicmFpbiI6IDEuMiwKICAgICJyZWxpZWYiOiAxMDUsCiAgICAic2VlZCI6IDE5LAogICAgInRhbHVzIjogMC41NgogIH0sCiAgInZlcnNpb24iOiAxCn0K","da12dc865a13a7236573f204f55df152448ccd5ca38e34b9d641fa75297b5d25":"ewogICJmb3JtYXQiOiAiaW8uZ2l0aHViLnRoZWlzZWdvcmlhLnRlcnJhaW5zdHVkaW8iLAogICJuYW1lIjogIlJpdmVyIHZhbGxleSIsCiAgInZhbHVlcyI6IHsKICAgICJjYXRjaG1lbnQiOiAwLjc1LAogICAgIml0ZXJhdGlvbnMiOiA4LAogICAgInBsYXRlYXUiOiAwLAogICAgInBvd2VyIjogOCwKICAgICJyYWluIjogMS4yLAogICAgInJlbGllZiI6IDEwNSwKICAgICJzZWVkIjogMTksCiAgICAidGFsdXMiOiAwLjU2CiAgfSwKICAidmVyc2lvbiI6IDEKfQo=","fd40400767de858c6aaee6b7dbbe6a98d8b41600e3597fadd1b547904753028a":"ewogICJmb3JtYXQiIDogImlvLmdpdGh1Yi50aGVpc2Vnb3JpYS50ZXJyYWluc3R1ZGlvIiwKICAibmFtZSIgOiAiUml2ZXIgdmFsbGV5IiwKICAidmFsdWVzIiA6IHsKICAgICJjYXRjaG1lbnQiIDogMC43NSwKICAgICJpdGVyYXRpb25zIiA6IDgsCiAgICAicGxhdGVhdSIgOiAwLAogICAgInBvd2VyIiA6IDgsCiAgICAicmFpbiIgOiAxLjIsCiAgICAicmVsaWVmIiA6IDgyLAogICAgInNlZWQiIDogMTksCiAgICAidGFsdXMiIDogMC41NgogIH0sCiAgInZlcnNpb24iIDogMQp9"}},"projectId":"90D923B7-02FC-4A46-8628-33FC37B021A3","references":[],"schemaVersion":1,"tool":"terrain-studio","toolFormatVersion":1},
+  "brushes": [
+    {
+      "enabled": true,
+      "id": "FB61216F-4B31-4483-A3ED-78DCA533A61C",
+      "kind": "Raise",
+      "path": [
+        [
+          0.24,
+          0.45
+        ],
+        [
+          0.38,
+          0.41
+        ],
+        [
+          0.63,
+          0.29
+        ]
+      ],
+      "radius": 0.08,
+      "strength": 0.65
+    }
+  ],
+  "format": "io.github.theisegoria.terrainstudio",
+  "name": "River valley",
+  "scatterLayers": [
+    {
+      "allowProtected": false,
+      "classes": [
+        {
+          "kind": "plant",
+          "maxScale": 1.2,
+          "maxYawDegrees": 360,
+          "minScale": 0.8,
+          "minYawDegrees": 0,
+          "prototype": "pine",
+          "radiusM": 1.4,
+          "weight": 3
+        },
+        {
+          "kind": "rock",
+          "maxScale": 1.2,
+          "maxYawDegrees": 360,
+          "minScale": 0.8,
+          "minYawDegrees": 0,
+          "prototype": "boulder",
+          "radiusM": 0.9,
+          "weight": 1
+        }
+      ],
+      "clustering": 0.35,
+      "densityPerHectare": 350,
+      "displacementM": 0.15,
+      "enabled": true,
+      "id": "ground-cover",
+      "maxDepthMM": 0,
+      "maxFlowCells": 16785409,
+      "maxHeightM": 655.35,
+      "maxSedimentCM": 65535,
+      "maxSlopeDegrees": 40,
+      "maxWetness": 255,
+      "minFlowCells": 1,
+      "minHeightM": 0,
+      "minSedimentCM": 0,
+      "minWetness": 0,
+      "riverSetbackM": 2,
+      "seed": 19
+    }
+  ],
+  "values": {
+    "catchment": 0.75,
+    "iterations": 8,
+    "plateau": 0,
+    "power": 8,
+    "rain": 1.2,
+    "relief": 105,
+    "seed": 19,
+    "talus": 0.56
+  },
+  "version": 1
+}

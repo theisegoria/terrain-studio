@@ -1,5 +1,6 @@
 CONTRIBUTING.md
 Examples/Forest.json
+Examples/History.terrainproject
 Examples/Interop/README.md
 Examples/Interop/check.cpp
 Examples/Interop/run.sh
@@ -26,4 +27,5 @@ docs/Engine.md
 docs/Release.md
 docs/Roadmap.md
 docs/STUDIOLINK.md
+docs/STUDIO_PROJECT.md
 docs/Version-0.2.md

@@ -75,6 +75,7 @@ struct Editor: View {
         }
         .toolbar {
             GameLinkButton(document:document)
+            StudioHistoryButton(document:document)
             Button("Import",systemImage:"square.and.arrow.down") { importing = true }
                 .keyboardShortcut("i",modifiers:[.command,.shift])
             Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }

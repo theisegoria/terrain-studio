@@ -68,6 +68,24 @@ mkdir -p build
 
 [Engine guide](docs/Engine.md) · [Runtime](Runtime) · [Architecture and roadmap](docs/Roadmap.md) · [Contributing](CONTRIBUTING.md) · [Packaging](docs/Release.md)
 
+## Project history
+
+After an edit, choose **Keep History** to save undo and redo with the `.terrainproject` file. Use **Project History** in the toolbar to inspect edits, change the storage limit or relink a moved asset. Paint a stroke or toggle a layer and reopen the saved project. The terrain bundle, water state and scatter exports stay separate.
+
+Open a writable copy of [History.terrainproject](Examples/History.terrainproject) to try it. Three edits are active. Choose **Edit → Redo** for “Simulate 18 rainfall ticks”, then undo to return to the saved state.
+
+A project with history may contain deleted data. Use the [history commands](docs/STUDIO_PROJECT.md) to make a clean copy of the current content before sharing.
+
+```sh
+mkdir -p build
+work=$(mktemp -d "$PWD/build/history-demo.XXXXXXXX")
+swift build -c release --product terrain-studio
+cli=.build/release/terrain-studio
+"$cli" history init Examples/Sample.terrainproject --out "$work/Working.terrainproject"
+"$cli" history verify "$work/Working.terrainproject"
+"$cli" history extract "$work/Working.terrainproject" --out "$work/Current.terrainproject"
+```
+
 ## Send to Game
 
 Use **Send to Game** (⌥⌘L) to publish a snapshot into a local development channel. The [Studio Link guide](docs/STUDIOLINK.md) covers optional sending after save, file transfer and host acknowledgements. This tool supports whole `.terrain` folders and their scatter layers. The full bundle is simulation data. Only the authoritative host should apply it. The presentation-only scatter option leaves out all terrain rasters.
