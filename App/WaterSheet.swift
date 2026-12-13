@@ -1,10 +1,23 @@
 import SwiftUI
 import StudioKit
+import UniformTypeIdentifiers
 
 struct GridOriginControls: View {
     let document: StudioDocument
     @Environment(\.undoManager) private var undo
     @State private var reference = GridReference()
+    @State private var rotation = 0.0
+    @State private var zone = 0
+    @State private var southern = false
+
+    /// The optional transform is saved only when it differs from a north-up grid with no zone.
+    private var edited: GridReference {
+        var next = reference
+        next.transform = rotation == 0 && zone == 0 ? nil
+            : GridTransform(rotationDeg:rotation == 0 ? nil : rotation,utmZone:zone == 0 ? nil : zone,
+                southern:zone == 0 ? nil : southern)
+        return next
+    }
 
     private func update(_ value:GridReference?) {
         var next = document.project
@@ -23,23 +36,35 @@ struct GridOriginControls: View {
                         TextField("Easting",value:$reference.eastingM,format:.number)
                         TextField("Northing",value:$reference.northingM,format:.number)
                         TextField("Elevation datum",value:$reference.datumM,format:.number)
+                        TextField("Grid north bearing (degrees)",value:$rotation,format:.number)
                     }.textFieldStyle(.roundedBorder)
+                    Stepper(value:$zone,in:0...60) {
+                        if zone == 0 { Text("No UTM zone") } else { Text("UTM zone \(zone)") }
+                    }
+                    Toggle("Southern hemisphere",isOn:$southern).disabled(zone == 0)
+                    Text("The bearing turns grid north clockwise from projected north. A WGS 84 UTM zone adds latitude and longitude. No datum shift or geoid model is applied.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     HStack {
-                        Button("Apply") { update(reference) }
+                        Button("Apply") { update(edited) }
                             .disabled(abs(reference.eastingM)>1e9 || abs(reference.northingM)>1e9
-                                || abs(reference.datumM)>1e6 || document.project.gridReference == reference)
+                                || abs(reference.datumM)>1e6 || !(abs(rotation) < 360)
+                                || document.project.gridReference == edited)
                         Button("Clear origin") { update(nil) }.disabled(document.project.gridReference == nil)
                     }
                 }.padding(.top,6)
             }
         }.onChange(of:document.project.gridReference,initial:true) { _,value in
             reference = value ?? GridReference()
+            reference.transform = nil
+            rotation = value?.transform?.rotationDeg ?? 0
+            zone = value?.transform?.utmZone ?? 0
+            southern = value?.transform?.southern ?? false
         }
     }
 }
 
 private enum WaterAction: Sendable {
-    case restart, select, cut(Int), advance
+    case restart, select, cut(Int), advance, resume(URL)
 }
 
 /// All edits, reads and exports are serialized on the same owner of the C state.
@@ -50,11 +75,15 @@ private actor WaterWorker {
         if case .restart = action {
             session = try WaterSession(project:project,rainMM:rain)
         }
+        if case .resume(let url) = action {
+            // A rejected file leaves the current session in place.
+            session = try WaterSession(project:project,resuming:Data(contentsOf:url))
+        }
         guard let session else { throw StudioError("Reset to start the water simulation.") }
         switch action {
         case .cut(let amount): try session.dig(x:x,z:z,centimetres:amount)
         case .advance: try session.step()
-        case .restart,.select: break
+        case .restart,.select,.resume: break
         }
         return try session.frame(x:x,z:z)
     }
@@ -62,6 +91,11 @@ private actor WaterWorker {
     func save(to url:URL) throws {
         guard let session else { throw StudioError("Reset to start the water simulation.") }
         try session.export(to:url)
+    }
+
+    func saveSession(to url:URL) throws {
+        guard let session else { throw StudioError("Reset to start the water simulation.") }
+        try session.saved().write(to:url,options:.atomic)
     }
 }
 
@@ -79,6 +113,7 @@ struct WaterSheet: View {
     @State private var busy = false
     @State private var message: String?
     @State private var saved = false
+    @State private var savedSession = false
 
     init(project: Project) {
         self.project = project
@@ -91,7 +126,7 @@ struct WaterSheet: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("Dig and flow").font(.title2.bold())
-            Text("Start from the drainage solve. Digs affect this session only. Export a snapshot to keep the result.")
+            Text("Start from the drainage solve. Digs affect this session only. Export a snapshot to keep the result, or save the session to continue it later.")
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if let frame {
                 HStack(alignment:.top,spacing:22) {
@@ -102,7 +137,10 @@ struct WaterSheet: View {
                 HStack {
                     Button("Reset") { Task { await apply(.restart) } }.disabled(busy || running)
                     if busy && !running { ProgressView().controlSize(.small) }
+                    Button("Open session…",action:openSession).disabled(busy || running)
+                    Button("Save session…",action:saveSession).disabled(busy || running)
                     if saved { Text("Snapshot saved").foregroundStyle(.secondary) }
+                    if savedSession { Text("Session saved").foregroundStyle(.secondary) }
                     Spacer()
                     Button("Export snapshot…",action:export).disabled(busy || running)
                     Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
@@ -149,6 +187,11 @@ struct WaterSheet: View {
             if let p = frame.coordinate {
                 Text(verbatim:String(format:"E %.2f   N %.2f   Y %.2f m",p.x,p.z,p.y))
                     .font(.caption.monospacedDigit()).textSelection(.enabled)
+            }
+            if let place = frame.place {
+                Text(verbatim:String(format:"%.6f°, %.6f°",place.latitudeDeg,place.longitudeDeg))
+                    .font(.caption.monospacedDigit()).textSelection(.enabled)
+                    .accessibilityLabel("Latitude and longitude")
             }
         }.frame(width:side,alignment:.leading)
     }
@@ -204,7 +247,8 @@ struct WaterSheet: View {
         do {
             let next = try await worker.apply(action,project:project,rain:rain,x:column ?? x,z:row ?? z)
             frame = next
-            if let column, let row { x = column; z = row } else { saved = false }
+            if let column, let row { x = column; z = row } else { saved = false; savedSession = false }
+            if case .resume = action { rain = next.ledger.rainMM }
             if next.ledger.ticks >= 120 { running = false }
             var bytes = [UInt8]()
             bytes.reserveCapacity(next.colors.count*4)
@@ -225,6 +269,30 @@ struct WaterSheet: View {
         } catch {
             message = error.localizedDescription
             running = false
+        }
+    }
+
+    private func openSession() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension:WaterSession.sessionExtension) ?? .data]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await apply(.resume(url)) }
+    }
+
+    private func saveSession() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = project.name + "." + WaterSession.sessionExtension
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        busy = true
+        message = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await worker.saveSession(to:url)
+                savedSession = true
+            } catch { message = error.localizedDescription }
         }
     }
 

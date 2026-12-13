@@ -4,7 +4,7 @@ A 1.0 export has the original `version: 1` manifest, no minor field and no trans
 
 Opting into transient water adds `versionMinor: 1` to that manifest. Read `water_depth.u16` as width × height unsigned little-endian depths above the ground, one millimetre each. The manifest records `water_unit_m` (0.001), `water_step_s` (0.05), `water_ticks` (authoring steps before export), `water_bytes` and `water_crc32` (unsigned decimal IEEE CRC-32 of those bytes). Reject malformed lengths and checksums, other major versions or unsupported units. Reject depths above 65.535 m. A reader that only renders the static terrain may ignore these additions.
 
-This is an initial state for a game. Start with empty pipe accumulators. Exact resumption mid-simulation also needs the pipe values and rates described in [the deformation contract](DEFORMATION_CONTRACT.md).
+This is an initial state for a game. Start with empty pipe accumulators. Exact resumption mid-simulation also needs the pipe values and rates. A [session record](DEFORMATION_CONTRACT.md#save-and-resume-a-session) outside the bundle carries them.
 
 ## Optional scatter in 1.2
 
@@ -132,6 +132,31 @@ These timings measure camera motion with the uploaded mesh unchanged. Input hand
 
 A project can embed `height.u16` directly. Unlike normalised PGM and R16 files, this is an unsigned little-endian centimetre raster at one metre per sample. The exact grid sides are 65, 129, 257, 513, 1025 and 2049. Imports retain the input dimensions. A blank project starts with zero erosion passes and no plateau. Existing brush layers still apply. Grid changes require a new import.
 
-An optional project and manifest object `gridReference` records `eastingM`, `northingM` and `datumM` in metres. Sample (0,0) is the north-west sample centre. At indices X,Z the coordinates are easting + X, northing − Z and datum + height/100. The reference is user-supplied. No coordinate system inference, reprojection or geoid conversion occurs. All runtime coordinates, glTF vertices, volume shapes and scatter rules remain local. Exports and game transfers include the reference when present. Omit it when sharing locations would be inappropriate.
+An optional project and manifest object `gridReference` records `eastingM`, `northingM` and `datumM` in metres. Sample (0,0) is the north-west sample centre. At indices X,Z the coordinates are easting + X, northing − Z and datum + height/100. The reference is user-supplied. No coordinate system inference, datum shift or geoid conversion occurs. All runtime coordinates, glTF vertices, volume shapes and scatter rules remain local. Exports and game transfers include the reference when present. Omit it when sharing locations would be inappropriate.
 
-A live water snapshot uses the existing 1.1 through 1.3 layouts. An optional `simulation` object in the manifest records cumulative water, excavation and scatter counts at the saved tick. Its `initialWaterL + suppliedWaterL − drainedWaterL − evaporatedWaterL` equals `waterL`. Each millimetre over a one-square-metre cell is one litre. The snapshot represents a new initial state. Pipe accumulators and the edit sequence are not persisted in the bundle.
+### Optional grid transform
+
+`gridReference.transform` is an optional object with `version` 1 and up to three optional members. Without it the reference keeps its original bytes and north-up meaning. Reject a `version` you do not know. Terrain Studio builds from before this field ignore it, report north-up coordinates and drop it when they save the project.
+
+| Member | Meaning |
+|---|---|
+| `rotationDeg` | Bearing of grid north (−Z) in degrees clockwise from projected north, greater than −360 and less than 360 |
+| `utmZone` | WGS 84 UTM zone of the projected frame, 1 through 60 |
+| `southern` | `true` when northings include the 10,000,000 m southern offset. Needs `utmZone` |
+
+With θ = `rotationDeg`, sample X,Z lies at easting + X cos θ − Z sin θ and northing − X sin θ − Z cos θ. The inverse gives fractional X = ΔE cos θ − ΔN sin θ and Z = −ΔE sin θ − ΔN cos θ. The nearest sample rounds each to the closest integer, with halves away from zero. One sample is one projected metre. Ground distances differ from projected distances by the point scale, 0.9996 on the central meridian.
+
+A zone converts projected metres to WGS 84 latitude and longitude with the Krüger series to the third order of the third flattening. It accepts 80° S to 84° N within 6° of the zone's central meridian, at 6 × zone − 183°. [terrain_grid.h](../Runtime/terrain_grid.h) is the single C99 implementation behind the app, the CLI and [the host example](../Examples/Grid/locate.c). It also returns the point scale and the grid convergence. Add the convergence to `rotationDeg` for the bearing of grid north from true north. Heights stay relative to `datumM`. Convert another datum or a geoid height before import.
+
+```sh
+terrain-studio import-height height.u16 --origin-m 334000,6252000,-120 --rotation-deg 30 --utm-zone 56S --out Turned.terrainproject
+terrain-studio locate Turned.terrainproject --cell 128,64
+terrain-studio locate Turned.terrainproject --projected 334078.851,6251880.574
+terrain-studio locate Turned.terrainproject --geodetic -33.8603507,151.2063442
+```
+
+`locate` also reads an exported `.terrain` folder. It prints the fractional grid position, projected metres, the nearest sample and its elevation when the position is inside the grid, and the geodetic values when the reference has a zone. `simulate --dig-at tick,easting,northing,cm` cuts the nearest sample and rejects a position outside the grid.
+
+Run `./script/test_grid.sh` for unoptimised, optimised and sanitised checks against references that do not use the series. On an Apple M5 the central-meridian northing stayed within 0.062 mm of Simpson quadrature of the meridian arc from 80° S to 84° N. Central differences at 6,000 points across five zones and both hemispheres matched the reported scale within 5.0 × 10⁻¹⁰, a right angle between the meridian and the parallel within 2.0 × 10⁻⁹ and the reported convergence within 2.4 × 10⁻⁹ degrees. Forward then inverse returned within 0.072 mm. A published zone 17 landmark at 630,084 m E and 4,833,438 m N computed as 630,084.31 and 4,833,438.55 from coordinates rounded to 0.1 arc second. A rotated frame round trip stayed within 10⁻⁹ m over 100,000 random samples. These checks cover the mathematics. They do not compare a surveyed site.
+
+A live water snapshot uses the existing 1.1 through 1.3 layouts. An optional `simulation` object in the manifest records cumulative water, excavation and scatter counts at the saved tick. Its `initialWaterL + suppliedWaterL − drainedWaterL − evaporatedWaterL` equals `waterL`. Each millimetre over a one-square-metre cell is one litre. The snapshot represents a new initial state. Pipe accumulators and the edit sequence are not persisted in the bundle. Save a [session file](DEFORMATION_CONTRACT.md#save-and-resume-a-session) beside it to continue the same run exactly.

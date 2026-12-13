@@ -150,3 +150,278 @@ private func bowlSource() throws -> Project {
     #expect(try Data(contentsOf:target.appendingPathComponent("water_depth.u16")) == TerrainWriter.binary(expected.depth))
     #expect(try s.ledger().waterL == expected.total)
 }
+
+@Test func gridTransformRotatesProjectsAndRejectsUnknownVersions() throws {
+    let plain = GridReference(eastingM:600_000,northingM:6_100_000,datumM:-120)
+    let plainJSON = String(decoding:try JSONEncoder().encode(plain),as:UTF8.self)
+    #expect(!plainJSON.contains("transform"))
+    #expect(plain.coordinate(x:12,z:13,heightCM:65535) == SIMD3(600012,535.35,6099987))
+    #expect(plain.place(x:0,z:0) == nil && plain.position(latitudeDeg:-33,longitudeDeg:151) == nil)
+    let turned = GridReference(eastingM:334_000,northingM:6_252_000,datumM:-120,
+        transform:GridTransform(rotationDeg:30,utmZone:56,southern:true))
+    try turned.validate()
+    #expect(try JSONDecoder().decode(GridReference.self,from:JSONEncoder().encode(turned)) == turned)
+    // Grid north bears 30° east of projected north, so +X runs east-south-east.
+    let p = turned.coordinate(x:100,z:40,heightCM:1500)
+    let c = cos(Double.pi/6), s = sin(Double.pi/6)
+    #expect(abs(p.x-(334_000+100*c-40*s)) < 1e-9 && abs(p.z-(6_252_000-100*s-40*c)) < 1e-9 && p.y == -105)
+    let back = turned.position(eastingM:p.x,northingM:p.z)
+    #expect(abs(back.x-100) < 1e-8 && abs(back.y-40) < 1e-8)
+    #expect(turned.cell(eastingM:p.x+0.3,northingM:p.z,side:257).map { [$0.x,$0.z] } == [100,40])
+    #expect(turned.cell(eastingM:334_000-2,northingM:6_252_000,side:257) == nil)
+    #expect(turned.cell(eastingM:.nan,northingM:6_252_000,side:257) == nil)
+    let place = try #require(turned.place(x:100,z:40))
+    #expect((-34.0)...(-33.5) ~= place.latitudeDeg && 151.0...151.5 ~= place.longitudeDeg)
+    #expect(0.9996...1.0 ~= place.scale && 0.9...1.1 ~= place.convergenceDeg)
+    let again = try #require(turned.position(latitudeDeg:place.latitudeDeg,longitudeDeg:place.longitudeDeg))
+    #expect(abs(again.x-100) < 1e-3 && abs(again.y-40) < 1e-3)
+    #expect(turned.position(latitudeDeg:-33.8,longitudeDeg:170) == nil)
+    var bad = turned
+    bad.transform?.version = 2
+    #expect(throws:Error.self) { try bad.validate() }
+    for transform in [GridTransform(rotationDeg:360),GridTransform(rotationDeg:.nan),GridTransform(utmZone:0),
+                      GridTransform(utmZone:61),GridTransform(southern:true)] {
+        #expect(throws:Error.self) { try GridReference(transform:transform).validate() }
+    }
+    #expect(throws:Error.self) {
+        try JSONDecoder().decode(GridReference.self,from:Data(#"{"eastingM":0,"northingM":0,"datumM":0,"transform":{"rotationDeg":5}}"#.utf8))
+    }
+    var project = try bowlSource()
+    project.gridReference = bad
+    #expect(throws:Error.self) { try project.encoded() }
+}
+
+@Test func locateAndProjectedDigsFollowTheSavedTransform() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at:root) }
+    func path(_ name: String) -> String { root.appendingPathComponent(name).path }
+    var samples = [UInt16](repeating:2000,count:65*65)
+    samples[20*65+20] = 1800
+    try TerrainWriter.binary(samples).write(to:URL(fileURLWithPath:path("bowl.u16")))
+    let origin = ["--origin-m","334000,6252000,-120"]
+    for extra in [["--rotation-deg","30"],["--utm-zone","56S"],["--out",path("x.terrainproject"),"--utm-zone","0N"],
+                  ["--out",path("x.terrainproject"),"--utm-zone","56"],["--out",path("x.terrainproject"),"--rotation-deg","360"]] {
+        let args = ["import-height",path("bowl.u16")]+(extra.first == "--out" ? origin+extra : extra+["--out",path("x.terrainproject")])
+        #expect(throws:Error.self) { try Engine.run(args) }
+    }
+    #expect(!FileManager.default.fileExists(atPath:path("x.terrainproject")))
+    _ = try Engine.run(["import-height",path("bowl.u16")]+origin+["--out",path("north.terrainproject")])
+    let frame = ["--rotation-deg","30","--utm-zone","56S"]+origin
+    _ = try Engine.run(["import-height",path("bowl.u16")]+frame+["--out",path("turned.terrainproject")])
+    let north = try Project.read(Data(contentsOf:URL(fileURLWithPath:path("north.terrainproject"))))
+    let turned = try Project.read(Data(contentsOf:URL(fileURLWithPath:path("turned.terrainproject"))))
+    #expect(north.gridReference == GridReference(eastingM:334_000,northingM:6_252_000,datumM:-120))
+    #expect(turned.gridReference?.transform == GridTransform(rotationDeg:30,utmZone:56,southern:true))
+    func locate(_ file: String,_ option: String,_ value: String) throws -> [String:Any] {
+        let text = try Engine.run(["locate",path(file),option,value])
+        return try #require(JSONSerialization.jsonObject(with:Data(text.utf8)) as? [String:Any])
+    }
+    let cell = try locate("turned.terrainproject","--cell","20,20")
+    #expect(cell["elevationM"] as? Double == -102 && cell["cellX"] as? Int == 20 && cell["inside"] as? Bool == true)
+    let e = try #require(cell["eastingM"] as? Double), n = try #require(cell["northingM"] as? Double)
+    let lat = try #require(cell["latitudeDeg"] as? Double), lon = try #require(cell["longitudeDeg"] as? Double)
+    let bearing = try #require(cell["gridNorthBearingDeg"] as? Double)
+    #expect(abs(bearing-30-(cell["convergenceDeg"] as? Double ?? 0)) < 1e-12 && bearing > 30.9 && bearing < 31.1)
+    let metres = try locate("turned.terrainproject","--projected","\(e),\(n)")
+    #expect(metres["cellX"] as? Int == 20 && metres["cellZ"] as? Int == 20)
+    let degrees = try locate("turned.terrainproject","--geodetic","\(lat),\(lon)")
+    #expect(degrees["cellX"] as? Int == 20 && degrees["cellZ"] as? Int == 20)
+    #expect(abs((degrees["eastingM"] as? Double ?? 0)-e) < 1e-3 && abs((degrees["northingM"] as? Double ?? 0)-n) < 1e-3)
+    let outside = try locate("turned.terrainproject","--projected","\(e-500),\(n)")
+    #expect(outside["inside"] as? Bool == false && outside["cellX"] == nil && outside["elevationM"] == nil)
+    let plain = try locate("north.terrainproject","--cell","20,20")
+    #expect(plain["eastingM"] as? Double == 334_020 && plain["northingM"] as? Double == 6_251_980 && plain["latitudeDeg"] == nil)
+    #expect(throws:Error.self) { try Engine.run(["locate",path("north.terrainproject"),"--geodetic","-33.8,151.2"]) }
+    #expect(throws:Error.self) { try Engine.run(["locate",path("turned.terrainproject"),"--geodetic","-33.8,170"]) }
+    #expect(throws:Error.self) { try Engine.run(["locate",path("turned.terrainproject"),"--cell","2.5,3"]) }
+    #expect(throws:Error.self) { try Engine.run(["locate",path("turned.terrainproject"),"--projected","nan,3"]) }
+    // A cut addressed in projected metres lands on the same sample as its grid address.
+    let base = ["simulate",path("turned.terrainproject"),"--ticks","3","--rain-mm","1"]
+    _ = try Engine.run(base+["--dig","1,20,20,30","--dig","2,21,20,5","--out",path("cells.terrain")])
+    let next = try locate("turned.terrainproject","--cell","21,20")
+    _ = try Engine.run(base+["--dig-at","1,\(e+0.2),\(n-0.2),30",
+        "--dig-at","2,\(try #require(next["eastingM"] as? Double)),\(try #require(next["northingM"] as? Double)),5",
+        "--out",path("metres.terrain")])
+    let fm = FileManager.default
+    let files = try fm.subpathsOfDirectory(atPath:path("cells.terrain")).sorted()
+    #expect(try files == fm.subpathsOfDirectory(atPath:path("metres.terrain")).sorted() && files.contains("manifest.json"))
+    for item in files {
+        #expect(try Data(contentsOf:URL(fileURLWithPath:path("cells.terrain/"+item)))
+            == Data(contentsOf:URL(fileURLWithPath:path("metres.terrain/"+item))),"Projected dig differs for \(item)")
+    }
+    let bundle = try locate("cells.terrain","--projected","\(e),\(n)")
+    #expect(bundle["cellX"] as? Int == 20 && bundle["elevationM"] as? Double == -102.3)
+    _ = try Engine.run(["water-check",path("cells.terrain")])
+    for rejected in [["--dig-at","1,\(e-500),\(n),5"],["--dig-at","2,\(e),\(n),5","--dig","1,3,3,5"],["--dig-at","1,\(e),nan,5"]] {
+        #expect(throws:Error.self) { try Engine.run(base+rejected+["--out",path("no.terrain")]) }
+    }
+    try Engine.export(Project(),to:URL(fileURLWithPath:path("flat.terrain")))
+    #expect(throws:Error.self) { try Engine.run(["locate",path("flat.terrain"),"--cell","1,1"]) }
+    var procedural = Project()
+    procedural["power"] = 6
+    try procedural.encoded().write(to:URL(fileURLWithPath:path("procedural.terrainproject")))
+    #expect(throws:Error.self) {
+        try Engine.run(["simulate",path("procedural.terrainproject"),"--ticks","1","--dig-at","0,10,10,5","--out",path("no.terrain")])
+    }
+    #expect(!fm.fileExists(atPath:path("no.terrain")))
+    let metadata = URL(fileURLWithPath:path("cells.terrain/manifest.json"))
+    var manifest = try #require(JSONSerialization.jsonObject(with:Data(contentsOf:metadata)) as? [String:Any])
+    var reference = try #require(manifest["gridReference"] as? [String:Any])
+    #expect((reference["transform"] as? [String:Any])?["utmZone"] as? Int == 56)
+    reference["transform"] = ["version":2,"rotationDeg":30]
+    manifest["gridReference"] = reference
+    try TerrainWriter.json(manifest,to:metadata)
+    #expect(throws:Error.self) { try Engine.run(["water-check",path("cells.terrain")]) }
+    #expect(throws:Error.self) { try Engine.run(["locate",path("cells.terrain"),"--cell","1,1"]) }
+}
+
+private func sameFiles(_ a: URL,_ b: URL,_ label: String) throws {
+    let fm = FileManager.default
+    let names = try fm.subpathsOfDirectory(atPath:a.path).sorted()
+    #expect(try names == fm.subpathsOfDirectory(atPath:b.path).sorted() && names.contains("water_depth.u16"))
+    for item in names {
+        let left = a.appendingPathComponent(item), right = b.appendingPathComponent(item)
+        guard try left.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { continue }
+        #expect(try Data(contentsOf:left) == Data(contentsOf:right),"\(label) differs for \(item)")
+    }
+}
+
+@Test func resumedSessionsReproduceTheUninterruptedRunByteForByte() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at:root) }
+    func url(_ name: String) -> URL { root.appendingPathComponent(name) }
+    let p = try bowlSource()
+    try p.encoded().write(to:url("source.terrainproject"))
+    let map = try Landscape(p,size:65)
+    var zero = p
+    zero["waterTicks"] = 0
+    let scatter = try Scatter.generate(map,water:TransientWater(map,project:zero),layers:p.activeScatter)
+    let plant = try #require(scatter.first?.points.first { $0.cell%65 < 30 && $0.cell/65 > 25 })
+    // Cuts drain the bowl, displace one plant and reopen the first cell after water has returned.
+    let digs = [(0,20,20,10),(3,plant.cell%65,plant.cell/65,16),(3,21,20,40),(7,20,20,25),(10,22,21,300)]
+    func arguments(_ range: ClosedRange<Int>) -> [String] {
+        digs.filter { range.contains($0.0) }.flatMap { ["--dig","\($0.0),\($0.1),\($0.2),\($0.3)"] }
+    }
+    let base = ["simulate",url("source.terrainproject").path]
+    let report = try Engine.run(base+["--ticks","12","--rain-mm","1"]+arguments(0...12)+["--out",url("whole.terrain").path,
+        "--save-session",url("whole.terrainsession").path])
+    let whole = try JSONDecoder().decode(WaterLedger.self,from:Data(report.utf8))
+    #expect(whole.digs == 5 && whole.displacedInstances >= 1 && whole.ticks == 12)
+    for split in [0,1,3,6,7,10,12] {
+        let saved = url("at\(split).terrainsession"), out = url("at\(split).terrain")
+        _ = try Engine.run(base+["--ticks","\(split)","--rain-mm","1"]+arguments(0...split)+["--save-session",saved.path])
+        let later = split < 12 ? arguments(split+1...12) : []
+        let outputs = ["--out",out.path,"--save-session",url("end\(split).terrainsession").path]
+        let resumed = try Engine.run(base+["--ticks","12","--resume",saved.path]+later+outputs)
+        #expect(try JSONDecoder().decode(WaterLedger.self,from:Data(resumed.utf8)) == whole)
+        try sameFiles(url("whole.terrain"),out,"Resume at tick \(split)")
+        #expect(try Data(contentsOf:url("end\(split).terrainsession")) == Data(contentsOf:url("whole.terrainsession")))
+    }
+    // Three segments, with the cuts of a shared tick divided between two commands.
+    _ = try Engine.run(base+["--ticks","3","--rain-mm","1","--dig","0,20,20,10",
+        "--dig","3,\(plant.cell%65),\(plant.cell/65),16","--save-session",url("a.terrainsession").path])
+    _ = try Engine.run(base+["--ticks","8","--rain-mm","1","--resume",url("a.terrainsession").path,
+        "--dig","3,21,20,40","--dig","7,20,20,25","--save-session",url("b.terrainsession").path])
+    _ = try Engine.run(base+["--ticks","12","--resume",url("b.terrainsession").path,"--dig","10,22,21,300","--out",url("c.terrain").path])
+    try sameFiles(url("whole.terrain"),url("c.terrain"),"Three segments")
+    for check in ["water-check","scatter-check","volume-check"] { _ = try Engine.run([check,url("c.terrain").path]) }
+    // The in-memory API continues the same way and a resumed session saves the same record.
+    let s = try WaterSession(project:p,rainMM:1)
+    try s.dig(x:20,z:20,centimetres:10)
+    for _ in 0..<3 { try s.step() }
+    try s.dig(x:plant.cell%65,z:plant.cell/65,centimetres:16)
+    let record = try s.saved()
+    #expect(try record == Data(contentsOf:url("a.terrainsession")))
+    var renamed = p
+    renamed.name = "Renamed"
+    renamed.values["overlay.flow"] = 1
+    renamed["waterTicks"] = 40
+    let t = try WaterSession(project:renamed,resuming:record)
+    #expect(try t.ledger() == s.ledger() && t.saved() == record && t.soil == s.soil && t.sediment == s.sediment)
+    #expect(try t.frame(x:20,z:20).depthMM == s.frame(x:20,z:20).depthMM)
+    for session in [s,t] {
+        try session.dig(x:21,z:20,centimetres:40)
+        for _ in 0..<4 { try session.step() }
+    }
+    try s.dig(x:20,z:20,centimetres:25)
+    try t.dig(x:20,z:20,centimetres:25)
+    try s.step()
+    try t.step()
+    #expect(try t.saved() == s.saved() && t.saved() == Data(contentsOf:url("b.terrainsession")))
+}
+
+@Test func damagedOrForeignSessionsAreRejected() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at:root) }
+    func url(_ name: String) -> URL { root.appendingPathComponent(name) }
+    let p = try bowlSource()
+    try p.encoded().write(to:url("source.terrainproject"))
+    let s = try WaterSession(project:p,rainMM:2)
+    try s.dig(x:20,z:20,centimetres:30)
+    for _ in 0..<118 { try s.step() }
+    let good = try s.saved()
+    try good.write(to:url("good.terrainsession"))
+    #expect(good.count == 80+64+65*65*28+4+4)
+    func resealed(_ edit: (inout Data) -> Void) -> Data {
+        var data = good
+        edit(&data)
+        func store(_ value: UInt32,at offset: Int) { for i in 0..<4 { data[offset+i] = UInt8(truncatingIfNeeded:value >> UInt32(8*i)) } }
+        store(TransientWater.checksum(data.subdata(in:80..<data.count-8)),at:data.count-8)
+        store(TransientWater.checksum(data.subdata(in:0..<data.count-4)),at:data.count-4)
+        return data
+    }
+    #expect(try WaterSession(project:p,resuming:resealed { _ in }).saved() == good)
+    let ground = 80+64, depth = ground+2*65*65, rates = depth+2*65*65+16*65*65
+    var damaged: [Data] = [Data(),good.dropLast(1),good+Data([0]),Data(good.dropFirst(1))]
+    for offset in [0,9,13,17,21,29,33,41,50,81,ground+2*(20*65+20),depth+7,rates+3,good.count-1] {
+        var flipped = good
+        flipped[offset] ^= 1
+        damaged.append(flipped)
+    }
+    damaged.append(resealed { $0[8] = 2 })                              // newer file version
+    damaged.append(resealed { $0[12] = 129 })                           // another grid side
+    damaged.append(resealed { $0[16] = 3 })                             // rain differs from the stored rates
+    damaged.append(resealed { $0[16] = 11 })
+    damaged.append(resealed { $0[20] = 0 })                             // fewer digs than cut cells
+    damaged.append(resealed { $0[20] = 31 })                            // more digs than centimetres removed
+    damaged.append(resealed { $0[21] = 3 })                             // more than 512 digs
+    damaged.append(resealed { $0[24] ^= 1 })                            // scatter count
+    damaged.append(resealed { $0[28] ^= 1 })                            // displaced count
+    damaged.append(resealed { $0[32] ^= 1 })                            // initial water
+    damaged.append(resealed { $0[40] ^= 1 })                            // excavated volume
+    damaged.append(resealed { $0[48] ^= 1 })                            // project fingerprint
+    damaged.append(resealed { $0[ground+2*(8*65+8)] -= 1 })             // cut inside a protected cell
+    damaged.append(resealed { $0[ground+2*(45*65+45)] -= 1 })           // cut inside a cave footprint
+    damaged.append(resealed { $0[ground+2*(30*65+30)] += 1 })           // ground above its source
+    damaged.append(resealed { $0[depth+2*(30*65+30)] += 1 })            // water that breaks the balance
+    damaged.append(resealed { $0[rates+8*(30*65+30)+2] = 1 })           // a spring the session never sets
+    damaged.append(resealed { $0[80+32] = 121 })                        // beyond the tick limit
+    for (index,data) in damaged.enumerated() {
+        #expect(throws:Error.self,"Accepted damaged session \(index)") { try WaterSession(project:p,resuming:data) }
+    }
+    var other = p
+    other.brushes = nil
+    #expect(throws:Error.self) { try WaterSession(project:other,resuming:good) }
+    other = p
+    other.gridReference?.transform = GridTransform(rotationDeg:1)
+    #expect(throws:Error.self) { try WaterSession(project:other,resuming:good) }
+    let base = ["simulate",url("source.terrainproject").path]
+    let resume = ["--resume",url("good.terrainsession").path]
+    let out = ["--out",url("out.terrain").path]
+    for arguments in [["--ticks","117"]+resume+out,["--ticks","120","--rain-mm","1"]+resume+out,
+                      ["--ticks","120"]+resume+["--dig","117,21,20,5"]+out,["--ticks","120"]+resume,
+                      ["--ticks","120","--resume",url("source.terrainproject").path]+out,
+                      ["--ticks","120"]+resume+resume+out,["--ticks","120"]+resume+["--save-session",url("x.session").path],
+                      ["--ticks","120"]+resume+["--save-session",url("good.terrainsession").path]+out,
+                      ["--ticks","121"]+resume+out] {
+        #expect(throws:Error.self) { try Engine.run(base+arguments) }
+        #expect(!FileManager.default.fileExists(atPath:url("out.terrain").path))
+    }
+    let last = try Engine.run(base+["--ticks","120","--rain-mm","2"]+resume+["--dig","118,21,20,5"]+out)
+    let ledger = try JSONDecoder().decode(WaterLedger.self,from:Data(last.utf8))
+    #expect(ledger.ticks == 120 && ledger.digs == 2 && ledger.suppliedWaterL == 65*65*2*120)
+    let t = try WaterSession(project:p,resuming:good)
+    try t.step()
+    try t.step()
+    #expect(throws:Error.self) { try t.step() }
+}

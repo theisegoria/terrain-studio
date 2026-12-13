@@ -1,5 +1,6 @@
 #include "../../Runtime/terrain_water.h"
 #include "../../Runtime/terrain_hydro.hpp"
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <iostream>
@@ -140,4 +141,375 @@ static void speed() {
     std::cout<<200/std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" ticks/s\n";
 }
 
-int main() { closed(); activeParity(); cases(); rain(); speed(); }
+static std::vector<uint8_t> record(const hydro_water_state &s, const Grid &ground) {
+    std::vector<uint8_t> bytes(hydro_water_save_size(s.side));
+    assert(hydro_water_save(&s,ground.data(),bytes.data(),bytes.size()));
+    return bytes;
+}
+static void seal(std::vector<uint8_t> &bytes) {
+    const uint32_t crc=hydro_water_crc32(bytes.data(),bytes.size()-4);
+    for (int i=0;i<4;++i) bytes[bytes.size()-4+i]=uint8_t(crc>>(8*i));
+}
+
+// An interrupted run must be indistinguishable from an uninterrupted one at every later tick.
+static void resume() {
+    uint32_t digest=2166136261u;
+    size_t compared=0;
+    for (int trial=0;trial<60;++trial) {
+        const int n=5+nextValue()%19, cells=n*n;
+        Grid ground(cells), water(cells);
+        for (int i=0;i<cells;++i) { ground[i]=20+nextValue()%60; water[i]=nextValue()%3 ? 0 : nextValue()%400; }
+        Simulation a(n,water);
+        for (int k=0;k<6;++k) {
+            const int at=nextValue()%cells, x=at%n, z=at/n;
+            const bool edge=!x || !z || x==n-1 || z==n-1;
+            hydro_rates r{uint16_t(nextValue()%3),uint16_t(nextValue()%4),uint16_t(nextValue()%3),
+                uint16_t(edge ? nextValue()%5 : 0)};
+            assert(hydro_water_source(&a,at,r));
+        }
+        const int pause=nextValue()%60;
+        hydro_water_state b{};
+        Grid copy;
+        std::vector<uint8_t> saved;
+        for (int t=0;t<140;++t) {
+            if (t==pause) {
+                saved=record(a,ground);
+                copy.assign(cells,0);
+                assert(hydro_water_saved_side(saved.data(),saved.size())==n);
+                assert(hydro_water_load(&b,copy.data(),saved.data(),saved.size()));
+                assert(copy==ground && record(b,copy)==saved);
+            }
+            if (t%9==0) {
+                const int at=nextValue()%cells, cm=1+nextValue()%30;
+                const int cut=hydro_water_dig(&a,ground.data(),at,uint16_t(cm));
+                if (t>=pause) assert(cut==hydro_water_dig(&b,copy.data(),at,uint16_t(cm)));
+            }
+            a.step(ground);
+            if (t<pause) continue;
+            assert(hydro_water_step(&b,copy.data(),hydro_water_auto()));
+            assert(copy==ground && !memcmp(a.depth,b.depth,cells*sizeof(uint16_t)));
+            assert(!memcmp(a.flow,b.flow,cells*sizeof(hydro_pipes)));
+            assert(!memcmp(a.rates,b.rates,cells*sizeof(hydro_rates)));
+            assert(a.active.x0==b.active.x0 && a.active.z0==b.active.z0 && a.active.x1==b.active.x1 && a.active.z1==b.active.z1);
+            assert(a.ticks==b.ticks && a.added==b.added && a.evaporated==b.evaporated && a.removed==b.removed);
+            ++compared;
+        }
+        const auto last=record(a,ground);
+        assert(last==record(b,copy));
+        digest=(digest^hydro_water_crc32(last.data(),last.size()))*16777619u;
+        hydro_water_destroy(&b);
+    }
+    constexpr int n=6;
+    Grid ground(n*n,50), water(n*n,7), copy(n*n,1);
+    Simulation s(n,water);
+    assert(hydro_water_source(&s,0,{1,2,3,4}));
+    s.step(ground);
+    const auto good=record(s,ground);
+    assert(good.size()==64+36*28+4 && hydro_water_save_size(1)==0 && hydro_water_save_size(4098)==0);
+    std::vector<uint8_t> small(good.size()-1);
+    assert(!hydro_water_save(&s,ground.data(),small.data(),small.size()));
+    hydro_water_state loaded{};
+    auto rejected=[&](std::vector<uint8_t> bytes,bool resealed) {
+        if (resealed) seal(bytes);
+        loaded.side=99;
+        assert(!hydro_water_load(&loaded,copy.data(),bytes.data(),bytes.size()));
+        assert(loaded.side==0 && !loaded.depth && copy==Grid(n*n,1));
+    };
+    for (size_t i=0;i<good.size();++i) { auto bad=good; bad[i]^=0x40; rejected(bad,false); }
+    auto bad=good; bad.pop_back(); rejected(bad,false);
+    bad=good; bad.push_back(0); rejected(bad,false);
+    bad=good; bad[4]=2; rejected(bad,true);            // unknown version
+    bad=good; bad[12]=1; rejected(bad,true);           // reserved field
+    bad=good; bad[24]=7; rejected(bad,true);           // active x1 beyond the grid
+    bad=good; bad[16]=5; bad[24]=5; rejected(bad,true); // empty but non-zero bounds
+    bad=good; bad[64+36*20+8*14+6]=1; rejected(bad,true); // inflow on an interior cell
+    assert(!hydro_water_load(&loaded,nullptr,good.data(),good.size()));
+    assert(hydro_water_load(&loaded,copy.data(),good.data(),good.size()) && loaded.added==s.added);
+    hydro_water_destroy(&loaded);
+    assert(digest==1482436677u);
+    std::cout<<"Resumed 60 runs, "<<compared<<" tick comparisons, record digest "<<digest
+        <<", "<<good.size()<<" damaged records rejected\n";
+}
+
+// Broader settling fixtures. Every reference is a volume balance or a flood fill
+// computed here, independent of the pipe model. Deviations are measured in millimetres of head.
+struct Deviation {
+    int cases=0, level=0, film=0, ticks=0;
+    uint32_t digest=2166136261u;
+    void print(const char *name) const {
+        std::cout<<name<<": "<<cases<<" cases, level within "<<level<<" mm, dry film up to "<<film
+            <<" mm, settled in at most "<<ticks<<" ticks, digest "<<digest<<"\n";
+    }
+};
+
+// Step until no depth changes for 256 consecutive ticks. Mass stays exact throughout.
+static int settle(Simulation &s, const Grid &ground, uint64_t mass, int limit) {
+    std::vector<uint16_t> before(s.depth,s.depth+s.side*s.side);
+    int quiet=0, ticks=0;
+    while (quiet<256) {
+        assert(ticks<limit);
+        s.step(ground);
+        ++ticks;
+        assert(hydro_water_total(&s)+s.removed==mass+s.added);
+        if (std::equal(before.begin(),before.end(),s.depth)) ++quiet;
+        else { quiet=0; std::copy(s.depth,s.depth+before.size(),before.begin()); }
+    }
+    return ticks-256;
+}
+
+// Compare each cell with a reference head in millimetres, or with dry ground when the reference is below it.
+static void compare(Deviation &d, const Simulation &s, const Grid &ground, const std::vector<int> &cells,
+                    const std::vector<int> &reference, int ticks) {
+    for (size_t k=0;k<cells.size();++k) {
+        const int i=cells[k], floor=10*ground[i];
+        if (reference[k]>floor) d.level=std::max(d.level,abs(floor+s.depth[i]-reference[k]));
+        else d.film=std::max(d.film,int(s.depth[i]));
+    }
+    d.ticks=std::max(d.ticks,ticks);
+    d.digest=(d.digest^s.hash())*16777619u;
+    ++d.cases;
+}
+
+// Shared level of a set of floors (mm) holding a volume (mm summed over cells), rounded down.
+static int balance(std::vector<int> floors, uint64_t volume) {
+    std::sort(floors.begin(),floors.end());
+    uint64_t below=0;
+    for (size_t k=0;k<floors.size();++k) {
+        below+=floors[k];
+        const uint64_t level=(volume+below)/(k+1);
+        if (k+1==floors.size() || level<=uint64_t(floors[k+1])) return int(level);
+    }
+    return 0;
+}
+
+// A lake beside a crater dug from the wall, with unequal areas and floors.
+static Deviation joinedBasins() {
+    Deviation d;
+    constexpr int n=17, wall=700;
+    for (int trial=0;trial<40;++trial) {
+        const int a=1+nextValue()%6, b=1+nextValue()%6, lakeFloor=nextValue()%200, craterFloor=nextValue()%200;
+        const int depth=100+nextValue()%2400;
+        Grid ground(n*n,wall), water(n*n);
+        std::vector<int> cells, floors;
+        for (int z=2;z<2+a;++z) for (int x=2;x<2+a;++x) {
+            ground[z*n+x]=uint16_t(lakeFloor); water[z*n+x]=uint16_t(depth);
+            cells.push_back(z*n+x); floors.push_back(10*lakeFloor);
+        }
+        Simulation s(n,water);
+        const uint64_t mass=hydro_water_total(&s);
+        // The crater touches the lake's east side along row 2.
+        for (int z=2;z<2+b;++z) for (int x=2+a;x<2+a+b;++x) {
+            assert(hydro_water_dig(&s,ground.data(),z*n+x,uint16_t(wall-craterFloor))==wall-craterFloor);
+            cells.push_back(z*n+x); floors.push_back(10*craterFloor);
+        }
+        assert(s.removed==0);
+        const int ticks=settle(s,ground,mass,400000);
+        // Water cannot cross to a higher crater floor that the lake surface never reaches.
+        int level=balance(floors,mass);
+        if (craterFloor>lakeFloor && 10*lakeFloor+depth<=10*craterFloor) level=10*lakeFloor+depth;
+        compare(d,s,ground,cells,std::vector<int>(cells.size(),level),ticks);
+    }
+    return d;
+}
+
+// A walled pit with a rough floor, drowned from a pile of water along one side.
+static Deviation roughFloor() {
+    Deviation d;
+    constexpr int n=18, wall=1200;
+    for (int trial=0;trial<24;++trial) {
+        const int m=6+nextValue()%10;
+        Grid ground(n*n,wall), water(n*n);
+        std::vector<int> cells, floors;
+        for (int z=1;z<=m;++z) for (int x=1;x<=m;++x) {
+            ground[z*n+x]=uint16_t(nextValue()%51);
+            cells.push_back(z*n+x); floors.push_back(10*ground[z*n+x]);
+        }
+        // Enough water to cover the highest floor by 100 to 400 mm, all of it in three columns.
+        const uint64_t volume=uint64_t(m)*m*(600+nextValue()%300);
+        for (int z=1;z<=m;++z) for (int x=1;x<=3;++x) water[z*n+x]=uint16_t(volume/(3*m));
+        Simulation s(n,water);
+        const uint64_t mass=hydro_water_total(&s);
+        const int ticks=settle(s,ground,mass,400000);
+        const int level=balance(floors,mass);
+        assert(level>500);
+        compare(d,s,ground,cells,std::vector<int>(cells.size(),level),ticks);
+    }
+    return d;
+}
+
+// A floor rising steadily from a deep end, with a shoreline part of the way up.
+static Deviation beach() {
+    Deviation d;
+    constexpr int n=26, wall=1200;
+    for (int trial=0;trial<24;++trial) {
+        const int length=8+nextValue()%16, width=1+nextValue()%6, rise=1+nextValue()%8;
+        Grid ground(n*n,wall), water(n*n);
+        std::vector<int> cells, floors;
+        for (int z=1;z<=width;++z) for (int x=1;x<=length;++x) {
+            ground[z*n+x]=uint16_t((x-1)*rise);
+            cells.push_back(z*n+x); floors.push_back(10*ground[z*n+x]);
+        }
+        // The starting column holds enough to wet roughly a quarter to three quarters of the slope.
+        const int reach=length/4+nextValue()%(length/2);
+        uint64_t volume=0;
+        for (int x=1;x<=reach;++x) volume+=uint64_t(width)*10*rise*(reach-x+1);
+        const int column=std::min<uint64_t>(60000,volume/width);
+        for (int z=1;z<=width;++z) water[z*n+1+(trial%2 ? length-1 : 0)]=uint16_t(column);
+        Simulation s(n,water);
+        const uint64_t mass=hydro_water_total(&s);
+        const int ticks=settle(s,ground,mass,400000);
+        compare(d,s,ground,cells,std::vector<int>(cells.size(),balance(floors,mass)),ticks);
+    }
+    return d;
+}
+
+// Three pools on descending terraces joined by one-cell sills. The top pool overflows.
+static Deviation cascade() {
+    Deviation d;
+    constexpr int n=24, wall=3000;
+    for (int trial=0;trial<24;++trial) {
+        const int side=2+nextValue()%4;
+        int floor[3], sill[2];
+        floor[0]=1200+nextValue()%300;
+        sill[0]=floor[0]+20+nextValue()%80;
+        floor[1]=sill[0]-150-nextValue()%300;
+        sill[1]=floor[1]+20+nextValue()%80;
+        floor[2]=sill[1]-150-nextValue()%300;
+        Grid ground(n*n,wall), water(n*n);
+        std::vector<int> cells, reference;
+        std::vector<int> pool[3];
+        for (int k=0;k<3;++k) {
+            const int x0=1+k*(side+1);
+            for (int z=1;z<=side;++z) for (int x=x0;x<x0+side;++x) {
+                ground[z*n+x]=uint16_t(floor[k]);
+                pool[k].push_back(z*n+x);
+            }
+            if (k<2) ground[1*n+x0+side]=uint16_t(sill[k]);
+        }
+        // Fill the top pool 0.2 to 1.2 m above its sill.
+        const int start=10*(sill[0]-floor[0])+200+nextValue()%1000;
+        for (int i:pool[0]) water[i]=uint16_t(start);
+        Simulation s(n,water);
+        const uint64_t mass=hydro_water_total(&s);
+        const int ticks=settle(s,ground,mass,400000);
+        // Each pool keeps water up to its sill and passes the rest downstream.
+        uint64_t volume=mass;
+        for (int k=0;k<3;++k) {
+            const uint64_t capacity=k<2 ? uint64_t(pool[k].size())*10*(sill[k]-floor[k]) : volume;
+            const uint64_t kept=std::min(volume,capacity);
+            for (int i:pool[k]) { cells.push_back(i); reference.push_back(10*floor[k]+int(kept/pool[k].size())); }
+            volume-=kept;
+            if (k<2) { cells.push_back(1*n+1+k*(side+1)+side); reference.push_back(0); }
+        }
+        compare(d,s,ground,cells,reference,ticks);
+    }
+    return d;
+}
+
+// A flat trough filled from one end. Flow stops once neighbours differ by 1 mm, so a
+// long surface can keep a slope. The widest end-to-end difference is reported.
+static Deviation trough(int &slope) {
+    Deviation d;
+    constexpr int n=132, wall=900;
+    for (int length : {16,32,64,128}) for (int width : {1,4}) {
+        Grid ground(n*n,wall), water(n*n);
+        std::vector<int> cells, floors;
+        for (int z=1;z<=width;++z) for (int x=1;x<=length;++x) {
+            ground[z*n+x]=100;
+            cells.push_back(z*n+x); floors.push_back(1000);
+        }
+        for (int z=1;z<=width;++z) for (int x=1;x<=4;++x) water[z*n+x]=uint16_t(125*length);
+        Simulation s(n,water);
+        const uint64_t mass=hydro_water_total(&s);
+        const int ticks=settle(s,ground,mass,400000);
+        compare(d,s,ground,cells,std::vector<int>(cells.size(),balance(floors,mass)),ticks);
+        int low=65535, high=0;
+        for (int i:cells) { low=std::min<int>(low,s.depth[i]); high=std::max<int>(high,s.depth[i]); }
+        slope=std::max(slope,high-low);
+    }
+    return d;
+}
+
+// Four-neighbour flood fill from the perimeter, the connectivity the pipes use.
+static Grid fill(const Grid &ground, int n, bool diagonal) {
+    Grid level(ground);
+    std::vector<char> done(n*n);
+    std::vector<std::vector<int>> queue(65536);
+    for (int i=0;i<n*n;++i) if (i%n==0 || i%n==n-1 || i/n==0 || i/n==n-1) { queue[level[i]].push_back(i); done[i]=1; }
+    for (int h=0;h<65536;++h) for (size_t k=0;k<queue[h].size();++k) {
+        const int i=queue[h][k];
+        for (int dz=-1;dz<=1;++dz) for (int dx=-1;dx<=1;++dx) {
+            if ((!dx && !dz) || (!diagonal && dx && dz)) continue;
+            const int x=i%n+dx, z=i/n+dz;
+            if (x<0 || x>=n || z<0 || z>=n || done[z*n+x]) continue;
+            const int j=z*n+x;
+            done[j]=1;
+            level[j]=std::max(level[j],level[i]);
+            queue[level[j]].push_back(j);
+        }
+    }
+    return level;
+}
+
+// Rough ground draining to a low perimeter. Flood it, let it settle, cut eight cells, flood again.
+// Every depression is shallower than the flood, so the fill level is the reference.
+static Deviation floodedRelief(int &diagonalCells, int &diagonalGap, int &shippedGap) {
+    Deviation d;
+    constexpr int n=33;
+    for (int trial=0;trial<8;++trial) {
+        Grid ground(n*n), water(n*n);
+        std::vector<int> cells;
+        for (int z=1;z<n-1;++z) for (int x=1;x<n-1;++x) {
+            const int edge=std::min({x,n-1-x,z,n-1-z});
+            ground[z*n+x]=uint16_t(2000+4*edge+nextValue()%41);
+            water[z*n+x]=500;
+            cells.push_back(z*n+x);
+        }
+        Simulation s(n,water);
+        uint64_t mass=hydro_water_total(&s);
+        for (int phase=0;phase<2;++phase) {
+            if (phase) {
+                for (int k=0;k<8;++k) {
+                    const int at=cells[nextValue()%cells.size()];
+                    assert(hydro_water_dig(&s,ground.data(),at,uint16_t(1+nextValue()%10))>0);
+                }
+                // Top up through the depth array, then tell the next tick that every cell changed.
+                for (int i:cells) { s.depth[i]=uint16_t(s.depth[i]+500); mass+=500; }
+                assert(hydro_water_step(&s,ground.data(),hydro_region{0,0,n,n}));
+            }
+            const int ticks=settle(s,ground,mass,400000);
+            const Grid four=fill(ground,n,false), eight=fill(ground,n,true);
+            const auto shipped=terrain_hydro::solve(ground,n);
+            assert(std::equal(eight.begin(),eight.end(),shipped.level.begin()));
+            std::vector<int> reference;
+            for (int i:cells) {
+                reference.push_back(10*four[i]);
+                assert(four[i]-ground[i]<=50);
+                if (four[i]!=eight[i]) { ++diagonalCells; diagonalGap=std::max(diagonalGap,10*(four[i]-eight[i])); }
+                if (eight[i]>ground[i]) shippedGap=std::max(shippedGap,abs(10*ground[i]+s.depth[i]-10*eight[i]));
+            }
+            compare(d,s,ground,cells,reference,ticks);
+        }
+    }
+    return d;
+}
+
+static void settling() {
+    const Deviation a=joinedBasins(), b=roughFloor(), c=beach(), e=cascade();
+    int cells=0, gap=0, shipped=0, slope=0;
+    const Deviation f=floodedRelief(cells,gap,shipped);
+    const Deviation g=trough(slope);
+    a.print("Joined basins"); b.print("Rough floor"); c.print("Beach"); e.print("Cascade"); f.print("Flooded relief");
+    std::cout<<"Diagonal spills: "<<cells<<" of "<<f.cases*31*31<<" cell comparisons where the eight-neighbour solve sits up to "
+        <<gap<<" mm below the four-neighbour reference, settled lakes up to "<<shipped<<" mm from the eight-neighbour level\n";
+    g.print("Trough");
+    std::cout<<"Trough surface difference end to end up to "<<slope<<" mm\n";
+    // Measured limits with 20% allowance. The trough can keep 1 mm per cell over its 128 cells.
+    assert(a.level<=8 && a.film<=3 && b.level<=13 && b.film==0 && c.level<=7 && c.film<=7);
+    assert(e.level<=15 && e.film==0 && f.level<=15 && f.film<=10 && g.level<=94 && slope<=127);
+    constexpr uint32_t expected[]={514115771u,3058543047u,123728765u,1008300641u,1002009444u,600667045u};
+    const uint32_t digests[]={a.digest,b.digest,c.digest,e.digest,f.digest,g.digest};
+    assert(std::equal(std::begin(digests),std::end(digests),std::begin(expected)));
+}
+
+int main() { closed(); activeParity(); cases(); rain(); speed(); resume(); settling(); }

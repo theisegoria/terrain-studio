@@ -1,4 +1,5 @@
 module TerrainWater {
     header "terrain_water.h"
+    header "terrain_grid.h"
     export *
 }

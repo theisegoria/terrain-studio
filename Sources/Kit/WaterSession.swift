@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 internal import TerrainWater
 
@@ -34,6 +35,7 @@ public struct WaterFrame: Sendable {
     public let elevationCM, depthMM: UInt16
     public let blocked: Bool
     public let coordinate: SIMD3<Double>?
+    public let place: GridPlace?
     public let colors: [SIMD3<Float>]
 }
 
@@ -41,6 +43,7 @@ public struct WaterFrame: Sendable {
 /// counters through edits. The app confines it to an actor and the CLI to one thread.
 public final class WaterSession {
     private let source: Landscape
+    private let sourceProject: Project
     private let stack: VolumeStack?
     private let plants: [ScatterResult]
     private let rain: Int
@@ -54,7 +57,53 @@ public final class WaterSession {
     private var initialCount = 0
     private var support = [Int:[Double]]()
 
-    public init(project: Project, rainMM: Int) throws {
+    public static let sessionExtension = "terrainsession"
+    private static let magic = Data("TERRSESS".utf8)
+    private static let headerBytes = 80
+
+    /// Start from the tick-zero drainage seed.
+    public convenience init(project: Project, rainMM: Int) throws {
+        try self.init(project:project,rainMM:rainMM,record:nil)
+    }
+
+    /// Continue a session written by `saved()`. The project must be the one it was started from.
+    public convenience init(project: Project, resuming data: Data) throws {
+        guard data.count > Self.headerBytes+4, data.prefix(8) == Self.magic else {
+            throw StudioError("This is not a Terrain Studio water session.")
+        }
+        let bytes = [UInt8](data)
+        func field(_ offset: Int,_ count: Int) -> UInt64 {
+            (0..<count).reduce(UInt64(0)) { $0 | UInt64(bytes[offset+$1]) << UInt64(8*$1) }
+        }
+        guard field(8,4) == 1 else { throw StudioError("This water session needs a newer version of Terrain Studio.") }
+        guard field(bytes.count-4,4) == UInt64(TransientWater.checksum(Data(data.dropLast(4)))) else {
+            throw StudioError("The water session is damaged.")
+        }
+        guard try Array(bytes[48..<80]) == Self.fingerprint(project) else {
+            throw StudioError("This water session belongs to a different project or an edited copy of it.")
+        }
+        guard field(16,4) <= 10 else { throw StudioError("The water session is damaged.") }
+        try self.init(project:project,rainMM:Int(field(16,4)),record:data.subdata(in:Self.headerBytes..<data.count-4))
+        // restore() leaves the number of cut cells in digs. Every dig removed at least one centimetre.
+        let count = field(20,4)
+        guard field(12,4) == UInt64(source.n), UInt64(digs) <= count, count <= 512, count <= excavated/10,
+              field(24,4) == UInt64(initialCount), field(28,4) == UInt64(displaced), field(32,8) == initial,
+              field(40,8) == excavated else {
+            throw StudioError("The water session does not match its project.")
+        }
+        digs = Int(count)
+    }
+
+    /// SHA-256 of the settings that shape the ground, exclusions, scatter and export.
+    /// The name, display overlays and authoring water controls do not take part.
+    private static func fingerprint(_ project: Project) throws -> [UInt8] {
+        var p = project
+        p.name = ""
+        p.values = p.values.filter { !$0.key.hasPrefix("overlay.") && !$0.key.hasPrefix("water") }
+        return Array(SHA256.hash(data:try p.encoded()))
+    }
+
+    private init(project: Project, rainMM: Int, record: Data?) throws {
         guard (0...10).contains(rainMM), let power = Int(exactly:project["power"]),
               (6...11).contains(power) else { throw StudioError("Check the grid and rain rate.") }
         try project.validateVolume()
@@ -66,6 +115,7 @@ public final class WaterSession {
         let liters = seed.reduce(UInt64(0)) { $0+UInt64($1) }
         let surface = TransientWater(depth:seed,ticks:0,initial:liters,total:liters,added:0)
         source = map
+        sourceProject = project
         rain = rainMM
         stack = project.volume
         ground = map.height
@@ -80,6 +130,10 @@ public final class WaterSession {
                 support[point.cell,default:[]].append(layer.rules.displacementM)
             }
         }
+        if let record {
+            try restore(record)
+            return
+        }
         guard hydro_water_init(&state, Int32(n),seed) != 0 else {
             throw StudioError("Cannot allocate the transient water grid.")
         }
@@ -90,6 +144,66 @@ public final class WaterSession {
                 _ = hydro_water_source(&state,Int32(i),rates)
             }
         }
+    }
+
+    /// Load the core record, then rebuild and cross-check everything the session derives from it.
+    private func restore(_ record: Data) throws {
+        let n = source.n
+        var heights = [UInt16](repeating:0,count:n*n)
+        let loaded = record.withUnsafeBytes { raw in
+            hydro_water_load(&state,&heights,raw.bindMemory(to:UInt8.self).baseAddress,raw.count)
+        }
+        guard loaded != 0, Int(state.side) == n, state.ticks <= 120, state.evaporated == 0,
+              state.added == UInt64(n*n)*UInt64(rain)*state.ticks else {
+            throw StudioError("The water session does not match its project.")
+        }
+        var cells = 0, centimetres: UInt64 = 0
+        for i in heights.indices {
+            if i%16384 == 0 { try Task.checkCancellation() }
+            let r = state.rates[i]
+            guard heights[i] <= source.height[i], heights[i] == source.height[i] || !blocked[i],
+                  Int(r.rain) == rain, r.spring == 0, r.evaporation == 0, r.inflow == 0 else {
+                throw StudioError("The water session does not match its project.")
+            }
+            let cut = source.height[i]-heights[i]
+            guard cut > 0 else { continue }
+            // Sediment goes first, then soil, then bedrock, exactly as successive digs remove them.
+            let loose = min(sediment[i],cut)
+            sediment[i] -= loose
+            soil[i] -= min(soil[i],cut-loose)
+            cells += 1
+            centimetres += UInt64(cut)
+            let drop = Double(cut)/100
+            displaced += (support[i] ?? []).count(where:{ drop > $0 })
+        }
+        ground = heights
+        excavated = centimetres*10
+        digs = cells
+        _ = try ledger()
+    }
+
+    /// A self-checking record of the whole session. Resuming it continues byte for byte.
+    public func saved() throws -> Data {
+        _ = try ledger()
+        let size = hydro_water_save_size(state.side)
+        var record = [UInt8](repeating:0,count:size)
+        guard size > 0, hydro_water_save(&state,ground,&record,size) != 0 else {
+            throw StudioError("The water session could not be saved.")
+        }
+        var data = Self.magic
+        func put(_ value: UInt64,_ count: Int) { for i in 0..<count { data.append(UInt8(truncatingIfNeeded:value >> UInt64(8*i))) } }
+        put(1,4)
+        put(UInt64(source.n),4)
+        put(UInt64(rain),4)
+        put(UInt64(digs),4)
+        put(UInt64(initialCount),4)
+        put(UInt64(displaced),4)
+        put(initial,8)
+        put(excavated,8)
+        data.append(contentsOf:try Self.fingerprint(sourceProject))
+        data.append(contentsOf:record)
+        put(UInt64(TransientWater.checksum(data)),4)
+        return data
     }
 
     deinit { hydro_water_destroy(&state) }
@@ -120,6 +234,17 @@ public final class WaterSession {
             throw StudioError("Dig coordinates are outside the ground grid.")
         }
         return z*source.n+x
+    }
+
+    /// Nearest sample to a projected position in the project's grid reference.
+    public func cell(eastingM: Double, northingM: Double) throws -> (x: Int, z: Int) {
+        guard let reference = source.gridReference else {
+            throw StudioError("A projected dig needs a grid reference. Import the map with --origin-m.")
+        }
+        guard let cell = reference.cell(eastingM:eastingM,northingM:northingM,side:source.n) else {
+            throw StudioError("Dig coordinates are outside the ground grid.")
+        }
+        return cell
     }
 
     @discardableResult
@@ -180,7 +305,8 @@ public final class WaterSession {
         }
         return WaterFrame(ledger:try ledger(),width:n,displayWidth:count,elevationCM:ground[selected],
             depthMM:state.depth[selected],blocked:blocked[selected],
-            coordinate:source.gridReference?.coordinate(x:x,z:z,heightCM:ground[selected]),colors:colors)
+            coordinate:source.gridReference?.coordinate(x:x,z:z,heightCM:ground[selected]),
+            place:source.gridReference?.place(x:Double(x),z:Double(z)),colors:colors)
     }
 
     public func export(to folder: URL) throws {
@@ -207,8 +333,9 @@ public final class WaterSession {
     static func command(_ args: [String]) throws -> String {
         guard args.count >= 6, args.count.isMultiple(of:2) else { throw StudioError(Engine.help) }
         let p = try Project.read(Data(contentsOf:URL(fileURLWithPath:args[1])))
-        var ticks: Int?, destination: URL?, rain: Int?
-        var operations = [(Int,Int,Int,Int)]()
+        var ticks: Int?, destination: URL?, rain: Int?, resume: URL?, session: URL?
+        // Each cut is addressed by sample or by projected metres, in argument order.
+        var operations = [(tick:Int,cell:(Int,Int)?,metres:(Double,Double)?,cut:Int)]()
         for i in stride(from:2,to:args.count,by:2) {
             let value = args[i+1]
             switch args[i] {
@@ -221,29 +348,68 @@ public final class WaterSession {
             case "--out" where destination == nil:
                 guard !value.isEmpty, value.lowercased().hasSuffix(".terrain") else { throw StudioError(Engine.help) }
                 destination = URL(fileURLWithPath:value)
+            case "--resume" where resume == nil:
+                guard value.lowercased().hasSuffix("."+sessionExtension) else { throw StudioError(Engine.help) }
+                resume = URL(fileURLWithPath:value)
+            case "--save-session" where session == nil:
+                guard value.lowercased().hasSuffix("."+sessionExtension) else { throw StudioError(Engine.help) }
+                session = URL(fileURLWithPath:value)
             case "--dig":
                 let fields = value.split(separator:",",omittingEmptySubsequences:false)
                 let v = fields.compactMap { Int($0) }
-                guard fields.count == 4, v.count == 4, v[0] >= (operations.last?.0 ?? 0),
+                guard fields.count == 4, v.count == 4, v[0] >= (operations.last?.tick ?? 0),
                       operations.count < 512 else { throw StudioError(Engine.help) }
-                operations.append((v[0],v[1],v[2],v[3]))
+                operations.append((v[0],(v[1],v[2]),nil,v[3]))
+            case "--dig-at":
+                let fields = value.split(separator:",",omittingEmptySubsequences:false)
+                guard fields.count == 4, let tick = Int(fields[0]), let e = Double(fields[1]), let n = Double(fields[2]),
+                      let cut = Int(fields[3]), e.isFinite, n.isFinite, tick >= (operations.last?.tick ?? 0),
+                      operations.count < 512 else { throw StudioError(Engine.help) }
+                operations.append((tick,nil,(e,n),cut))
             default: throw StudioError(Engine.help)
             }
         }
-        guard let ticks, let destination, (operations.last?.0 ?? 0) <= ticks else { throw StudioError(Engine.help) }
-        let session = try Self(project:p,rainMM:rain ?? Int(p["waterRain"]))
+        guard let ticks, destination != nil || session != nil, (operations.last?.tick ?? 0) <= ticks else {
+            throw StudioError(Engine.help)
+        }
+        for url in [destination,session] {
+            if let url, FileManager.default.fileExists(atPath:url.path) {
+                throw StudioError("Choose a new path for \(url.lastPathComponent). The destination already exists.")
+            }
+        }
+        let water: WaterSession
+        if let resume {
+            water = try Self(project:p,resuming:Data(contentsOf:resume))
+            let elapsed = try water.ledger()
+            // Saved ticks and cuts are already part of the state. Later cuts keep their absolute ticks.
+            guard rain == nil || rain == elapsed.rainMM, elapsed.ticks <= ticks,
+                  (operations.first?.tick ?? elapsed.ticks) >= elapsed.ticks else {
+                throw StudioError("The session stopped at tick \(elapsed.ticks) with \(elapsed.rainMM) mm of rain. Use that rain rate, a later --ticks and cuts from that tick onwards.")
+            }
+        } else {
+            water = try Self(project:p,rainMM:rain ?? Int(p["waterRain"]))
+        }
+        let start = try water.ledger().ticks
         var i = 0
-        for tick in 0...ticks {
-            if tick > 0 { try session.step() }
-            while i < operations.count && operations[i].0 == tick {
-                let (_,x,z,cut) = operations[i]
-                try session.dig(x:x,z:z,centimetres:cut)
+        for tick in start...ticks {
+            if tick > start { try water.step() }
+            while i < operations.count && operations[i].tick == tick {
+                let operation = operations[i]
+                if let (x,z) = operation.cell {
+                    try water.dig(x:x,z:z,centimetres:operation.cut)
+                } else if let (e,n) = operation.metres {
+                    let cell = try water.cell(eastingM:e,northingM:n)
+                    try water.dig(x:cell.x,z:cell.z,centimetres:operation.cut)
+                }
                 i += 1
             }
         }
-        try session.export(to:destination)
+        // Build both results before installing either, so a failure leaves no partial pair.
+        let record = try session.map { _ in try water.saved() }
+        if let destination { try water.export(to:destination) }
+        if let session, let record { try record.write(to:session,options:.withoutOverwriting) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys,.prettyPrinted]
-        return String(decoding:try encoder.encode(session.ledger()),as:UTF8.self)
+        return String(decoding:try encoder.encode(water.ledger()),as:UTF8.self)
     }
 }

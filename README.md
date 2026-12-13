@@ -16,7 +16,7 @@ Drag to orbit, use the zoom slider to inspect details, and double-click to reset
 
 ## Import measured heights and try a dig
 
-Choose **Import** with a square `height.u16` in little-endian centimetres on a 1 m grid. Use a new project for an exact round trip. Existing brushes and enabled layers still apply. Under **fBm base → Grid origin**, you can record projected coordinates and an elevation datum. The exported manifest will contain those values. See [input dimensions and coordinates](docs/BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference).
+Choose **Import** with a square `height.u16` in little-endian centimetres on a 1 m grid. Use a new project for an exact round trip. Existing brushes and enabled layers still apply. Under **fBm base → Grid origin**, you can record projected coordinates, an elevation datum, a grid north bearing and a WGS 84 UTM zone. The exported manifest will contain those values. `terrain-studio locate` converts between samples, projected metres and latitude and longitude. See [input dimensions and coordinates](docs/BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference).
 
 Open **Hydrology solve → Dig and flow**. Select a cell, dig, advance one tick or run, then pause to inspect the depth and displaced plants and rocks. **Export snapshot** writes the edited terrain and water together. Closing or resetting the sheet discards the session. The project remains unchanged.
 
@@ -32,7 +32,7 @@ swift run terrain-studio water-check Rain.terrain
 ./script/test_water.sh
 ```
 
-See the [crater example](Examples/Water/crater.c), [deformation contract](docs/DEFORMATION_CONTRACT.md) and [bundle format](docs/BUNDLE_FORMAT.md).
+See the [crater example](Examples/Water/crater.c), [deformation contract](docs/DEFORMATION_CONTRACT.md) and [bundle format](docs/BUNDLE_FORMAT.md). A [session file](docs/DEFORMATION_CONTRACT.md#save-and-resume-a-session) saves a dig-and-flow run and resumes it byte for byte, as [resume.c](Examples/Water/resume.c) shows for a host. Run `./script/test_grid.sh` for the [grid transform](docs/BUNDLE_FORMAT.md#optional-grid-transform) checks.
 
 ## Plants and rocks
 

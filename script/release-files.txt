@@ -2,6 +2,7 @@ CONTRIBUTING.md
 Examples/Caves.json
 Examples/Forest.json
 Examples/Glade.terrainproject
+Examples/Grid/locate.c
 Examples/History.terrainproject
 Examples/Interop/README.md
 Examples/Interop/check.cpp
@@ -9,6 +10,7 @@ Examples/Interop/run.sh
 Examples/Sample.terrainproject
 Examples/ThreeCaves.json
 Examples/Water/crater.c
+Examples/Water/resume.c
 Examples/receiver.c
 LICENSE
 NOTICE
@@ -16,10 +18,12 @@ README.md
 Resources/IconArtwork/Previews/Default-128.png
 Runtime/module.modulemap
 Runtime/studiolink.h
+Runtime/terrain_grid.h
 Runtime/terrain_hydro.hpp
 Runtime/terrain_scatter.h
 Runtime/terrain_water.h
 THIRD_PARTY_NOTICES.md
+Tests/Runtime/grid.cpp
 Tests/Runtime/parity.cpp
 Tests/Runtime/scatter.cpp
 Tests/Runtime/water.cpp

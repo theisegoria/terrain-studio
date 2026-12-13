@@ -30,8 +30,13 @@ public enum Engine {
     public static let inputExtensions = ["pgm", "r16", "u16"]
     public static let outputExtension = "terrain"
     public static let help = """
-    import-height <height.u16> [--origin-m easting,northing,datum] --out <new.terrainproject>
-    simulate <project.terrainproject> --ticks 0...120 [--rain-mm 0...10] [--dig tick,x,z,cm] --out <new.terrain>
+    import-height <height.u16> [--origin-m easting,northing,datum [--rotation-deg bearing] [--utm-zone 1...60N|S]]
+        --out <new.terrainproject>
+    locate <project.terrainproject|folder.terrain> --cell x,z | --projected easting,northing | --geodetic latitude,longitude
+        Convert between samples, projected metres and WGS 84 degrees with the saved grid reference.
+    simulate <project.terrainproject> --ticks 0...120 [--rain-mm 0...10] [--resume saved.terrainsession]
+        [--dig tick,x,z,cm] [--dig-at tick,easting,northing,cm] [--save-session new.terrainsession] [--out <new.terrain>]
+        Give --out, --save-session or both. A resumed run continues byte for byte from its saved tick.
     build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
     train-unet --out model.json [--steps 64]     Train a tiled U-Net on local simulations.
     compare-unet model.json [project.terrainproject]     Report same-resolution height error.
@@ -201,6 +206,7 @@ public enum Engine {
 
     public static func run(_ arguments: [String]) throws -> String {
         if arguments.first == "import-height" { return try heightCommand(arguments) }
+        if arguments.first == "locate" { return try locateCommand(arguments) }
         if arguments.first == "simulate" { return try WaterSession.command(arguments) }
         if arguments.first == "volume" { return try VolumeBundle.command(arguments) }
         if arguments.first == "volume-check", arguments.count == 2 {

@@ -165,4 +165,96 @@ static inline uint32_t hydro_water_crc32(const uint8_t *data, size_t count) {
     }
     return ~crc;
 }
+
+/* Resumable record, little endian on every host:
+   0  "HWS1"   4  version 1   8  side   12  zero
+   16 active x0, z0, x1, z1 (int32)   32 ticks, added, evaporated, removed (uint64)
+   64 ground u16[n*n], depth u16[n*n], pipes int32[4*n*n], rates u16[4*n*n]
+   end IEEE CRC-32 of every preceding byte (uint32).
+   A state loaded from a record continues exactly as the saved one would have. */
+#define HYDRO_WATER_SAVE_VERSION 1u
+#define HYDRO_WATER_SAVE_HEADER 64u
+
+static inline size_t hydro_water_save_size(int n) {
+    if (n<2 || n>4097) return 0;
+    return HYDRO_WATER_SAVE_HEADER+(size_t)n*(size_t)n*28u+4u;
+}
+static inline void hydro_put(uint8_t **p, uint64_t value, int bytes) {
+    for (int i=0;i<bytes;++i) *(*p)++=(uint8_t)(value>>(8*i));
+}
+static inline uint64_t hydro_get(const uint8_t **p, int bytes) {
+    uint64_t value=0;
+    for (int i=0;i<bytes;++i) value|=(uint64_t)*(*p)++<<(8*i);
+    return value;
+}
+/* Write the state and its caller-owned ground. size must equal hydro_water_save_size(side). */
+static inline int hydro_water_save(const hydro_water_state *s, const uint16_t *ground,
+                                   uint8_t *out, size_t size) {
+    if (!s || !s->depth || !ground || !out || size!=hydro_water_save_size(s->side)) return 0;
+    const size_t count=(size_t)s->side*(size_t)s->side;
+    uint8_t *p=out;
+    memcpy(p,"HWS1",4); p+=4;
+    hydro_put(&p,HYDRO_WATER_SAVE_VERSION,4);
+    hydro_put(&p,(uint32_t)s->side,4);
+    hydro_put(&p,0,4);
+    hydro_put(&p,(uint32_t)s->active.x0,4); hydro_put(&p,(uint32_t)s->active.z0,4);
+    hydro_put(&p,(uint32_t)s->active.x1,4); hydro_put(&p,(uint32_t)s->active.z1,4);
+    hydro_put(&p,s->ticks,8); hydro_put(&p,s->added,8);
+    hydro_put(&p,s->evaporated,8); hydro_put(&p,s->removed,8);
+    for (size_t i=0;i<count;++i) hydro_put(&p,ground[i],2);
+    for (size_t i=0;i<count;++i) hydro_put(&p,s->depth[i],2);
+    for (size_t i=0;i<count;++i) for (int k=0;k<4;++k) hydro_put(&p,(uint32_t)s->flow[i].q[k],4);
+    for (size_t i=0;i<count;++i) {
+        hydro_put(&p,s->rates[i].rain,2); hydro_put(&p,s->rates[i].spring,2);
+        hydro_put(&p,s->rates[i].evaporation,2); hydro_put(&p,s->rates[i].inflow,2);
+    }
+    hydro_put(&p,hydro_water_crc32(out,(size_t)(p-out)),4);
+    return 1;
+}
+/* Side stored in a record of the given length, or 0 when the header does not fit. */
+static inline int hydro_water_saved_side(const uint8_t *in, size_t size) {
+    if (!in || size<HYDRO_WATER_SAVE_HEADER+4u || memcmp(in,"HWS1",4)) return 0;
+    const uint8_t *p=in+4;
+    if (hydro_get(&p,4)!=HYDRO_WATER_SAVE_VERSION) return 0;
+    const uint64_t n=hydro_get(&p,4);
+    if (n<2 || n>4097 || hydro_get(&p,4)!=0 || size!=hydro_water_save_size((int)n)) return 0;
+    return (int)n;
+}
+/* Initialise fresh storage from a record and copy its ground to side*side samples.
+   A zero result means a damaged or unsupported record. s is then left zeroed and
+   ground is untouched. */
+static inline int hydro_water_load(hydro_water_state *s, uint16_t *ground, const uint8_t *in, size_t size) {
+    if (!s) return 0;
+    memset(s,0,sizeof(*s));
+    const int n=hydro_water_saved_side(in,size);
+    if (!n || !ground) return 0;
+    const uint8_t *p=in+size-4;
+    if (hydro_get(&p,4)!=hydro_water_crc32(in,size-4)) return 0;
+    p=in+16;
+    hydro_region active;
+    active.x0=(int)(int32_t)hydro_get(&p,4); active.z0=(int)(int32_t)hydro_get(&p,4);
+    active.x1=(int)(int32_t)hydro_get(&p,4); active.z1=(int)(int32_t)hydro_get(&p,4);
+    const int empty=active.x0==0 && active.z0==0 && active.x1==0 && active.z1==0;
+    if (!empty && (active.x0<0 || active.z0<0 || active.x1>n || active.z1>n ||
+        active.x1<=active.x0 || active.z1<=active.z0)) return 0;
+    const size_t count=(size_t)n*(size_t)n;
+    /* Only perimeter cells may carry inflow, as hydro_water_source requires. */
+    const uint8_t *r=in+HYDRO_WATER_SAVE_HEADER+count*20u;
+    for (size_t i=0;i<count;++i) {
+        const int x=(int)(i%(size_t)n), z=(int)(i/(size_t)n);
+        if ((r[8*i+6] || r[8*i+7]) && x && x!=n-1 && z && z!=n-1) return 0;
+    }
+    if (!hydro_water_init(s,n,0)) return 0;
+    s->active=active;
+    s->ticks=hydro_get(&p,8); s->added=hydro_get(&p,8);
+    s->evaporated=hydro_get(&p,8); s->removed=hydro_get(&p,8);
+    for (size_t i=0;i<count;++i) ground[i]=(uint16_t)hydro_get(&p,2);
+    for (size_t i=0;i<count;++i) s->depth[i]=(uint16_t)hydro_get(&p,2);
+    for (size_t i=0;i<count;++i) for (int k=0;k<4;++k) s->flow[i].q[k]=(int32_t)(uint32_t)hydro_get(&p,4);
+    for (size_t i=0;i<count;++i) {
+        s->rates[i].rain=(uint16_t)hydro_get(&p,2); s->rates[i].spring=(uint16_t)hydro_get(&p,2);
+        s->rates[i].evaporation=(uint16_t)hydro_get(&p,2); s->rates[i].inflow=(uint16_t)hydro_get(&p,2);
+    }
+    return 1;
+}
 #endif

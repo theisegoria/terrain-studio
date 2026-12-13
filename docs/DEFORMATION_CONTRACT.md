@@ -17,15 +17,32 @@ The four outgoing pipe values are signed 32-bit eighths of a millimetre per tick
 
 When summed demand exceeds eight times depth, multiply each request by that budget in 64 bits, divide by summed demand and round down. Transfer the whole millimetres. The low bits carry each pipe’s fractional demand. Undistributed water stays in the cell. Read all heads before committing any new depths. Add sources after transport and cap evaporation at the available water. Computation is single-threaded in row-major order. No sediment moves in this phase.
 
-The active rectangle encloses pending flows, changed cells and sources. Merge dirty bounds, examine one neighbour ring and include another ring for receiving water. Distant active cells can therefore cause extra work between them. State storage and scratch together use 46 bytes per cell. No allocation occurs inside a tick. For exact rollback save depths, pipes, rates, tick, totals, ground and bounds, or recompute bounds using a full-grid tick on restore.
+The active rectangle encloses pending flows, changed cells and sources. Merge dirty bounds, examine one neighbour ring and include another ring for receiving water. Distant active cells can therefore cause extra work between them. State storage and scratch together use 46 bytes per cell. No allocation occurs inside a tick. For exact rollback or a later restart, [save a record](#save-and-resume-a-session) of depths, pipes, rates, tick, totals, ground and bounds.
 
 ## Reproduction and limitations
 
 Run `./script/test_water.sh` for unoptimised, optimised and AddressSanitizer plus UndefinedBehaviorSanitizer checks. On an Apple M5 all three builds matched the five pinned depth-and-pipe hashes at tick 188. Closed mass was checked every tick over 100,000 steps on each of five small seeded grids. A hundred dig-and-spring trials matched full-grid depths and pipes at every step. Additional fixtures cover fourfold symmetry, a 45° slope, overflow and source accounting.
 
-A one-cubic-metre lake beside a one-cell crater settled to 500 mm on each cell, the equal-floor volume-balance reference. The 65² rain fixture wetted 2,079 of 2,079 reference river cells, with 2,040 transferring whole millimetres. Uniform rain also wets non-river cells. The optimised run measured about 3,731 steps/s on 1,025² with a forced 128² region plus neighbour rings over 200 ticks. Results vary by hardware and load. These small cases do not establish agreement on arbitrary basins or physical accuracy.
+A one-cubic-metre lake beside a one-cell crater settled to 500 mm on each cell, the equal-floor volume-balance reference. The 65² rain fixture wetted 2,079 of 2,079 reference river cells, with 2,040 transferring whole millimetres. Uniform rain also wets non-river cells. The optimised run measured about 3,731 steps/s on 1,025² with a forced 128² region plus neighbour rings over 200 ticks. Results vary by hardware and load.
 
-The app and CLI replay up to 120 ticks from steady-state seeds with optional uniform rain. Use the host API for continuous play, local sources and evaporation. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only.
+### Settling fixtures
+
+Six seeded families run until no depth changes for 256 ticks. Mass is checked on every tick. Each reference is a volume balance or a flood fill computed in the test, independent of the pipe update. The level column is the largest difference in head on cells the reference leaves wet. The film column is the deepest water on cells it leaves dry. All three builds produced the same final depths and pipes.
+
+| Family | Cases | Level (mm) | Film (mm) | Longest settle (ticks) |
+|---|---:|---:|---:|---:|
+| Lake beside a dug crater, areas 1 to 36 cells, unequal floors | 40 | 7 | 3 | 694 |
+| Rough floor drowned from one side, 6² to 15² cells | 24 | 11 | 0 | 1,046 |
+| Sloping beach with a shoreline, 8 to 23 cells long | 24 | 6 | 6 | 936 |
+| Three terraced pools joined by one-cell sills | 24 | 13 | 0 | 2,613 |
+| Rough 33² relief flooded, cut in eight cells and flooded again | 16 | 13 | 9 | 6,279 |
+| Flat trough filled from one end, 16 to 128 cells long | 8 | 79 | 0 | 43,902 |
+
+The crater and beach families met the original one-quantum target of 10 mm. The rough floor, the terraces and the relief missed it by up to 3 mm. The trough missed it by a wide margin. Flow stops when neighbouring heads differ by 1 mm, so a settled surface can keep a slope of 1 mm per cell. The 128-cell trough kept 126 mm from end to end. Expect that residual slope across any wide lake that fills from one side.
+
+The relief family uses a four-neighbour flood fill, the connectivity of the pipes. `terrain_hydro::solve` spills across diagonals. Its level was lower on 4,214 of 15,376 cell comparisons, by up to 330 mm, and settled lakes stood up to 287 mm above it. A session seeded from the steady solve can therefore hold more water in a pit with a diagonal outlet than the drainage rasters show. The tests allow each measured limit to worsen by 20% and pin the six final-state hashes. These fixtures use synthetic ground. They do not establish physical accuracy or agreement on a surveyed basin.
+
+The app and CLI replay up to 120 ticks from steady-state seeds with optional uniform rain. Use the host API for continuous play, local sources and evaporation. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only. A [session file](#save-and-resume-a-session) preserves the whole state.
 
 ## Replay a cut on a centimetre map
 
@@ -45,13 +62,59 @@ t=.build/release/terrain-studio
 "$t" volume-check Cut.terrain
 ```
 
-Each `--dig` gives the elapsed tick, X, Z and requested centimetres. Tick 0 precedes the first step. Supply at most 512 cuts in time order. Equal ticks preserve argument order. The last tick is inclusive. The session starts from priority-flood water, even if the source project has transient water disabled or a different tick count. Rain defaults to the project's rate and may be overridden with 0–10 mm per tick. A tick advances 50 ms of simulation. The sheet makes no frame-rate guarantee. Select a cell on its sampled map or use X and Z for a precise address. Pause to edit, then advance. Changing rainfall requires Reset.
+Each `--dig` gives the elapsed tick, X, Z and requested centimetres. Tick 0 precedes the first step. Supply at most 512 cuts in time order. Equal ticks preserve argument order. The last tick is inclusive. The session starts from priority-flood water, even if the source project has transient water disabled or a different tick count. Rain defaults to the project's rate and may be overridden with 0–10 mm per tick. A tick advances 50 ms of simulation. The sheet makes no frame-rate guarantee. Select a cell on its sampled map or use X and Z for a precise address. With a [grid reference](BUNDLE_FORMAT.md#optional-grid-transform), `--dig-at tick,easting,northing,cm` cuts the sample nearest to a projected position. It shares the tick ordering and the 512-cut limit with `--dig`. Pause to edit, then advance. Changing rainfall requires Reset.
 
 A dig drains the selected cell, clears its pipes and removes sediment, then soil, then bedrock down to zero. Neighbours retain their previous state. A zero-height cell does nothing. Protected cells and the conservative horizontal footprints of active cave layers reject edits. Each sphere, box or tunnel segment has a rectangular exclusion extending beyond its XZ bounds by its noise amplitude, three volume grid spacings and one metre of interpolation support, rounded outwards. Water remains a single surface over the underlying height field. Cave interiors have no separate flow state.
 
-Scatter is generated once from the initial water. Each support keeps its original ground height. A cumulative drop strictly greater than the layer tolerance displaces the instance once. Surviving instances follow the new ground with unchanged XZ coordinates, class, yaw, scale and relative ordering. The initial density estimate is retained. Flooding alone does not remove instances. No automatic repopulation occurs. Snapshots recompute steady drainage, strata, surviving scatter and the optional volume mesh around the edited ground. The [manifest](BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference) stores cumulative accounting. It omits the edit history, so keep the command for exact replay.
+Scatter is generated once from the initial water. Each support keeps its original ground height. A cumulative drop strictly greater than the layer tolerance displaces the instance once. Surviving instances follow the new ground with unchanged XZ coordinates, class, yaw, scale and relative ordering. The initial density estimate is retained. Flooding alone does not remove instances. No automatic repopulation occurs. Snapshots recompute steady drainage, strata, surviving scatter and the optional volume mesh around the edited ground. The [manifest](BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference) stores cumulative accounting. It omits the edit history, so keep the command for exact replay or [save the session](#save-and-resume-a-session).
 
 A release run on the 257² example above started with 6,945,150 L. Rain supplied 1,585,176 L, cuts drained 28 L and the final raster held 8,530,298 L. The three cuts removed 560 L of ground across two cells. One of 1,231 supports was displaced. The cave mesh contained 273,572 triangles across a field with 153 bricks. Both runs matched across all 21 files. A cut at (128,91) was rejected before writing a destination. These checks use synthetic ground and do not establish accuracy on a surveyed catchment. A 65² legacy export with water disabled matched the earlier CLI output byte for byte.
+
+## Save and resume a session
+
+`hydro_water_save` writes the state and the caller's ground to a buffer of `hydro_water_save_size(side)` bytes. `hydro_water_load` fills a fresh state and a side² ground array from that buffer. A loaded state continues exactly as the saved one would have, so an interrupted run and an uninterrupted run agree on every later tick. A failed load leaves the state zeroed and the ground untouched. See [resume.c](../Examples/Water/resume.c).
+
+All fields are little endian on every host. The record is 64 + 28 × side² + 4 bytes.
+
+| Offset | Field |
+|---:|---|
+| 0 | `HWS1` |
+| 4 | Version 1, unsigned 32-bit |
+| 8 | Side, unsigned 32-bit |
+| 12 | Zero, unsigned 32-bit |
+| 16 | Active bounds x0, z0, x1, z1, signed 32-bit. All zero when nothing is active |
+| 32 | Ticks, added, evaporated and removed, unsigned 64-bit |
+| 64 | Ground in centimetres, unsigned 16-bit per cell |
+| then | Depth in millimetres, unsigned 16-bit per cell |
+| then | Four pipe values per cell, signed 32-bit, ordered east, south, west, north |
+| then | Rain, spring, evaporation and inflow per cell, unsigned 16-bit |
+| end | IEEE CRC-32 of every preceding byte, unsigned 32-bit |
+
+Loading rejects another version, a length that does not match the side, a failed checksum, bounds outside the grid and inflow on an interior cell. Scratch buffers are rebuilt and are not stored.
+
+The app and CLI wrap that record in a `.terrainsession` file. In **Dig and flow**, choose **Save session…** and later **Open session…** on the same project. On the command line, `--save-session` writes the state after the last tick and its cuts, and `--resume` continues from it. `--ticks` and every cut keep their absolute ticks. A resumed command accepts cuts from the saved tick onwards. They apply after the cuts already saved at that tick. Omit `--rain-mm` or repeat the saved rate. Give `--out`, `--save-session` or both.
+
+```sh
+"$t" simulate Area.terrainproject --ticks 12 --rain-mm 1 \
+  --dig 6,6,60,15 --dig 12,6,60,1 --save-session Half.terrainsession
+"$t" simulate Area.terrainproject --ticks 24 --resume Half.terrainsession \
+  --dig 20,8,8,40 --out Resumed.terrain
+diff -r Cut.terrain Resumed.terrain
+```
+
+| Offset | Field |
+|---:|---|
+| 0 | `TERRSESS` |
+| 8 | Version 1, unsigned 32-bit |
+| 12 | Side, rain in millimetres per tick, digs, initial instances, displaced instances, unsigned 32-bit each |
+| 32 | Initial water and excavated ground in litres, unsigned 64-bit each |
+| 48 | SHA-256 of the project |
+| 80 | The water record above |
+| end | IEEE CRC-32 of every preceding byte, unsigned 32-bit |
+
+The hash covers the project's canonical JSON without its name, the `overlay.` display values and the three authoring water controls. Any other change to the project refuses the session. On resume the tool rebuilds the source ground, exclusions and scatter from the project, then checks the record against them. Ground may only be lower than its source and only outside exclusions. Soil and sediment are recomputed from the total cut. The rates, supplied water, excavated volume, dig count, displaced count and water balance must all agree. The 120-tick limit counts ticks before and after the pause. The file holds the state and no edit history. It records local grid data only and no file paths.
+
+On the 257² example, stopping at tick 12 and resuming to tick 24 reproduced all 21 files of the uninterrupted `Cut.terrain` byte for byte. The session file was 1,849,524 bytes. On a 65² fixture with a protected area, a cave footprint and scatter, pauses at ticks 0, 1, 3, 6, 7, 10 and 12 of 12 each reproduced every exported file and the final session file. So did a run in three segments that divided the cuts of one tick between two commands. The portable test resumed 60 seeded runs with springs, evaporation, edge inflow and digs. It compared depths, pipes, rates, bounds, counters and ground over 6,532 later ticks in unoptimised, optimised and sanitised builds. Flipping a bit in each of the 1,076 bytes of a small record made every load fail.
 
 ## Plants and rocks
 
