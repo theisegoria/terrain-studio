@@ -92,6 +92,7 @@
 		DBFFAFC798345EA734967126 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22303DCA17F0EC05B4A87F7 /* Engine.swift */; };
 		DD0E88429E466D288F80FA3D /* LinkSecrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C2EEE4920895386F603DB7 /* LinkSecrets.swift */; };
 		DDED93A38E411A29BD808575 /* VolumeBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEB5D78B26705F9539371BD2 /* VolumeBundle.swift */; };
+		DF01BDB78994A06ED41576EF /* ScanComparisonSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E3439872E14B5AB884EBF3C /* ScanComparisonSheet.swift */; };
 		E10EBAB380123DF9F3EA1A39 /* StudioPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C99C2CFC2D5AF3FBCCC87F /* StudioPalette.swift */; };
 		E14E96B050066C3B45667A6E /* HistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05CC5FEED9F43982C29A2DD2 /* HistoryTests.swift */; };
 		E5401C7F17300D13F760A894 /* BrushLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4686339BA3F89117EE81F61D /* BrushLayer.swift */; };
@@ -308,6 +309,7 @@
 		965D72D027E673932A9ACC3F /* LinkTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkTransport.swift; sourceTree = "<group>"; };
 		96C17041876B77F3A9086428 /* receiver.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = receiver.c; sourceTree = "<group>"; };
 		9C3C6086EC716078085416CE /* CorrectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CorrectionTests.swift; sourceTree = "<group>"; };
+		9E3439872E14B5AB884EBF3C /* ScanComparisonSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanComparisonSheet.swift; sourceTree = "<group>"; };
 		A19A310BB0AF0795E3DB0F28 /* StudioHistoryUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioHistoryUI.swift; sourceTree = "<group>"; };
 		A230E90EC821717436A7C1E3 /* ScanGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanGrid.swift; sourceTree = "<group>"; };
 		A28CCA0806A98ECF7E889D19 /* Glade.terrainproject */ = {isa = PBXFileReference; path = Glade.terrainproject; sourceTree = "<group>"; };
@@ -474,6 +476,7 @@
 				CF3639B8F33C2B55E5630088 /* GameLinkButton.swift */,
 				54D0917F7D59A8FFBDF8ED3E /* Info.plist */,
 				2317B3D307C308C673D97007 /* Localizable.xcstrings */,
+				9E3439872E14B5AB884EBF3C /* ScanComparisonSheet.swift */,
 				87BB3673066D09F7FCFFE743 /* ScatterControls.swift */,
 				060692A197A319C402B7D969 /* Scene.metal */,
 				8A3204A5733AD60ECD7BC42A /* StudioApp.swift */,
@@ -1025,6 +1028,7 @@
 				1EAEF8D997054D727BEFEF8B /* Controls.swift in Sources */,
 				2A053AC72E3595F13F6F4A69 /* Editor.swift in Sources */,
 				7F3987D25CD4B9C17B7DD8EE /* GameLinkButton.swift in Sources */,
+				DF01BDB78994A06ED41576EF /* ScanComparisonSheet.swift in Sources */,
 				99C2FF1F7E7F27A8E3CD7AC1 /* ScatterControls.swift in Sources */,
 				30C055E79774961BF3AE84E5 /* Scene.metal in Sources */,
 				A787A355947E8A3DDAA4690B /* StudioApp.swift in Sources */,

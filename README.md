@@ -24,7 +24,7 @@ The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre
 
 ## Scan real ground with an iPhone
 
-[Ground Scan](iOS) is an iPhone companion that measures ground with the LiDAR scanner of an iPhone Pro. A field scan is a 65, 129 or 257 sample `height.u16` at one metre per sample. Send the `.groundscan` folder to the Mac with AirDrop or Files, then choose **File → Import Capture…** or run `terrain-studio import-scan Field.groundscan --out Field.terrainproject`. A patch scan at 2 cm cells is a reference for `terrain-studio compare-scan`, not terrain. The [format](docs/BUNDLE_FORMAT.md#ground-scan-captures) is checked on generated surfaces. The [device checks](iOS/docs/DEVICE_CHECKS.md) are still open. Build the app from `iOS/` with `xcodegen generate` and your own signing team.
+[Ground Scan](iOS) is an iPhone companion that measures ground with the LiDAR scanner of an iPhone Pro. A field scan is a 65, 129 or 257 sample `height.u16` at one metre per sample. Send the `.groundscan` folder to the Mac with AirDrop or Files, then choose **File → Import Capture…** or run `terrain-studio import-scan Field.groundscan --out Field.terrainproject`. Use **Hydrology solve → Compare Ground Scan…** or `terrain-studio compare-scan` to compare the terrain with a 2 cm patch or field scan. A patch can serve as a reference only. The [format](docs/BUNDLE_FORMAT.md#ground-scan-captures) is checked on generated surfaces. The [device checks](iOS/docs/DEVICE_CHECKS.md) are still open. Build the app from `iOS/` with `xcodegen generate` and your own signing team.
 
 ## Pair Ground Scan with this Mac
 

@@ -123,6 +123,7 @@ struct Controls: View {
     @Binding var numeric: Bool
     var placement: PlacementSummary? = nil
     @State private var waterSheet = false
+    @State private var compareScan = false
     @Environment(\.undoManager) private var undo
     private func header(_ title: String) -> some View {
         VStack(alignment:.leading,spacing:6) {
@@ -151,6 +152,10 @@ struct Controls: View {
                     GridOriginControls(document:document)
                 } else {
                     parameters(selected.keys)
+                }
+                if selected == .base || selected == .water {
+                    Button("Compare Ground Scan…", systemImage: "square.split.2x1") { compareScan = true }
+                        .sheet(isPresented: $compareScan) { ScanComparisonSheet(document: document) }
                 }
                 if selected == .water {
                     Button("Dig and flow…",systemImage:"drop") { waterSheet = true }

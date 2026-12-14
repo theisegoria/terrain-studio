@@ -102,6 +102,13 @@ public struct ScanStatistics: Codable, Sendable, Equatable {
 }
 
 public struct ScanComparison: Codable, Sendable, Equatable {
+    /// The same deterministic report is exported by the studio and compare-scan.
+    public func reportJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        return try encoder.encode(self)
+    }
+
     public struct Difference: Codable, Sendable, Equatable {
         /// Scan minus project at window sizes both grids have.
         public var roughness: [Roughness.Band]
@@ -153,7 +160,7 @@ public struct ScanComparison: Codable, Sendable, Equatable {
 extension Engine {
     /// A square block of a project's centimetre heights as a metre raster.
     static func raster(_ map: Landscape, column: Int, row: Int, side: Int) throws -> ScanRaster {
-        guard side >= 3, column >= 0, row >= 0, column + side <= map.n, row + side <= map.n else {
+        guard side >= 3, side <= map.n, column >= 0, row >= 0, column <= map.n - side, row <= map.n - side else {
             throw StudioError("The region must be a square of at least 3 samples inside the \(map.n)² map.")
         }
         var height = [Float]()
@@ -166,17 +173,40 @@ extension Engine {
 
     public static func compareScan(_ bundle: URL, project url: URL, region: [Int]? = nil, puddles: Bool = false,
                                    wetMM: Int = 5) throws -> ScanComparison {
+        try compareScan(bundle, project: Project.read(Data(contentsOf: url)), region: region,
+                        puddles: puddles, wetMM: wetMM)
+    }
+
+    /// The history pin is checked before reading its manifest. The capture reader
+    /// checks the payloads as well. Never accept a changed reference implicitly.
+    public static func compareScan(_ reference: HistoryReference, relativeTo file: URL, project: Project,
+                                   region: [Int]? = nil, puddles: Bool = false, wetMM: Int = 5) throws -> ScanComparison {
+        guard reference.kind == scanReferenceKind, reference.status(relativeTo: file) == "current" else {
+            throw StudioError("The project scan is missing or changed. Check its reference in Project History.")
+        }
+        let bundle = file.deletingLastPathComponent().appendingPathComponent(reference.path, isDirectory: true)
+        return try compareScan(bundle, project: project, region: region, puddles: puddles, wetMM: wetMM)
+    }
+
+    /// Compare the in-memory project, including unsaved edits, without writing a
+    /// temporary project or recording an automatic benchmark.
+    public static func compareScan(_ bundle: URL, project: Project, region: [Int]? = nil, puddles: Bool = false,
+                                   wetMM: Int = 5) throws -> ScanComparison {
+        guard let power = Int(exactly: project["power"]), (6...11).contains(power) else {
+            throw StudioError("Use a whole terrain grid exponent from 6 through 11.")
+        }
+        let n = (1 << power) + 1
+        let area = region ?? [0, 0, n]
+        guard area.count == 3, (3...n).contains(area[2]),
+              (0...(n - area[2])).contains(area[0]), (0...(n - area[2])).contains(area[1]) else {
+            throw StudioError("The region must be a square of at least 3 samples inside the \(n)² map.")
+        }
+        guard (1...1000).contains(wetMM) else { throw StudioError("Use a wet depth of 1 through 1000 mm.") }
+        try Task.checkCancellation()
         let capture: GroundScan.Capture
         do { capture = try GroundScan.read(bundle) } catch let error as CaptureError { throw StudioError(error.message) }
-        let project = try Project.read(Data(contentsOf: url))
-        let n = (1 << Int(project["power"])) + 1
-        let map = try Landscape(project, size: n, cancellable: false)
-        let area = region ?? [0, 0, n]
-        var result = ScanComparison(scan: capture.raster,
-                                    project: try raster(map, column: area[0], row: area[1], side: area[2]),
-                                    region: area)
         if puddles {
-            guard let outlines = capture.puddles else {
+            guard capture.puddles != nil else {
                 throw StudioError("This scan has no puddle outlines. Mark them on the phone's Puddles screen first.")
             }
             guard capture.raster.side == n, capture.raster.cellM == 1 else {
@@ -185,6 +215,14 @@ extension Engine {
             guard project["waterTicks"] > 0 else {
                 throw StudioError("Set the project's water ticks above zero so there is settled water to compare.")
             }
+        }
+        let map = try Landscape(project, size: n)
+        try Task.checkCancellation()
+        var result = ScanComparison(scan: capture.raster,
+                                    project: try raster(map, column: area[0], row: area[1], side: area[2]),
+                                    region: area)
+        try Task.checkCancellation()
+        if puddles, let outlines = capture.puddles {
             var wetProject = project
             wetProject["waterEnabled"] = 1
             let water = try TransientWater(map, project: wetProject)
@@ -206,9 +244,12 @@ extension Engine {
             guard let value = rest.popFirst() else { throw StudioError(scanHelp) }
             switch flag {
             case "--region":
-                let fields = value.split(separator: ",", omittingEmptySubsequences: false).compactMap { Int($0) }
-                guard fields.count == 4, fields[2] == fields[3] else { throw StudioError(scanHelp) }
-                region = Array(fields.prefix(3))
+                let fields = value.split(separator: ",", omittingEmptySubsequences: false)
+                guard fields.count == 4, let x = Int(fields[0]), let z = Int(fields[1]),
+                      let width = Int(fields[2]), let height = Int(fields[3]), width == height else {
+                    throw StudioError(scanHelp)
+                }
+                region = [x, z, width]
             case "--wet-mm":
                 guard let depth = Int(value), (1...1000).contains(depth) else { throw StudioError(scanHelp) }
                 wetMM = depth
@@ -218,9 +259,10 @@ extension Engine {
         }
         guard wetMM == nil || puddles else { throw StudioError(scanHelp) }
         let projectURL = URL(fileURLWithPath: args[2])
-        let result = try compareScan(URL(fileURLWithPath: args[1]), project: projectURL, region: region,
+        let project = try Project.read(Data(contentsOf: projectURL))
+        let result = try compareScan(URL(fileURLWithPath: args[1]), project: project, region: region,
                                      puddles: puddles, wetMM: wetMM ?? 5)
-        let seed = Int(try Project.read(Data(contentsOf: projectURL))["seed"])
+        let seed = Int(project["seed"])
         var metrics = result.difference.roughness.map {
             BenchMetric("terrain.scan.roughnessGap.\(Self.label($0.windowM))", abs($0.rmsM), "m")
         }
@@ -233,9 +275,7 @@ extension Engine {
             metrics.append(BenchMetric("terrain.scan.puddleIoU", check.intersectionOverUnion, "ratio", better: "higher"))
         }
         try ScanBench.append(metrics, seed: seed, to: bench ?? URL(fileURLWithPath: ".bench/history.jsonl"))
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        return String(decoding: try encoder.encode(result), as: UTF8.self)
+        return String(decoding: try result.reportJSON(), as: UTF8.self)
     }
 
     private static func label(_ windowM: Double) -> String {

@@ -221,4 +221,54 @@ private func centimetres(_ data: Data) -> [UInt16] {
     #expect(records.first { $0.metric == "terrain.scan.puddleIoU" }?.value == 1)
     #expect(records.first { $0.metric == "terrain.scan.puddleIoU" }?.better == "higher")
 }
+
+@Test func compareScanUsesCurrentEditsAndHonoursThePinnedManifest() throws {
+    let root = try ScanFixture.temporary()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (scan, _) = try bundle(.field, in: root)
+    let file = root.appendingPathComponent("Capture.terrainproject")
+    try Engine.importScan(scan, to: file)
+    let original = try Data(contentsOf: file)
+    var project = try Project.read(original)
+    let timeline = try HistoryTimeline(data: original, tool: Studio.cli)
+    let reference = try #require(timeline.references.first)
+    let report = try Engine.compareScan(reference, relativeTo: file, project: project)
+    #expect(try Engine.compareScan(scan, project: file) == report)
+    let reply = try Engine.run(["compare-scan", scan.path, file.path, "--bench", root.appendingPathComponent("history.jsonl").path])
+    #expect(try report.reportJSON() == Data(reply.utf8))
+
+    // A new in-memory landscape represents edits that have never been saved.
+    project = Project()
+    project["power"] = 6
+    let edited = try Engine.compareScan(reference, relativeTo: file, project: project, region: [1, 3, 29])
+    #expect(edited.scan == report.scan && edited.project != report.project)
+    #expect(edited.region == [1, 3, 29] && edited.project.side == 29)
+    #expect(try Data(contentsOf: file) == original)
+
+    let manifest = root.appendingPathComponent(reference.path).appendingPathComponent("manifest.json")
+    try (Data(contentsOf: manifest) + Data("\n".utf8)).write(to: manifest)
+    #expect(throws: StudioError.self) { try Engine.compareScan(reference, relativeTo: file, project: project) }
+}
+
+@Test func compareScanRejectsInvalidRegionsBeforeSolving() throws {
+    let root = try ScanFixture.temporary()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (scan, _) = try bundle(.patch, in: root)
+    var project = Project()
+    project["power"] = 6
+    let file = root.appendingPathComponent("Scan.terrainproject")
+    try project.encoded().write(to: file)
+    for values in [[], [1, 2], [0, 0, 65, 65], [Int.max, 0, 3], [0, Int.max, 3], [0, 0, Int.max], [-1, 0, 3], [0, 0, 2]] {
+        #expect(throws: StudioError.self) { try Engine.compareScan(scan, project: project, region: values) }
+    }
+    #expect(throws: StudioError.self) { try Engine.compareScan(scan, project: project, wetMM: 0) }
+    #expect(throws: StudioError.self) { try Engine.compareScan(scan, project: project, wetMM: 1001) }
+    let history = root.appendingPathComponent("history.jsonl")
+    for value in ["1,,2,3,3", "x,1,2,3,3", "1,2,3,3,", "\(Int.max),0,3,3"] {
+        #expect(throws: StudioError.self) {
+            try Engine.run(["compare-scan", scan.path, file.path, "--region", value, "--bench", history.path])
+        }
+    }
+    #expect(!FileManager.default.fileExists(atPath: history.path))
+}
 #endif
