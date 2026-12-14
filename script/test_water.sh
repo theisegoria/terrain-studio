@@ -18,3 +18,4 @@ for example in crater resume level_pools; do
         "Examples/Water/$example.c" -o "$out/$example"
     "$out/$example"
 done
+"$out/level_pools" --settle-water

@@ -99,9 +99,28 @@ public struct PoolLevelReport: Codable, Sendable, Equatable {
     }
 }
 
+/// Gross transfer counts for one bounded static operation. A litre may
+/// cross several edges. The ledger remains the source for stored volume.
+public struct WaterSettlingReport: Codable, Sendable, Equatable {
+    public let cycles, cycleLimit, blockedEdges: Int
+    public let quiet: Bool
+    public let leveledLitres, edgeLitres, relayLitres: UInt64
+
+    fileprivate init(_ value: hydro_settle_report, limit: UInt32) {
+        cycles = Int(value.cycles)
+        cycleLimit = Int(limit)
+        blockedEdges = Int(value.blocked_edges)
+        quiet = value.quiet != 0
+        leveledLitres = value.leveled_litres
+        edgeLitres = value.edge_litres
+        relayLitres = value.relay_litres
+    }
+}
+
 public struct WaterFrame: Sendable {
     public let ledger: WaterLedger
     public let leveling: PoolLevelReport?
+    public let settling: WaterSettlingReport?
     public let width, displayWidth: Int
     public let elevationCM, depthMM: UInt16
     public let blocked: Bool
@@ -120,6 +139,7 @@ public final class WaterSession {
     private let rain: Int
     public private(set) var cellRates = [WaterCellRates]()
     private var leveling: PoolLevelReport?
+    private var settling: WaterSettlingReport?
     private let blocked: [Bool]
     private var state = hydro_water_state()
     private(set) var ground, soil, sediment: [UInt16]
@@ -348,6 +368,7 @@ public final class WaterSession {
         guard cut >= 0 else { throw StudioError("The dig could not be applied.") }
         guard cut > 0 else { return 0 }
         leveling = nil
+        settling = nil
         let loose = min(sediment[i],UInt16(cut))
         sediment[i] -= loose
         soil[i] -= min(soil[i],UInt16(cut)-loose)
@@ -391,6 +412,7 @@ public final class WaterSession {
         }
         cellRates = next
         leveling = nil
+        settling = nil
     }
 
     /// Correct accumulated 1 mm slopes only where the current shoreline
@@ -408,6 +430,27 @@ public final class WaterSession {
         _ = try ledger()
         let report = PoolLevelReport(result)
         leveling = report
+        settling = nil
+        return report
+    }
+
+    /// Allow dry ground to receive water as the surface relaxes. This is
+    /// explicit because it can change the shoreline without advancing time.
+    @discardableResult
+    public func settleWater() throws -> WaterSettlingReport {
+        guard rain == 0 && cellRates.isEmpty else {
+            throw StudioError("Set rain to zero and clear local rates before settling water.")
+        }
+        try Task.checkCancellation()
+        let limit = hydro_water_settle_limit(state.side)
+        var result = hydro_settle_report()
+        guard hydro_water_settle(&state,ground,limit,&result) == 1 else {
+            throw StudioError("The water state cannot be settled.")
+        }
+        _ = try ledger()
+        let report = WaterSettlingReport(result,limit:limit)
+        leveling = nil
+        settling = report
         return report
     }
 
@@ -418,6 +461,7 @@ public final class WaterSession {
             throw StudioError("Water exceeds 65.535 m. Reduce the water supply or stop earlier.")
         }
         leveling = nil
+        settling = nil
         _ = try ledger()
     }
 
@@ -449,7 +493,7 @@ public final class WaterSession {
             let f = Float(ground[i])/(Float(source.relief)*100)
             return SIMD3(0.15,0.19,0.2)+SIMD3(repeating:f*0.32)
         }
-        return WaterFrame(ledger:try ledger(),leveling:leveling,width:n,displayWidth:count,elevationCM:ground[selected],
+        return WaterFrame(ledger:try ledger(),leveling:leveling,settling:settling,width:n,displayWidth:count,elevationCM:ground[selected],
             depthMM:state.depth[selected],blocked:blocked[selected],
             coordinate:source.gridReference?.coordinate(x:x,z:z,heightCM:ground[selected]),
             place:source.gridReference?.place(x:Double(x),z:Double(z)),colors:colors)
@@ -476,9 +520,10 @@ public final class WaterSession {
         try TerrainWriter.write(map,to:folder,transient:water,scatter:surviving,volume:stack,simulation:totals)
     }
 
-    private struct LevelReceipt: Encodable {
+    private struct SurfaceReceipt: Encodable {
         let simulation: WaterLedger
-        let leveling: PoolLevelReport
+        let leveling: PoolLevelReport?
+        let settling: WaterSettlingReport?
     }
 
     static func command(_ args: [String]) throws -> String {
@@ -489,13 +534,15 @@ public final class WaterSession {
         var specified = [String: Set<SIMD2<Int>>]()
         // Each cut is addressed by sample or by projected metres, in argument order.
         var operations = [(tick:Int,cell:(Int,Int)?,metres:(Double,Double)?,cut:Int)]()
-        var shouldLevel = false, index = 2
+        var surfaceOperation: String?, index = 2
         while index < args.count {
             let option = args[index]
             index += 1
-            if option == "--level-pools" {
-                guard !shouldLevel else { throw StudioError(Engine.help) }
-                shouldLevel = true
+            if option == "--level-pools" || option == "--settle-water" {
+                guard surfaceOperation == nil else {
+                    throw StudioError("Choose one surface operation, --level-pools or --settle-water.")
+                }
+                surfaceOperation = option
                 continue
             }
             guard index < args.count else { throw StudioError(Engine.help) }
@@ -585,15 +632,17 @@ public final class WaterSession {
                 i += 1
             }
         }
-        let result = try shouldLevel ? water.levelStillPools() : nil
+        if surfaceOperation == "--level-pools" { try water.levelStillPools() }
+        if surfaceOperation == "--settle-water" { try water.settleWater() }
         // Build both results before installing either, so a failure leaves no partial pair.
         let record = try session.map { _ in try water.saved() }
         if let destination { try water.export(to:destination) }
         if let session, let record { try record.write(to:session,options:.withoutOverwriting) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys,.prettyPrinted]
-        if let result {
-            return String(decoding:try encoder.encode(LevelReceipt(simulation:water.ledger(),leveling:result)),as:UTF8.self)
+        if surfaceOperation != nil {
+            let result = try SurfaceReceipt(simulation:water.ledger(),leveling:water.leveling,settling:water.settling)
+            return String(decoding:try encoder.encode(result),as:UTF8.self)
         }
         return String(decoding:try encoder.encode(water.ledger()),as:UTF8.self)
     }

@@ -16,6 +16,8 @@ The [local rates example](DEFORMATION_CONTRACT.md#local-sources-and-sinks) combi
 
 An optional [still-pool pass](DEFORMATION_CONTRACT.md#level-still-pools) reduces the maximum rough-floor error to 1 mm and the terraced result to 10 mm. All eight high-rim channels reached the exact volume-balance level. Two original low-rim channels spilled water. Flooded relief still misses the proposed target by 3 mm. The ordinary tick is unchanged.
 
+For a movable shoreline, the separate [Settle water operation](DEFORMATION_CONTRACT.md#settle-water-across-a-shoreline) reduced peak error to 1 mm on the 16 flooded relief cases and 6 mm on 18 independent relief maps. The original low-rim comparison still misses the 10 mm target by 5 mm. These results concern an explicit static edit. The live simulation and fixed-shore pass retain their previous limits.
+
 First establish a reproducible top-down dig, its removed volume and the steady drainage comparison. Use steady routing to place initial rivers and lakes. Add `hydro_water_init`, `hydro_water_step(state, ground, region)` and `hydro_water_total` to the portable library. Persist optional `water_depth.u16`, `water_unit_m` and `water_step_s`. Default to 1 mm per unit and reject overflow above 65.535 m.
 
 - Specify a fixed tick, stable flux gain, four signed 32-bit fixed-point outflows per cell, wide intermediates and exact rounding. Limit transfers to available depth and carry fractional remainders per cell. Derive the active region and neighbours deterministically. Use integer arithmetic, fixed iteration order and a single thread.

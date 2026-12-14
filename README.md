@@ -24,6 +24,8 @@ Before the first tick, select a cell and choose **Cell rates…**. Set **Spring*
 
 With rain and local rates off, choose **Level still pools** to remove a residual slope without changing a shoreline or advancing the clock. In the [five-cell example](Examples/Water/StillPool.terrainproject), moving 3 L eliminates a 4 mm difference in surface height. The [CLI and C99 guide](docs/DEFORMATION_CONTRACT.md#level-still-pools) includes the measured limits on rough ground.
 
+To let a shallow film drain or reach dry cells, pause and choose **Settle water**. This can move the shoreline without advancing time. The [worked example](docs/DEFORMATION_CONTRACT.md#settle-water-across-a-shoreline) fills a fresh cut, checks the saved depth map and resumes the run. The same edit is available through `simulate --settle-water` and the C99 runtime.
+
 The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre-map) reimports the sample at full precision, adds forest and cave layers, and checks the water balance after three digs.
 
 ## Scan real ground with an iPhone

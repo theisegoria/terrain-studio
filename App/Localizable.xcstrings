@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Settle water": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Settle water"}},"ja":{"stringUnit":{"state":"needs_review","value":"水面を安定させる"}}}},
+    "Let water reach dry cells without advancing the clock. Requires zero rain and no local rates.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Let water reach dry cells without advancing the clock. Requires zero rain and no local rates."}},"ja":{"stringUnit":{"state":"needs_review","value":"時間を進めずに乾いたセルへ水を広げます。雨とセルごとの流量をゼロにしてください。"}}}},
+    "Settling may move the shoreline.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Settling may move the shoreline."}},"ja":{"stringUnit":{"state":"needs_review","value":"水面を安定させると岸線が変わる場合があります。"}}}},
+    "No further transfers": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"No further transfers"}},"ja":{"stringUnit":{"state":"needs_review","value":"水の移動が停止"}}}},
+    "Cycle limit reached": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cycle limit reached"}},"ja":{"stringUnit":{"state":"needs_review","value":"反復回数が上限に到達"}}}},
+    "Cycles": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cycles"}},"ja":{"stringUnit":{"state":"needs_review","value":"反復回数"}}}},
+    "Leveling": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Leveling"}},"ja":{"stringUnit":{"state":"needs_review","value":"水位調整"}}}},
+    "Edge transfers": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Edge transfers"}},"ja":{"stringUnit":{"state":"needs_review","value":"隣接セル間の移動量"}}}},
+    "Plateau transfers": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Plateau transfers"}},"ja":{"stringUnit":{"state":"needs_review","value":"水平面を介した移動量"}}}},
+    "Blocked by full cells": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Blocked by full cells"}},"ja":{"stringUnit":{"state":"needs_review","value":"満水のセルによる制約"}}}},
     "Level still pools": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Level still pools"}},"ja":{"stringUnit":{"state":"needs_review","value":"静水面を平らにする"}}}},
     "Level settled water without changing the shoreline. Requires zero rain and no local rates.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Level settled water without changing the shoreline. Requires zero rain and no local rates."}},"ja":{"stringUnit":{"state":"needs_review","value":"岸線を変えずに静水面を平らにします。雨とセルごとの流量をゼロにしてください。"}}}},
     "Pools leveled": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Pools leveled"}},"ja":{"stringUnit":{"state":"needs_review","value":"平らにした水域"}}}},

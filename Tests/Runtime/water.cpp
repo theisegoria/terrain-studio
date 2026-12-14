@@ -282,18 +282,98 @@ static void levelPools() {
     }
 }
 
+// Twice the column potential in integer millimetre units, ignoring the common
+// factors for density, gravity and cell area. The full 4097² grid fits UInt64.
+static uint64_t potential(const hydro_water_state &s,const Grid &ground) {
+    uint64_t energy=0;
+    for (int i=0;i<s.side*s.side;++i) energy+=uint64_t(s.depth[i])*(20u*ground[i]+s.depth[i]);
+    return energy;
+}
+
+static void residualEdges() {
+    constexpr int n=9;
+    const auto limit=hydro_water_settle_limit(n);
+    assert(limit==64 && hydro_water_settle_limit(4097)==1 && !hydro_water_settle_limit(4098));
+    hydro_settle_report result{};
+    Grid ground(n*n,65535), water(n*n);
+    const int center=4*n+4;
+    // A one-litre drop has four equally attractive downhill paths. Integer
+    // scaling leaves all four requests below one whole litre indefinitely.
+    ground[center]=10; water[center]=1;
+    for (int step:{1,n,-1,-n}) ground[center+step]=0;
+    Simulation film(n,water);
+    for (int i=0;i<32;++i) film.step(ground);
+    assert(film.depth[center]==1 && hydro_water_total(&film)==1);
+    const auto prior=record(film,ground);
+    assert(!hydro_water_settle(&film,ground.data(),0,&result));
+    assert(!hydro_water_settle(&film,ground.data(),65,&result));
+    assert(!hydro_water_settle(&film,ground.data(),1,nullptr) && record(film,ground)==prior);
+    assert(hydro_water_settle(&film,ground.data(),limit,&result));
+    assert(result.quiet && result.edge_litres==1 && film.depth[center]==0);
+    assert(film.ticks==32 && !film.removed && !film.added && hydro_water_total(&film)==1);
+    // A level wet path can pass one litre to a dry cell. A dry ridge cannot.
+    ground.assign(n*n,65535); water.assign(n*n,0);
+    for (int x=1;x<=6;++x) { ground[n+x]=0; water[n+x]=uint16_t(x==1 ? 102:101); }
+    ground[n+7]=10;
+    ground[3*n+1]=0; water[3*n+1]=200;
+    ground[3*n+2]=30; ground[3*n+3]=0;
+    // A saturated downhill cell must not cause wraparound or a false spill.
+    ground[5*n+1]=1; ground[5*n+2]=0;
+    water[5*n+1]=65535; water[5*n+2]=65535;
+    Simulation path(n,water);
+    const auto energy=potential(path,ground);
+    assert(hydro_water_settle(&path,ground.data(),limit,&result));
+    assert(result.relay_litres==1 && !result.edge_litres && result.blocked_edges>0 && result.quiet);
+    assert(path.depth[n+1]==101 && path.depth[n+7]==1 && potential(path,ground)<energy);
+    assert(path.depth[3*n+1]==200 && !path.depth[3*n+3]);
+    assert(path.depth[5*n+1]==65535 && path.depth[5*n+2]==65535);
+    // A full-budget invocation must be equivalent to two calls separated by
+    // a save/load boundary. The original tick is still available afterwards.
+    ground.assign(n*n,0); water.assign(n*n,0); water[center]=12345;
+    Simulation direct(n,water), partial(n,water);
+    assert(hydro_water_settle(&direct,ground.data(),limit,&result));
+    assert(hydro_water_settle(&partial,ground.data(),1,&result));
+    assert(!result.quiet);
+    const auto pause=record(partial,ground);
+    hydro_water_state resumed{};
+    Grid copy(n*n);
+    assert(hydro_water_load(&resumed,copy.data(),pause.data(),pause.size()));
+    assert(hydro_water_settle(&resumed,copy.data(),limit-1,&result));
+    assert(record(direct,ground)==record(resumed,copy));
+    for (int t=0;t<12;++t) {
+        direct.step(ground);
+        assert(hydro_water_step(&resumed,copy.data(),hydro_region{0,0,n,n}));
+        assert(!memcmp(direct.depth,resumed.depth,n*n*sizeof(uint16_t)));
+        assert(!memcmp(direct.flow,resumed.flow,n*n*sizeof(hydro_pipes)));
+        assert(hydro_water_total(&resumed)==12345);
+    }
+    hydro_water_destroy(&resumed);
+    for (const hydro_rates rate : {hydro_rates{1,0,0,0},hydro_rates{0,1,0,0},hydro_rates{0,0,1,0},hydro_rates{0,0,0,1}}) {
+        assert(hydro_water_source(&direct,n*n-1,rate));
+        const auto before=record(direct,ground);
+        assert(!hydro_water_settle(&direct,ground.data(),limit,&result));
+        assert(record(direct,ground)==before);
+    }
+}
+
 // Broader settling fixtures. Every reference is a volume balance or a flood fill
 // computed here, independent of the pipe model. Deviations are measured in millimetres of head.
 struct Deviation {
     int cases=0, level=0, film=0, ticks=0;
     int postLevel=0, postFilm=0;
     uint32_t postDigest=2166136261u, pools=0, moving=0, constrained=0;
+    int relaxedLevel=0, relaxedFilm=0, improved=0, worse=0, unchanged=0, quiet=0;
+    uint32_t relaxedDigest=2166136261u, maxCycles=0;
+    uint64_t beforeAbs=0, afterAbs=0;
     uint32_t digest=2166136261u;
     void print(const char *name) const {
         std::cout<<name<<": "<<cases<<" cases, level within "<<level<<" mm, dry film up to "<<film
             <<" mm, settled in at most "<<ticks<<" ticks, digest "<<digest<<"\n";
         std::cout<<name<<" after leveling: level within "<<postLevel<<" mm, dry film up to "<<postFilm
             <<" mm, "<<pools<<" adjusted, "<<moving<<" moving, "<<constrained<<" constrained, digest "<<postDigest<<"\n";
+        std::cout<<name<<" after settling: "<<relaxedLevel<<" wet, "<<relaxedFilm<<" dry, absolute error "
+            <<beforeAbs<<" -> "<<afterAbs<<" mm, "<<improved<<" improved, "<<worse<<" worse, "<<unchanged
+            <<" unchanged, "<<quiet<<" quiet, "<<maxCycles<<" cycles, digest "<<relaxedDigest<<"\n";
     }
 };
 
@@ -329,12 +409,33 @@ static void compare(Deviation &d, const Simulation &s, const Grid &ground, const
     assert(hydro_water_level_pools(&adjusted,ground.data(),&report));
     assert(!report.leveled && digest==adjusted.hash());
     d.postDigest=(d.postDigest^digest)*16777619u;
+    Simulation relaxed(s.side,Grid(s.depth,s.depth+ground.size()));
+    std::copy(s.flow,s.flow+ground.size(),relaxed.flow);
+    relaxed.active=s.active;
+    hydro_settle_report solved{};
+    assert(hydro_water_settle(&relaxed,ground.data(),hydro_water_settle_limit(relaxed.side),&solved));
+    assert(hydro_water_total(&relaxed)==hydro_water_total(&s));
+    assert(potential(relaxed,ground)<=potential(s,ground));
+    d.maxCycles=std::max(d.maxCycles,solved.cycles);
+    d.relaxedDigest=(d.relaxedDigest^relaxed.hash())*16777619u;
+    if (solved.quiet) {
+        const auto previous=relaxed.hash();
+        assert(hydro_water_settle(&relaxed,ground.data(),1,&solved));
+        assert(solved.quiet && previous==relaxed.hash());
+        ++d.quiet;
+    }
     for (size_t k=0;k<cells.size();++k) {
         const int i=cells[k], floor=10*ground[i];
         if (reference[k]>floor) d.level=std::max(d.level,abs(floor+s.depth[i]-reference[k]));
         else d.film=std::max(d.film,int(s.depth[i]));
         if (reference[k]>floor) d.postLevel=std::max(d.postLevel,abs(floor+adjusted.depth[i]-reference[k]));
         else d.postFilm=std::max(d.postFilm,int(adjusted.depth[i]));
+        const int target=std::max(0,reference[k]-floor);
+        const int prev=abs(s.depth[i]-target), err=abs(relaxed.depth[i]-target);
+        if (target) d.relaxedLevel=std::max(d.relaxedLevel,err);
+        else d.relaxedFilm=std::max(d.relaxedFilm,err);
+        d.beforeAbs+=prev; d.afterAbs+=err;
+        d.improved+=err<prev; d.worse+=err>prev; d.unchanged+=err==prev;
     }
     d.ticks=std::max(d.ticks,ticks);
     d.digest=(d.digest^s.hash())*16777619u;
@@ -576,6 +677,35 @@ static Deviation floodedRelief(int &diagonalCells, int &diagonalGap, int &shippe
     return d;
 }
 
+// Prespecified validation family. Its local generator is independent of
+// all legacy fixture seeds and does not participate in choosing the solver.
+static Deviation independentRelief() {
+    Deviation d;
+    uint32_t rng=0xa51d28c3u;
+    auto draw=[&](){ rng=1664525u*rng+1013904223u; return rng>>8; };
+    for (int n:{17,25,41}) for (int trial=0;trial<6;++trial) {
+        Grid ground(n*n), water(n*n);
+        std::vector<int> cells, reference;
+        const int grade=1+trial, spread=25+5*trial;
+        for (int z=1;z<n-1;++z) for (int x=1;x<n-1;++x) {
+            const int i=z*n+x, edge=std::min({x,n-1-x,z,n-1-z});
+            ground[i]=uint16_t(1400+grade*edge+draw()%spread);
+            water[i]=750;
+            cells.push_back(i);
+        }
+        Simulation s(n,water);
+        const uint64_t mass=hydro_water_total(&s);
+        const int ticks=settle(s,ground,mass,400000);
+        const Grid referenceFloor=fill(ground,n,false);
+        for (int i:cells) {
+            assert(referenceFloor[i]-ground[i]<75);
+            reference.push_back(10*referenceFloor[i]);
+        }
+        compare(d,s,ground,cells,reference,ticks);
+    }
+    return d;
+}
+
 static void settling() {
     const Deviation a=joinedBasins(), b=roughFloor(), c=beach(), e=cascade();
     int cells=0, gap=0, shipped=0, slope=0;
@@ -605,6 +735,18 @@ static void settling() {
     constexpr uint32_t expected[]={514115771u,3058543047u,123728765u,1008300641u,1002009444u,600667045u};
     const uint32_t digests[]={a.digest,b.digest,c.digest,e.digest,f.digest,g.digest};
     assert(std::equal(std::begin(digests),std::end(digests),std::begin(expected)));
+    const Deviation held=independentRelief();
+    held.print("Independent relief");
+    // Frozen before the first independent relief run. Preserve the original
+    // low rim, the 64-cycle limit and individual cells that got worse.
+    assert(held.cases==18 && held.digest==3011095657u && held.postDigest==held.digest);
+    assert(f.relaxedLevel<=1 && f.relaxedFilm<=1 && held.relaxedLevel<=6 && held.relaxedFilm<=6);
+    assert(f.afterAbs<f.beforeAbs && held.afterAbs<held.beforeAbs);
+    assert(f.worse==3 && held.worse==8 && g.relaxedLevel==15 && sealed.relaxedLevel==0);
+    constexpr uint32_t settled[]={1132669993u,643994349u,2056590333u,2342907365u,4187816218u,1404157307u,2982545069u,2749014959u};
+    const uint32_t actual[]={a.relaxedDigest,b.relaxedDigest,c.relaxedDigest,e.relaxedDigest,
+                             f.relaxedDigest,g.relaxedDigest,sealed.relaxedDigest,held.relaxedDigest};
+    assert(std::equal(std::begin(actual),std::end(actual),std::begin(settled)));
 }
 
-int main() { closed(); activeParity(); cases(); rain(); speed(); resume(); levelPools(); settling(); }
+int main() { closed(); activeParity(); cases(); rain(); speed(); resume(); levelPools(); residualEdges(); settling(); }

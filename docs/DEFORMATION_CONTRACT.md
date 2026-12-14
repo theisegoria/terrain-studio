@@ -101,6 +101,59 @@ The original 128-cell channels initially hold a 16 m column over a 1 m bed. The 
 
 Flooded relief still misses the 10 mm target. The quiet-tick test counts unchanged depth. A thin film can keep a head difference greater than 1 mm even when no full millimetre can move. All 55 wet components in these 16 cases failed the stricter stillness check. The operation leaves them for the tick solver. No surveyed shoreline or game network integration was evaluated.
 
+### Settle water across a shoreline
+
+The optional **Settle water** operation lets water spread across dry ground and drain shallow films. Call `hydro_water_settle(&state, ground, cycles, &report)` explicitly between ticks, with every source and sink set to zero. Keep all peers on the same cycle budget. The operation changes depths and pipes without advancing the clock. It represents static equilibration. Use the ordinary tick to animate flow, or **Level still pools** to hold a fixed shoreline.
+
+The cycle count must be from one through `hydro_water_settle_limit(side)`. The limit is 8,388,608 divided by the cell count, rounded down and clamped to 1…64. The Studio uses this limit. A failed input check returns zero before changing the simulation. A successful call returns one, whether it reached a quiet cycle or exhausted its budget.
+
+1. Apply the existing fixed-shore pass to qualifying pools.
+2. In row-major order, visit each east and south edge once. Compare surface heights in integer millimetres. If they differ by at least two, move half the difference rounded down from the higher cell to the lower one. Cap by available water and remaining depth capacity. A dry upper cell cannot donate.
+3. Walk each unvisited four-connected plateau of wet cells at exactly the same surface elevation. Select its highest adjacent wet donor and its lowest adjacent receiver with free capacity. Require the donor to stand above the plateau and the receiver below it. Transfer at most the smaller of the two height differences. Also cap by donor depth and receiver capacity. Every intermediate cell receives and releases the same volume. A dry cell can receive water but cannot relay it. Equal choices go to the first boundary neighbour encountered by the breadth-first walk in east, south, west, north order.
+4. Repeat the edge and plateau passes in reverse seed order, visiting south edges before east. Stop if the complete cycle moved nothing.
+
+Transfers take effect immediately. Every transfer reduces the summed gravitational potential of the water columns. Endpoints clear their pipe fractions and expand the active rectangle for subsequent ticks. The solver reuses the existing per-cell scratch space. A cycle is linear in the cell count. A remaining symmetric millimetre can move in just one direction, determined by traversal order. The ordinary tick retains its original symmetry and hashes.
+
+The report counts completed cycles and litres moved by leveling, edge transfers and plateau relays separately. A litre may move multiple times, so these are work counts. Only the ledger represents stored volume. A quiet result means a full cycle moved no water. Full neighbours can still block a head drop. The last cycle records blocked edge visits separately. A limited result can be continued through the existing session format.
+
+In **Dig and flow** pause before settling. Keep rain and all local rates at zero. The command `simulate --settle-water` applies the same operation after all ticks and digs. Select either `--settle-water` or `--level-pools` per invocation. The settling receipt contains `simulation` and `settling`. The other commands and saved formats are unchanged.
+
+For a direct comparison, reopen [StillPool](../Examples/Water/StillPool.terrainproject), dig 1 cm at X 34, Z 32 and choose **Settle water** before the first tick. Inspect the water depth in the freshly cut cell. For a longer run, open the resulting session and continue ticking normally.
+
+```sh
+cli=.build/release/terrain-studio
+out=$(mktemp -d "${TMPDIR:-/tmp}/settle.XXXXXXXX")
+project=Examples/Water/StillPool.terrainproject
+"$cli" simulate "$project" --ticks 0 --rain-mm 0 --dig 0,34,32,1 --settle-water \
+    --save-session "$out/Settled.terrainsession" --out "$out/Settled.terrain"
+"$cli" water-check "$out/Settled.terrain"
+"$cli" simulate "$project" --ticks 12 --resume "$out/Settled.terrainsession" \
+    --save-session "$out/Resumed.terrainsession"
+cc -std=c99 -O2 Examples/Water/level_pools.c -o "$out/pools"
+"$out/pools" --settle-water
+```
+
+The standalone C99 channel reached depths of 46, 46, 46, 46 and 56 mm after five cycles at tick zero. It moved 96 L across adjacent edges and 19 L across plateaus. The Studio holds the same 240 L in the channel and another 250 L elsewhere. Its full grid finished in seven cycles at tick zero with identical channel depths. The standalone Release and embedded Debug commands produced byte-identical snapshots, sessions and resumed records.
+
+### Measurements with a movable shoreline
+
+Run `script/test_water.sh` to reproduce the comparisons. The test copies each final state from the ordinary simulation, then applies up to 64 cycles. Each cell contributes its absolute depth difference from the same reference used for the ordinary tick. Wet columns below show the peak error where the reference contains water. Dry columns show maximum film depth on nominally dry ground. The count of worse cells compares the same locations before and after the edit. Quiet counts cases that finished a whole cycle without a transfer.
+
+| Family | Cases | Wet (mm) | Dry (mm) | Sum of absolute errors (mm) | Worse cells | Quiet |
+|---|---:|---:|---:|---:|---:|---:|
+| Joined basins | 40 | 7 → 2 | 3 → 1 | 2,378 → 702 | 94 / 1,292 | 40 |
+| Rough floor | 24 | 11 → 1 | 0 → 0 | 6,170 → 1,026 | 127 / 2,301 | 24 |
+| Sloping beach | 24 | 6 → 0 | 6 → 0 | 1,336 → 0 | 0 / 1,604 | 24 |
+| Terraced pools | 24 | 13 → 3 | 0 → 1 | 3,662 → 966 | 2 / 1,020 | 22 |
+| Flooded relief | 16 | 13 → 1 | 9 → 1 | 20,167 → 4,927 | 3 / 15,376 | 13 |
+| Original troughs | 8 | 79 → 15 | 0 → 0 | 27,282 → 5,349 | 80 / 1,200 | 6 |
+| High-rim troughs | 8 | 63 → 0 | 0 → 0 | 26,600 → 0 | 0 / 1,200 | 8 |
+| Independent relief | 18 | 14 → 6 | 14 → 6 | 19,082 → 4,631 | 8 / 13,650 | 13 |
+
+The independent relief tests use a different seed, six grades and roughness ranges on each of 17 × 17, 25 × 25 and 41 × 41 maps, and 750 mm initial depth per interior cell. They compare against four-neighbour priority flood. The solver was frozen before evaluating this set. The ordinary tick and fixed-shore correction both left a peak error of 14 mm.
+
+The lower total error comes with local regressions. A terraced pool can leave 1 mm on a previously dry cell. The original low-rim comparison still assumes water that spilled out remains in the channel. Twelve cases reached the cycle limit without a quiet cycle. A quiet result guarantees neither a global minimum nor matching the eight-neighbour drainage map. These synthetic tests do not establish field accuracy.
+
 ## Local sources and sinks
 
 In **Hydrology solve → Dig and flow**, set the uniform rain and choose **Reset**. Select the sample with the map or X and Z controls. Choose **Cell rates…**, set the desired amounts and choose **Apply**. Purple dots mark edited cells. **Local rates** lists their coordinates, including on a downsampled preview. **Clear** restores the selected cell to uniform rain. **Clear cell rates** removes all overrides. Rates are fixed once the first tick starts. **Reset** clears the water changes and digs, retains the configured rates and unlocks editing. Save the session before resetting if you need to continue it.

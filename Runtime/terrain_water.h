@@ -235,6 +235,114 @@ static inline int hydro_water_level_pools(hydro_water_state *s, const uint16_t *
     return 1;
 }
 
+typedef struct {
+    uint64_t leveled_litres, edge_litres, relay_litres;
+    uint32_t cycles, quiet, blocked_edges;
+} hydro_settle_report;
+
+static inline uint32_t hydro_water_settle_limit(int side) {
+    if (side<2 || side>4097) return 0;
+    const uint32_t budget=8388608u/(uint32_t)(side*side);
+    return budget>64 ? 64 : (budget ? budget:1);
+}
+
+static inline int32_t hydro_settle_head(const hydro_water_state *s, const uint16_t *ground, int i) {
+    return 10*(int32_t)ground[i]+s->depth[i];
+}
+
+/* Both endpoints have been checked. Intermediate relay cells have zero
+   net flux. Only the endpoints need to wake the normal tick solver. */
+static inline uint32_t hydro_settle_transfer(hydro_water_state *s, int from, int to, int32_t amount) {
+    if (amount>s->depth[from]) amount=s->depth[from];
+    if (amount>65535-s->depth[to]) amount=65535-s->depth[to];
+    if (amount<=0) return 0;
+    s->depth[from]=(uint16_t)(s->depth[from]-amount);
+    s->depth[to]=(uint16_t)(s->depth[to]+amount);
+    memset(&s->flow[from],0,sizeof(hydro_pipes));
+    memset(&s->flow[to],0,sizeof(hydro_pipes));
+    hydro_mark(&s->active,from%s->side,from/s->side);
+    hydro_mark(&s->active,to%s->side,to/s->side);
+    return (uint32_t)amount;
+}
+
+static inline void hydro_settle_sweep(hydro_water_state *s, const uint16_t *ground,
+                                      int reverse, hydro_settle_report *result) {
+    const int n=s->side, cells=n*n, offset[4]={1,n,-1,-n};
+    for (int k=0;k<cells;++k) {
+        const int i=reverse ? cells-1-k:k;
+        for (int dir=0;dir<2;++dir) {
+            const int axis=reverse ? 1-dir:dir;
+            if (axis==0 ? i%n==n-1:i>=cells-n) continue;
+            const int j=i+offset[axis];
+            const int32_t drop=hydro_settle_head(s,ground,i)-hydro_settle_head(s,ground,j);
+            if (drop>=-1 && drop<=1) continue;
+            const int from=drop>0 ? i:j, to=drop>0 ? j:i;
+            if (!s->depth[from]) continue;
+            if (s->depth[to]==65535) { ++result->blocked_edges; continue; }
+            result->edge_litres+=hydro_settle_transfer(s,from,to,(drop>0 ? drop:-drop)/2);
+        }
+    }
+    /* A high cell can supply a lower neighbour across an exactly level
+       connected sheet even when every adjacent difference is only 1 mm. */
+    memset(s->delta,0,(size_t)cells*sizeof(int32_t));
+    for (int k=0;k<cells;++k) {
+        const int start=reverse ? cells-1-k:k;
+        if (s->delta[start] || !s->depth[start]) continue;
+        const int32_t level=hydro_settle_head(s,ground,start);
+        int32_t high=level, low=level;
+        int from=-1, to=-1, count=1;
+        s->pending[0].q[0]=start;
+        s->delta[start]=1;
+        for (int pos=0;pos<count;++pos) {
+            const int i=s->pending[pos].q[0], x=i%n, z=i/n;
+            const int valid[4]={x+1<n,z+1<n,x>0,z>0};
+            for (int dir=0;dir<4;++dir) if (valid[dir]) {
+                const int j=i+offset[dir];
+                const int32_t head=hydro_settle_head(s,ground,j);
+                if (head==level && s->depth[j] && !s->delta[j]) {
+                    s->pending[count++].q[0]=j;
+                    s->delta[j]=1;
+                } else if (head>high && s->depth[j]) {
+                    high=head; from=j;
+                } else if (head<low && s->depth[j]<65535) {
+                    low=head; to=j;
+                }
+            }
+        }
+        if (from>=0 && to>=0) {
+            const int32_t amount=high-level<level-low ? high-level:level-low;
+            result->relay_litres+=hydro_settle_transfer(s,from,to,amount);
+        }
+    }
+}
+
+/* Explicit, bounded static solve. It may change the wet footprint, but
+   never the total, tick or source ledger. Existing saved records suffice. */
+static inline int hydro_water_settle(hydro_water_state *s, const uint16_t *ground,
+                                     uint32_t cycles, hydro_settle_report *report) {
+    if (!s || !ground || !report || !cycles || cycles>hydro_water_settle_limit(s->side)) return 0;
+    hydro_settle_report result;
+    memset(&result,0,sizeof(result));
+    for (uint32_t pass=0;pass<cycles;++pass) {
+        hydro_level_report level;
+        /* The first call checks every rate before any mutation. All inputs
+           and rates remain valid for the rest of the solve. */
+        if (!hydro_water_level_pools(s,ground,&level)) return 0;
+        const uint64_t before=result.edge_litres+result.relay_litres;
+        result.leveled_litres+=level.moved_litres;
+        result.blocked_edges=0;
+        hydro_settle_sweep(s,ground,0,&result);
+        hydro_settle_sweep(s,ground,1,&result);
+        ++result.cycles;
+        if (!level.moved_litres && result.edge_litres+result.relay_litres==before) {
+            result.quiet=1;
+            break;
+        }
+    }
+    *report=result;
+    return 1;
+}
+
 static inline uint32_t hydro_water_crc32(const uint8_t *data, size_t count) {
     uint32_t crc=UINT32_MAX;
     for (size_t i=0;i<count;++i) {

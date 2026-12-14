@@ -183,6 +183,49 @@ private func bowlSource() throws -> Project {
     #expect(try Data(contentsOf:file("Resumed.terrainsession")) == session.saved())
 }
 
+@Test func settlingMovesTheShorelineAndMatchesAResumedCLIExport() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at:root) }
+    func file(_ name:String) -> URL { root.appendingPathComponent(name) }
+    let source = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Examples/Water/StillPool.terrainproject")
+    let project = try Project.read(Data(contentsOf:source))
+    let session = try WaterSession(project:project,rainMM:0)
+    #expect(try session.dig(x:34,z:32,centimetres:1) == 1)
+    let before = try session.ledger()
+    #expect(try session.frame(x:34,z:32).depthMM == 0)
+    let result = try session.settleWater()
+    #expect(result.cycleLimit == 64 && (1...result.cycleLimit).contains(result.cycles))
+    #expect(result.edgeLitres > 0 && result.blockedEdges == 0)
+    let after = try session.frame(x:34,z:32)
+    #expect(after.depthMM == 56 && after.settling == result && after.leveling == nil)
+    #expect(try session.ledger() == before && before.ticks == 0)
+    let channel = try (30...34).map { try session.frame(x:$0,z:32).depthMM }
+    #expect(channel == [46,46,46,46,56])
+    let args = ["simulate",source.path,"--ticks","0","--rain-mm","0","--dig","0,34,32,1"]
+    let destination = file("Settled.terrain")
+    let save = file("Settled.terrainsession")
+    for bad in [["--settle-water","--level-pools"],["--level-pools","--settle-water"],["--settle-water","--settle-water"]] {
+        #expect(throws:StudioError.self) {
+            try Engine.run(args+bad+["--out",destination.path,"--save-session",save.path])
+        }
+        #expect(!FileManager.default.fileExists(atPath:save.path) && !FileManager.default.fileExists(atPath:destination.path))
+    }
+    let output = try Engine.run(args+["--out",destination.path,"--save-session",save.path,"--settle-water"])
+    struct Receipt: Decodable { let simulation:WaterLedger, settling:WaterSettlingReport }
+    let receipt = try JSONDecoder().decode(Receipt.self,from:Data(output.utf8))
+    #expect(receipt.simulation == before && receipt.settling == result)
+    #expect(try Data(contentsOf:save) == session.saved())
+    _ = try Engine.run(["water-check",destination.path])
+    try session.export(to:file("Native.terrain"))
+    try sameFiles(destination,file("Native.terrain"),"After settling")
+    for _ in 0..<12 { try session.step() }
+    #expect(try session.frame(x:34,z:32).settling == nil)
+    _ = try Engine.run(["simulate",source.path,"--resume",save.path,"--ticks","12",
+                        "--save-session",file("Resumed.terrainsession").path])
+    #expect(try session.saved() == Data(contentsOf:file("Resumed.terrainsession")))
+}
+
 @Test func levelingRejectsSourcesWithoutChangingSavedWater() throws {
     let root = try freshSimulationFolder()
     defer { try? FileManager.default.removeItem(at:root) }
@@ -199,11 +242,16 @@ private func bowlSource() throws -> Project {
         }
         let before = try s.saved()
         #expect(throws:StudioError.self) { try s.levelStillPools() }
+        #expect(throws:StudioError.self) { try s.settleWater() }
         #expect(try s.saved() == before)
     }
     for options in [["--rain-mm","1"],["--spring","4,4,1"],["--evaporate","3,4,1"],["--level-pools"]] {
         #expect(throws:StudioError.self) {
             try Engine.run(["simulate",project.path,"--ticks","1"]+options+["--out",destination.path,"--level-pools"])
+        }
+        #expect(!FileManager.default.fileExists(atPath:destination.path))
+        #expect(throws:StudioError.self) {
+            try Engine.run(["simulate",project.path,"--ticks","1"]+options+["--out",destination.path,"--settle-water"])
         }
         #expect(!FileManager.default.fileExists(atPath:destination.path))
     }

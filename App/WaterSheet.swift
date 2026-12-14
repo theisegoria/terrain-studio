@@ -64,7 +64,7 @@ struct GridOriginControls: View {
 }
 
 private enum WaterAction: Sendable {
-    case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates, levelPools
+    case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates, levelPools, settle
 }
 
 /// All edits, reads and exports are serialized on the same owner of the C state.
@@ -86,6 +86,7 @@ private actor WaterWorker {
         case .cut(let amount): try session.dig(x:x,z:z,centimetres:amount)
         case .advance: try session.step()
         case .levelPools: try session.levelStillPools()
+        case .settle: try session.settleWater()
         case .rates(let cell):
             try session.setCellRates(session.cellRates.filter { $0.id != cell.id } + [cell])
         case .clearRates: try session.setCellRates([])
@@ -138,7 +139,9 @@ struct WaterSheet: View {
             if let frame {
                 HStack(alignment:.top,spacing:22) {
                     map(frame)
-                    controls(frame)
+                    ScrollView {
+                        controls(frame).frame(maxWidth:.infinity,alignment:.leading).padding(4)
+                    }.frame(height:465)
                 }
                 Divider()
                 HStack {
@@ -261,10 +264,14 @@ struct WaterSheet: View {
                 }.disabled(ledger.ticks >= 120 || (busy && !running))
                 Button("Step") { Task { await apply(.advance) } }
                     .disabled(running || busy || ledger.ticks >= 120)
-                Button("Level still pools") { Task { await apply(.levelPools) } }
-                    .disabled(running || busy || rain != 0 || ledger.rainMM != 0 || ledger.cellRates != nil)
-                    .help("Level settled water without changing the shoreline. Requires zero rain and no local rates.")
             }
+            HStack {
+                Button("Level still pools") { Task { await apply(.levelPools) } }
+                    .help("Level settled water without changing the shoreline. Requires zero rain and no local rates.")
+                Button("Settle water") { Task { await apply(.settle) } }
+                    .help("Let water reach dry cells without advancing the clock. Requires zero rain and no local rates.")
+            }.disabled(running || busy || rain != 0 || ledger.rainMM != 0 || ledger.cellRates != nil)
+            Text("Settling may move the shoreline.").font(.caption).foregroundStyle(.secondary)
             if let report = frame.leveling {
                 VStack(alignment:.leading,spacing:3) {
                     LabeledContent("Pools leveled",value:"\(report.leveled) · \(report.movedLitres) L")
@@ -274,6 +281,22 @@ struct WaterSheet: View {
                     LabeledContent("Already level",value:String(report.alreadyLevel))
                     LabeledContent("Still moving",value:String(report.moving))
                     LabeledContent("Shoreline or depth limit",value:String(report.constrained))
+                }.font(.caption)
+            } else if let report = frame.settling {
+                VStack(alignment:.leading,spacing:3) {
+                    if report.quiet {
+                        Label("No further transfers",systemImage:"checkmark.circle")
+                    } else {
+                        Label("Cycle limit reached",systemImage:"clock").foregroundStyle(.orange)
+                    }
+                    LabeledContent("Cycles",value:"\(report.cycles) / \(report.cycleLimit)")
+                    LabeledContent("Leveling",value:"\(report.leveledLitres) L")
+                    LabeledContent("Edge transfers",value:"\(report.edgeLitres) L")
+                    LabeledContent("Plateau transfers",value:"\(report.relayLitres) L")
+                    if report.blockedEdges > 0 {
+                        LabeledContent("Blocked by full cells",value:String(report.blockedEdges))
+                            .foregroundStyle(.orange)
+                    }
                 }.font(.caption)
             }
             Stepper(value:$rain,in:0...10) { LabeledContent("Rain per tick",value:"\(rain) mm") }
