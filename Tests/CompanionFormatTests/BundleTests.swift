@@ -286,3 +286,28 @@ private func directRoughness(_ height: [Float], side: Int, window: Int) -> Doubl
         #expect(try FrameLog.frames(log).count == walk.frames.count)
     }
 }
+
+@Test func groundScanRefusesLinkedBundlesAndIntermediateFolders() throws {
+    let root = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: root) }
+    let (bundle, _, _) = try fieldBundle(in: root)
+    let alias = root.appendingPathComponent("Alias.groundscan")
+    try fm.createSymbolicLink(at: alias, withDestinationURL: bundle)
+    #expect(throws: CaptureError.self) { try GroundScan.read(alias) }
+    let parent = bundle.appendingPathComponent("measurements")
+    try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+    try fm.moveItem(at: bundle.appendingPathComponent("coverage.u8"), to: parent.appendingPathComponent("coverage.u8"))
+    try rewrite(bundle) { object in
+        var files = object["files"] as? [[String: Any]] ?? []
+        for index in files.indices where files[index]["path"] as? String == "coverage.u8" {
+            files[index]["path"] = "measurements/coverage.u8"
+        }
+        object["files"] = files
+    }
+    _ = try GroundScan.read(bundle)
+    let moved = root.appendingPathComponent("moved")
+    try fm.moveItem(at: parent, to: moved)
+    try fm.createSymbolicLink(at: parent, withDestinationURL: moved)
+    #expect(throws: CaptureError.self) { try GroundScan.read(bundle) }
+}

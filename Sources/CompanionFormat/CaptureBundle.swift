@@ -146,6 +146,13 @@ public enum CaptureBundle {
     /// A capture with a wrong, missing or oversized file is rejected whole.
     public static func open<Studio>(_ bundle: URL, format: String, maximumVersion: Int,
                                     studio: Studio.Type = Studio.self) throws -> CaptureManifest<Studio> {
+        func checkDirectory(_ url: URL) throws {
+            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink == false else {
+                throw CaptureError("Capture folders cannot be symbolic links.")
+            }
+        }
+        try checkDirectory(bundle)
         let manifestURL = bundle.appendingPathComponent(manifestName)
         guard let size = try? regularFile(manifestURL) else {
             throw CaptureError("This folder is not a capture: it has no manifest.json.")
@@ -176,6 +183,11 @@ public enum CaptureBundle {
             }
             guard file.bytes <= maximumBytes - total else { throw CaptureError("The capture is larger than 1 GiB.") }
             total += file.bytes
+            var directory = bundle
+            for part in file.path.split(separator: "/").dropLast() {
+                directory.appendPathComponent(String(part), isDirectory: true)
+                try checkDirectory(directory)
+            }
             let url = bundle.appendingPathComponent(file.path)
             guard let actual = try? regularFile(url) else {
                 throw CaptureError("The capture is missing \(file.path).")
