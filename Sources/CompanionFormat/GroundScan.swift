@@ -200,11 +200,11 @@ public enum GroundScan {
     public static func read(_ url: URL) throws -> Capture {
         let manifest: Manifest = try CaptureBundle.open(url, format: format, maximumVersion: formatVersion)
         let studio = manifest.studio
-        let cells = studio.side * studio.side
         guard (3...2049).contains(studio.side), studio.cellM > 0, studio.cellM.isFinite, studio.baseM.isFinite,
               studio.north == "scan" else {
             throw CaptureError("The ground scan has an invalid grid description.")
         }
+        let cells = studio.side * studio.side
         func data(_ role: String, bytes: Int) throws -> Data? {
             guard let file = manifest.file(role: role) else { return nil }
             guard file.bytes == bytes else {

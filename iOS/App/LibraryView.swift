@@ -29,6 +29,11 @@ struct LibraryView: View {
             }
         }
         .navigationTitle("Library")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink("Macs") { MacsScreen() }.accessibilityIdentifier("macs")
+            }
+        }
         .navigationDestination(for: StoredScan.self) { ScanDetailView(scan: $0) }
         .onAppear { store.reload() }
     }
@@ -78,8 +83,14 @@ struct ScanDetailView: View {
                                                                      loop.horizontal, loop.vertical))
                     }
                     if let notes = capture.manifest.notes { LabeledContent("Notes", value: notes) }
-                    ShareLink(item: scan.url) { Label("Send to the Mac", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("send")
+                    NavigationLink {
+                        MacsScreen(capture: scan.url)
+                    } label: {
+                        Label("Send to Mac", systemImage: "paperplane").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("local-send")
+                    ShareLink(item: scan.url) { Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("send")
                     if studio.mode == .field {
                         NavigationLink {
                             PuddlesView(scan: scan, capture: capture)

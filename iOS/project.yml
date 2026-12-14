@@ -35,6 +35,8 @@ targets:
         buildPhase: resources
     dependencies:
       - target: CompanionFormat
+      - target: CompanionLink
+      - target: CaptureTransfer
     info:
       path: App/Info.plist
       properties:
@@ -50,6 +52,8 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSBonjourServices: ["_studiocompanion._tcp"]
+        NSLocalNetworkUsageDescription: Ground Scan finds the Terrain Studio Mac you pair and sends only scans you select.
         NSCameraUsageDescription: Ground Scan uses the camera and the LiDAR scanner to measure the height of the ground you walk over. Nothing is sent anywhere unless you share a scan.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -81,6 +85,33 @@ targets:
         PRODUCT_MODULE_NAME: CompanionFormat
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: NO
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  CompanionLink:
+    type: framework
+    platform: iOS
+    sources: [../Sources/CompanionLink]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.capture.link
+        PRODUCT_MODULE_NAME: CompanionLink
+        DEFINES_MODULE: NO
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  CaptureTransfer:
+    type: framework
+    platform: iOS
+    sources: [../Sources/CaptureTransfer]
+    dependencies:
+      - target: CompanionFormat
+        embed: false
+      - target: CompanionLink
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.capture.transfer
+        PRODUCT_MODULE_NAME: CaptureTransfer
+        DEFINES_MODULE: NO
+        GENERATE_INFOPLIST_FILE: YES
         SWIFT_INSTALL_OBJC_HEADER: NO
   GroundScanTests:
     type: bundle.unit-test

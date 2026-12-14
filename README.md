@@ -18,13 +18,17 @@ Drag to orbit, use the zoom slider to inspect details, and double-click to reset
 
 Choose **Import** with a square `height.u16` in little-endian centimetres on a 1 m grid. Use a new project for an exact round trip. Existing brushes and enabled layers still apply. Under **fBm base → Grid origin**, you can record projected coordinates, an elevation datum, a grid north bearing and a WGS 84 UTM zone. The exported manifest will contain those values. `terrain-studio locate` converts between samples, projected metres and latitude and longitude. See [input dimensions and coordinates](docs/BUNDLE_FORMAT.md#exact-centimetre-sources-and-local-reference).
 
-Open **Hydrology solve → Dig and flow**. Select a cell, dig, advance one tick or run, then pause to inspect the depth and displaced plants and rocks. **Export snapshot** writes the edited terrain and water together. Closing or resetting the sheet discards the session. The project remains unchanged.
+Open **Hydrology solve → Dig and flow**. Select a cell, dig, advance one tick or run, then pause to inspect the depth and displaced plants and rocks. **Export snapshot** writes the edited terrain and water together. Choose **Save session…** to keep the simulation and **Open session…** to resume it with the same project. Reset or close discards unsaved progress. The project remains unchanged.
 
 The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre-map) reimports the sample at full precision, adds forest and cave layers, and checks the water balance after three digs.
 
 ## Scan real ground with an iPhone
 
-[Ground Scan](iOS) is an iPhone companion that measures ground with the LiDAR scanner of an iPhone Pro. A field scan is a 65, 129 or 257 sample `height.u16` at one metre per sample. Send the `.groundscan` folder to the Mac with AirDrop or Files, then choose **File → Import Capture…** or run `terrain-studio import-scan Field.groundscan --out Field.terrainproject`. A patch scan at 2 cm cells is a reference for `terrain-studio compare-scan`, not terrain. The [format](docs/BUNDLE_FORMAT.md#ground-scan-captures) is checked on generated surfaces. Nothing has been checked on a phone yet: see the [device checks](iOS/docs/DEVICE_CHECKS.md). Build the app from `iOS/` with `xcodegen generate` and your own signing team.
+[Ground Scan](iOS) is an iPhone companion that measures ground with the LiDAR scanner of an iPhone Pro. A field scan is a 65, 129 or 257 sample `height.u16` at one metre per sample. Send the `.groundscan` folder to the Mac with AirDrop or Files, then choose **File → Import Capture…** or run `terrain-studio import-scan Field.groundscan --out Field.terrainproject`. A patch scan at 2 cm cells is a reference for `terrain-studio compare-scan`, not terrain. The [format](docs/BUNDLE_FORMAT.md#ground-scan-captures) is checked on generated surfaces. The [device checks](iOS/docs/DEVICE_CHECKS.md) are still open. Build the app from `iOS/` with `xcodegen generate` and your own signing team.
+
+## Pair Ground Scan with this Mac
+
+From **File → Pair iPhone…**, display a one-use QR code. On the iPhone, choose **Library → Macs → Scan Pairing Code** in [Ground Scan](iOS), then open a saved scan, choose **Send to Mac** and confirm the transfer on both devices. Back in Terrain Studio choose **File → Import Received Capture…** to create a project from a field scan. Patch scans are comparison references. See [local transfer and checks](docs/PhoneLink.md).
 
 ## Transient water preview
 

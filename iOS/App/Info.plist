@@ -26,8 +26,14 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_studiocompanion._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Ground Scan uses the camera and the LiDAR scanner to measure the height of the ground you walk over. Nothing is sent anywhere unless you share a scan.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Ground Scan finds the Terrain Studio Mac you pair and sends only scans you select.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -51,7 +51,9 @@ targets:
         buildPhase: resources
     dependencies:
       - target: TerrainStudioKit
-      - target: CompanionFormat
+      - target: TerrainStudioCompanionFormat
+      - target: TerrainStudioCompanionLink
+      - target: TerrainStudioCaptureTransfer
       - target: TerrainStudioCLI
         embed: true
         codeSign: true
@@ -66,7 +68,7 @@ targets:
         PRODUCT_NAME: "Terrain Studio"
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit"
+        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit -module-alias CompanionFormat=TerrainStudioCompanionFormat -module-alias CompanionLink=TerrainStudioCompanionLink -module-alias CaptureTransfer=TerrainStudioCaptureTransfer"
     scheme:
       testTargets: [TerrainStudioTests]
       gatherCoverageData: false
@@ -76,15 +78,16 @@ targets:
     sources:
       - path: Sources/Kit
     dependencies:
-      - target: CompanionFormat
+      - target: TerrainStudioCompanionFormat
         link: false
     settings:
       base:
+        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias CompanionFormat=TerrainStudioCompanionFormat"
         SKIP_INSTALL: YES
         PRODUCT_MODULE_NAME: TerrainStudioKit
         DEFINES_MODULE: YES
         SWIFT_INSTALL_OBJC_HEADER: NO
-  CompanionFormat:
+  TerrainStudioCompanionFormat:
     type: library.static
     platform: macOS
     sources:
@@ -92,7 +95,33 @@ targets:
     settings:
       base:
         SKIP_INSTALL: YES
-        PRODUCT_MODULE_NAME: CompanionFormat
+        PRODUCT_MODULE_NAME: TerrainStudioCompanionFormat
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  TerrainStudioCompanionLink:
+    type: library.static
+    platform: macOS
+    sources: [Sources/CompanionLink]
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        PRODUCT_MODULE_NAME: TerrainStudioCompanionLink
+        DEFINES_MODULE: YES
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  TerrainStudioCaptureTransfer:
+    type: library.static
+    platform: macOS
+    sources: [Sources/CaptureTransfer]
+    dependencies:
+      - target: TerrainStudioCompanionFormat
+        link: false
+      - target: TerrainStudioCompanionLink
+        link: false
+    settings:
+      base:
+        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias CompanionFormat=TerrainStudioCompanionFormat -module-alias CompanionLink=TerrainStudioCompanionLink"
+        SKIP_INSTALL: YES
+        PRODUCT_MODULE_NAME: TerrainStudioCaptureTransfer
+        DEFINES_MODULE: YES
         SWIFT_INSTALL_OBJC_HEADER: NO
   TerrainStudioCLI:
     type: tool
@@ -101,7 +130,7 @@ targets:
     sources: [Sources/CLI]
     dependencies:
       - target: TerrainStudioKit
-      - target: CompanionFormat
+      - target: TerrainStudioCompanionFormat
     settings:
       base:
         PRODUCT_NAME: "terrain-studio"
@@ -109,7 +138,7 @@ targets:
         SKIP_INSTALL: YES
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
-        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit"
+        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit -module-alias CompanionFormat=TerrainStudioCompanionFormat"
     scheme:
       commandLineArguments:
         '--help': true
@@ -118,16 +147,18 @@ targets:
   TerrainStudioTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [Tests/KitTests, Tests/CompanionFormatTests]
+    sources: [Tests/KitTests, Tests/CompanionFormatTests, Tests/CompanionLinkTests]
     dependencies:
       - target: TerrainStudioKit
-      - target: CompanionFormat
+      - target: TerrainStudioCompanionFormat
+      - target: TerrainStudioCompanionLink
+      - target: TerrainStudioCaptureTransfer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.theisegoria.terrainstudio.tests
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
-        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit"
+        OTHER_SWIFT_FLAGS: "$(inherited) -module-alias StudioKit=TerrainStudioKit -module-alias CompanionFormat=TerrainStudioCompanionFormat -module-alias CompanionLink=TerrainStudioCompanionLink -module-alias CaptureTransfer=TerrainStudioCaptureTransfer"
     scheme:
       testTargets: [TerrainStudioTests]
       gatherCoverageData: true

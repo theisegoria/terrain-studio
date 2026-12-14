@@ -174,8 +174,8 @@ public enum CaptureBundle {
             guard safe(file.path), seen.insert(file.path.lowercased()).inserted, file.bytes >= 0 else {
                 throw CaptureError("The capture lists an unsafe or repeated file path.")
             }
+            guard file.bytes <= maximumBytes - total else { throw CaptureError("The capture is larger than 1 GiB.") }
             total += file.bytes
-            guard total <= maximumBytes else { throw CaptureError("The capture is larger than 1 GiB.") }
             let url = bundle.appendingPathComponent(file.path)
             guard let actual = try? regularFile(url) else {
                 throw CaptureError("The capture is missing \(file.path).")

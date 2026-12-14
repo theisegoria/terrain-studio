@@ -61,10 +61,21 @@ final class GroundScanUITests: XCTestCase {
         app.buttons["done"].tap()
 
         app.tabBars.buttons["Library"].tap()
+        let macs = app.descendants(matching: .any)["macs"].firstMatch
+        XCTAssertTrue(macs.waitForExistence(timeout: 10))
+        macs.tap()
+        XCTAssertTrue(app.buttons["scan-pairing-code"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
         let row = app.descendants(matching: .any)["scanRow"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(app.buttons["send"].waitForExistence(timeout: 10))
+        let localSend = app.descendants(matching: .any)["local-send"].firstMatch
+        XCTAssertTrue(localSend.waitForExistence(timeout: 10))
+        localSend.tap()
+        XCTAssertTrue(app.buttons["send-to-mac"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["send-to-mac"].isEnabled)
+        app.navigationBars.buttons.firstMatch.tap()
         let puddles = app.buttons["puddles"]
         XCTAssertTrue(puddles.label.contains("Mark puddles"))
         puddles.tap()

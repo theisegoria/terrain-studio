@@ -62,6 +62,7 @@ struct LaunchOptions {
 
 @main
 struct GroundScanApp: App {
+    @State private var link = PhoneLink()
     @State private var store: ScanStore
     @State private var settings = ScanSettings()
     @AppStorage("firstRunDone") private var firstRunDone = false
@@ -93,6 +94,7 @@ struct GroundScanApp: App {
                     FirstRunView { firstRunDone = true }
                 }
             }
+            .environment(link)
             .environment(store)
             .environment(settings)
         }
@@ -112,7 +114,7 @@ struct FirstRunView: View {
                 section("What it records",
                         "Depth from the LiDAR scanner, the phone's position as you move, and, if you leave colour on, the colour of the ground. It builds a height map from these. Photos and video are not saved.")
                 section("Where it goes",
-                        "Scans stay in this app's Documents folder on this phone, locked while the phone is locked. A scan leaves the phone only when you share it yourself, with AirDrop or Files.")
+                        "Scans stay in this app's Documents folder on this phone, locked while the phone is locked. You can share a scan through AirDrop or Files, or send one to a Mac you pair.")
                 section("Privacy",
                         "No location is recorded and GPS is never used. There are no accounts, no analytics and no network calls. A scan's north is the way you faced at the start, not true north.")
                 VStack(alignment: .leading, spacing: 8) {
@@ -243,6 +245,9 @@ struct SettingsView: View {
                         Text(String(format: "%.2f m square", Double($0 - 1) * ScanSettings.patchCellM)).tag($0)
                     }
                 }
+            }
+            Section("Transfer") {
+                NavigationLink("Macs") { MacsScreen() }
             }
             Section("Storage") {
                 LabeledContent("Used on this phone", value: ByteCountFormatter.string(fromByteCount: Int64(bytesUsed), countStyle: .file))

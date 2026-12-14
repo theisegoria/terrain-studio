@@ -72,9 +72,14 @@ reports, and the coverage percentage.
 
 ## Mac link
 
-| # | Check | Expected | Result |
+| # | Check | How | Result |
 | --- | --- | --- | --- |
-| 33 | Send a scan to Terrain Studio over the local network | Not built yet: the shared CompanionLink code this depends on was not available. Files and AirDrop are the hand-off | Unverified |
+| 33 | Scan Pairing Code shows the right Mac and asks for local network access. | Open File → Pair iPhone in Terrain Studio, then Library → Macs → Scan Pairing Code on the same Wi-Fi. | Unverified |
+| 34 | Exactly one approved capture arrives. | Choose Send to Mac. Match its identifier and size on the Mac, accept once, then open File → Import Received Capture and import a field scan. | Unverified |
+| 35 | Decline, timeout or disconnect makes no new capture available. | Try each with a fresh code and a new capture. Check the inbox in Finder. | Unverified |
+| 36 | Forget Mac removes the remembered Mac and disables delivery. | Forget it in Settings → Macs, then reopen the app. Pair again to send. | Unverified |
+| 37 | An expired code or code for a different studio is refused. | Scan a code after five minutes, then one from another studio. | Unverified |
+| 38 | Denied permissions leave Share usable. | Deny camera access or local network access, then share an existing capture with Files. | Unverified |
 
 ## Session records
 
