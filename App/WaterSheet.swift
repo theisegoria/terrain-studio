@@ -64,7 +64,7 @@ struct GridOriginControls: View {
 }
 
 private enum WaterAction: Sendable {
-    case restart, select, cut(Int), advance, resume(URL)
+    case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates
 }
 
 /// All edits, reads and exports are serialized on the same owner of the C state.
@@ -73,7 +73,9 @@ private actor WaterWorker {
 
     func apply(_ action:WaterAction,project:Project,rain:Int,x:Int,z:Int) throws -> WaterFrame {
         if case .restart = action {
-            session = try WaterSession(project:project,rainMM:rain)
+            let next = try WaterSession(project:project,rainMM:rain)
+            try next.setCellRates(session?.cellRates ?? [])
+            session = next
         }
         if case .resume(let url) = action {
             // A rejected file leaves the current session in place.
@@ -83,6 +85,9 @@ private actor WaterWorker {
         switch action {
         case .cut(let amount): try session.dig(x:x,z:z,centimetres:amount)
         case .advance: try session.step()
+        case .rates(let cell):
+            try session.setCellRates(session.cellRates.filter { $0.id != cell.id } + [cell])
+        case .clearRates: try session.setCellRates([])
         case .restart,.select,.resume: break
         }
         return try session.frame(x:x,z:z)
@@ -114,6 +119,7 @@ struct WaterSheet: View {
     @State private var message: String?
     @State private var saved = false
     @State private var savedSession = false
+    @State private var editingRates: WaterCellRates?
 
     init(project: Project) {
         self.project = project
@@ -152,7 +158,7 @@ struct WaterSheet: View {
             }
             if let message { Text(message).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
         }
-        .padding(24).frame(width:680)
+        .padding(24).frame(width:724)
         .interactiveDismissDisabled(busy)
         .task { await apply(.restart) }
         .task(id:running) {
@@ -171,6 +177,14 @@ struct WaterSheet: View {
                 if let preview {
                     Image(decorative:preview,scale:1).resizable().interpolation(.none)
                 }
+                Canvas { context, _ in
+                    for site in frame.ledger.cellRates ?? [] {
+                        let point = CGPoint(x: CGFloat(site.x)/edge*side, y: CGFloat(site.z)/edge*side)
+                        let dot = Path(ellipseIn: CGRect(x: point.x-4, y: point.y-4, width: 8, height: 8))
+                        context.fill(dot, with: .color(.purple))
+                        context.stroke(dot, with: .color(.white), lineWidth: 1)
+                    }
+                }.allowsHitTesting(false)
                 Circle().stroke(.white,lineWidth:2).shadow(radius:2)
                     .frame(width:13,height:13)
                     .position(x:CGFloat(x)/edge*side,y:CGFloat(z)/edge*side)
@@ -184,6 +198,7 @@ struct WaterSheet: View {
             .accessibilityLabel("Water and protected areas")
             Text("Blue water · amber exclusion · green support · red cut")
                 .font(.caption).foregroundStyle(.secondary)
+            sourceControls(frame)
             if let p = frame.coordinate {
                 Text(verbatim:String(format:"E %.2f   N %.2f   Y %.2f m",p.x,p.z,p.y))
                     .font(.caption.monospacedDigit()).textSelection(.enabled)
@@ -194,6 +209,45 @@ struct WaterSheet: View {
                     .accessibilityLabel("Latitude and longitude")
             }
         }.frame(width:side,alignment:.leading)
+    }
+
+    @ViewBuilder private func sourceControls(_ frame: WaterFrame) -> some View {
+        let cells = frame.ledger.cellRates ?? []
+        let selected = cells.first { $0.x == x && $0.z == z }
+        let editable = frame.ledger.ticks == 0 && frame.ledger.rainMM == rain
+        HStack {
+            Button("Cell rates…") {
+                editingRates = selected ?? WaterCellRates(x: x, z: z)
+            }
+            .disabled(!editable)
+            .popover(item: $editingRates) { site in
+                WaterRateEditor(site: site, width: frame.width, rain: rain) { changed in
+                    editingRates = nil
+                    Task { await apply(.rates(changed)) }
+                }
+            }
+            if !cells.isEmpty {
+                Menu {
+                    ForEach(cells) { cell in
+                        Button("X \(cell.x) · Z \(cell.z)") { select(cell.x, cell.z) }
+                    }
+                    Divider()
+                    Button("Clear cell rates", role: .destructive) { Task { await apply(.clearRates) } }
+                        .disabled(!editable)
+                } label: {
+                    Label("Local rates (\(cells.count))", systemImage: "circle.fill")
+                        .foregroundStyle(.purple)
+                }
+            }
+        }.disabled(busy || running)
+        if let selected {
+            Text("Rain \(selected.rainMM ?? frame.ledger.rainMM) · spring \(selected.springMM) · inflow \(selected.inflowMM) · evaporation \(selected.evaporationMM) mm/tick")
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+        }
+        if !editable {
+            Text("Reset keeps local rates and unlocks editing.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func controls(_ frame:WaterFrame) -> some View {
@@ -229,6 +283,8 @@ struct WaterSheet: View {
             }.disabled(busy || running)
             Divider()
             LabeledContent("Water",value:"\(ledger.waterL) L")
+            LabeledContent("Supplied",value:"\(ledger.suppliedWaterL) L")
+            LabeledContent("Evaporated",value:"\(ledger.evaporatedWaterL) L")
             LabeledContent("Drained",value:"\(ledger.drainedWaterL) L")
             LabeledContent("Excavated",value:"\(ledger.excavatedL) L")
             LabeledContent("Displaced",value:"\(ledger.displacedInstances) / \(ledger.initialInstances)")
@@ -310,5 +366,70 @@ struct WaterSheet: View {
                 saved = true
             } catch { message = error.localizedDescription }
         }
+    }
+}
+
+/// Edit a single cell without changing the live simulation until Apply.
+private struct WaterRateEditor: View {
+    let site: WaterCellRates
+    let width, rain: Int
+    let commit: (WaterCellRates) -> Void
+    @State private var spring: String
+    @State private var evaporation: String
+    @State private var inflow: String
+    @State private var localRain: String
+    @State private var overrideRain: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(site: WaterCellRates, width: Int, rain: Int, commit: @escaping (WaterCellRates) -> Void) {
+        self.site = site
+        self.width = width
+        self.rain = rain
+        self.commit = commit
+        _spring = State(initialValue: String(site.springMM))
+        _evaporation = State(initialValue: String(site.evaporationMM))
+        _inflow = State(initialValue: String(site.inflowMM))
+        _localRain = State(initialValue: String(site.rainMM ?? rain))
+        _overrideRain = State(initialValue: site.rainMM != nil)
+    }
+
+    private var draft: WaterCellRates? {
+        guard let s = UInt16(spring), let e = UInt16(evaporation), let i = UInt16(inflow),
+              let r = overrideRain ? UInt16(localRain) : UInt16(rain), r <= 10 else { return nil }
+        var rates = WaterCellRates(x: site.x, z: site.z)
+        rates.springMM = Int(s)
+        rates.evaporationMM = Int(e)
+        rates.inflowMM = Int(i)
+        rates.rainMM = overrideRain ? Int(r) : nil
+        return rates
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Cell rates at X \(site.x), Z \(site.z)").font(.headline)
+            Text("Use whole millimetres per tick. One millimetre here is one litre every 50 ms.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Form {
+                TextField("Spring", text: $spring)
+                TextField("Evaporation limit", text: $evaporation)
+                if site.isEdge(width: width) {
+                    TextField("River inflow", text: $inflow)
+                } else {
+                    Text("Select an edge for river inflow.").foregroundStyle(.secondary)
+                }
+                Toggle("Override rain", isOn: $overrideRain)
+                if overrideRain { TextField("Rain at this cell", text: $localRain) }
+            }
+            if draft == nil {
+                Text("Use 0–10 for rain and 0–65535 for other rates.").foregroundStyle(.red)
+            }
+            HStack {
+                Button("Clear") { commit(WaterCellRates(x: site.x, z: site.z)) }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") { if let draft { commit(draft) } }
+                    .keyboardShortcut(.defaultAction).disabled(draft == nil)
+            }
+        }.padding(18).frame(width: 334)
     }
 }

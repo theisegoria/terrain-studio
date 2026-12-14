@@ -42,7 +42,43 @@ The crater and beach families met the original one-quantum target of 10 mm. The 
 
 The relief family uses a four-neighbour flood fill, the connectivity of the pipes. `terrain_hydro::solve` spills across diagonals. Its level was lower on 4,214 of 15,376 cell comparisons, by up to 330 mm, and settled lakes stood up to 287 mm above it. A session seeded from the steady solve can therefore hold more water in a pit with a diagonal outlet than the drainage rasters show. The tests allow each measured limit to worsen by 20% and pin the six final-state hashes. These fixtures use synthetic ground. They do not establish physical accuracy or agreement on a surveyed basin.
 
-The app and CLI replay up to 120 ticks from steady-state seeds with optional uniform rain. Use the host API for continuous play, local sources and evaporation. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only. A [session file](#save-and-resume-a-session) preserves the whole state.
+The app and CLI replay up to 120 ticks from steady-state seeds with uniform rain and optional local rates. Use the host API for continuous play or changing rates during a run. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only. A [session file](#save-and-resume-a-session) preserves the whole state.
+
+## Local sources and sinks
+
+In **Hydrology solve → Dig and flow**, set the uniform rain and choose **Reset**. Select the sample with the map or X and Z controls. Choose **Cell rates…**, set the desired amounts and choose **Apply**. Purple dots mark edited cells. **Local rates** lists their coordinates, including on a downsampled preview. **Clear** restores the selected cell to uniform rain. **Clear cell rates** removes all overrides. Rates are fixed once the first tick starts. **Reset** clears the water changes and digs, retains the configured rates and unlocks editing. Save the session before resetting if you need to continue it.
+
+Each option takes `x,z,mm`. Coordinates are zero-based samples from the north-west corner. Amounts are whole millimetres per 50 ms tick. Over a one-square-metre cell, 1 mm is 1 L.
+
+| Flag | Range | Effect |
+| --- | ---: | --- |
+| `--rain-at` | 0–10 | Replaces the uniform rain at the cell. Set it to zero to shelter a cell. |
+| `--spring` | 0–65535 | Adds water locally, including on interior cells. |
+| `--inflow` | 0–65535 | Adds river water at a perimeter cell. |
+| `--evaporate` | 0–65535 | Removes up to this much water after flow and supply. A dry cell loses nothing. |
+
+Combine different rates at one cell or repeat a flag at different cells. A duplicate value for the same flag and cell is rejected. A rain override equal to the uniform rate is redundant and is removed. A step exceeding 65,535 mm of depth fails without advancing the session. The ledger reports actual evaporation, which can be lower than its configured limit.
+
+Try this from the folder containing `Examples` with `terrain-studio` on your PATH.
+
+```sh
+base=${TMPDIR:-/tmp}
+out=$(mktemp -d "${base%/}/River.XXXXXXXX") && (
+  set -e
+  project=Examples/Sample.terrainproject
+  terrain-studio simulate "$project" --ticks 12 --rain-mm 1 \
+    --spring 110,128,35 --evaporate 110,128,3 --rain-at 110,128,0 \
+    --inflow 0,128,6 --dig 4,110,128,15 --save-session "$out/Half.terrainsession"
+  terrain-studio simulate "$project" --ticks 24 --resume "$out/Half.terrainsession" \
+    --out "$out/River.terrain" --save-session "$out/End.terrainsession"
+  terrain-studio water-check "$out/River.terrain"
+  echo "$out"
+)
+```
+
+Run [check_cell_rates.sh](../Examples/Water/check_cell_rates.sh) with the path to the CLI to reproduce the checks. The script compares a continuous run against the resumed snapshot, ledger and session. It compiles [cell_rates.c](../Examples/Water/cell_rates.c) three ways and advances the first checkpoint to the second with the C99 runtime. Use two checkpoints from the same project with no additional digs between them.
+
+On 15 December 2026, the 257² example supplied 1,586,136 L, evaporated 72 L, drained 61 L through the cut and ended with 8,531,153 L. From tick 12 through tick 24, the host verified the balance at every tick and reproduced all 1,849,440 bytes of the water record at `-O0`, `-O2` and with AddressSanitizer and UndefinedBehaviorSanitizer. This checks repeatability on generated terrain. Water transport on a surveyed site still needs calibration.
 
 ## Replay a cut on a centimetre map
 
@@ -105,7 +141,7 @@ diff -r Cut.terrain Resumed.terrain
 | Offset | Field |
 |---:|---|
 | 0 | `TERRSESS` |
-| 8 | Version 1, unsigned 32-bit |
+| 8 | Version 1 for uniform rain or 2 for local rates, unsigned 32-bit |
 | 12 | Side, rain in millimetres per tick, digs, initial instances, displaced instances, unsigned 32-bit each |
 | 32 | Initial water and excavated ground in litres, unsigned 64-bit each |
 | 48 | SHA-256 of the project |
@@ -113,6 +149,8 @@ diff -r Cut.terrain Resumed.terrain
 | end | IEEE CRC-32 of every preceding byte, unsigned 32-bit |
 
 The hash covers the project's canonical JSON without its name, the `overlay.` display values and the three authoring water controls. Any other change to the project refuses the session. On resume the tool rebuilds the source ground, exclusions and scatter from the project, then checks the record against them. Ground may only be lower than its source and only outside exclusions. Soil and sediment are recomputed from the total cut. The rates, supplied water, excavated volume, dig count, displaced count and water balance must all agree. The 120-tick limit counts ticks before and after the pause. The file holds the state and no edit history. It records local grid data only and no file paths.
+
+Version 2 uses the same 80-byte header and the same embedded `HWS1` record. Rates are restored from the per-cell entries in that record. At least one cell must differ from the uniform default in version 2. Version 1 rejects such differences and keeps its original layout and bytes for uniform sessions. The CLI rejects local rate flags together with `--resume`. The [snapshot manifest](BUNDLE_FORMAT.md#local-water-rates) lists the rates separately for host inspection.
 
 On the 257² example, stopping at tick 12 and resuming to tick 24 reproduced all 21 files of the uninterrupted `Cut.terrain` byte for byte. The session file was 1,849,524 bytes. On a 65² fixture with a protected area, a cave footprint and scatter, pauses at ticks 0, 1, 3, 6, 7, 10 and 12 of 12 each reproduced every exported file and the final session file. So did a run in three segments that divided the cuts of one tick between two commands. The portable test resumed 60 seeded runs with springs, evaporation, edge inflow and digs. It compared depths, pipes, rates, bounds, counters and ground over 6,532 later ticks in unoptimised, optimised and sanitised builds. Flipping a bit in each of the 1,076 bytes of a small record made every load fail.
 

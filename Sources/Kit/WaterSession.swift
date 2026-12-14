@@ -2,20 +2,72 @@ import CryptoKit
 import Foundation
 internal import TerrainWater
 
+/// Fixed millimetres per 50 ms tick at one 1 m² sample. A missing rain
+/// override inherits the session's uniform rate. One millimetre is one litre.
+public struct WaterCellRates: Codable, Sendable, Equatable, Identifiable {
+    public let x, z: Int
+    public var springMM: Int = 0
+    public var evaporationMM: Int = 0
+    public var inflowMM: Int = 0
+    public var rainMM: Int?
+    public var id: SIMD2<Int> { SIMD2(x,z) }
+
+    public init(x: Int, z: Int) { self.x = x; self.z = z }
+
+    public func isEdge(width: Int) -> Bool {
+        x == 0 || z == 0 || x == width-1 || z == width-1
+    }
+
+    fileprivate func checked(width: Int, rain: Int) throws -> WaterCellRates? {
+        guard (0..<width).contains(x), (0..<width).contains(z),
+              (0...10).contains(rainMM ?? rain),
+              [springMM, evaporationMM, inflowMM].allSatisfy({ (0...65535).contains($0) }) else {
+            throw StudioError("Choose a cell inside the grid. Use 0–10 mm of rain and 0–65535 mm for each local rate.")
+        }
+        guard inflowMM == 0 || isEdge(width: width) else {
+            throw StudioError("River inflow must enter at a map edge.")
+        }
+        var normalized = self
+        if rainMM == rain { normalized.rainMM = nil }
+        return normalized.rainMM == nil && springMM == 0 && evaporationMM == 0 && inflowMM == 0 ? nil : normalized
+    }
+
+    /// Check the sparse list before multiplying untrusted quantities. Supply
+    /// is exact. Evaporation is capped each tick by water at the selected cell.
+    fileprivate static func totals(_ list: [WaterCellRates], width: Int, rain: Int, ticks: Int) throws
+        -> (supplied: UInt64, lossLimit: UInt64) {
+        guard (2...4097).contains(width), (0...10).contains(rain), (0...120).contains(ticks),
+              list.count <= width*width else { throw StudioError("Invalid water rates or tick count.") }
+        var last = -1, supply = width*width*rain, evaporation = 0
+        for site in list {
+            guard try site.checked(width: width, rain: rain) == site, site.z*width+site.x > last else {
+                throw StudioError("Local water rates must be unique, in row order and different from the default.")
+            }
+            last = site.z*width+site.x
+            supply += (site.rainMM ?? rain) - rain + site.springMM + site.inflowMM
+            evaporation += site.evaporationMM
+        }
+        return (UInt64(supply)*UInt64(ticks), UInt64(evaporation)*UInt64(ticks))
+    }
+}
+
 /// Quantities are cumulative since the tick-zero drainage seed.
 public struct WaterLedger: Codable, Sendable, Equatable {
     public let ticks, rainMM: Int
     public let initialWaterL, suppliedWaterL, drainedWaterL, evaporatedWaterL, waterL, excavatedL: UInt64
     public let digs, initialInstances, displacedInstances: Int
+    /// Omitted for uniform rain so earlier snapshots keep their original bytes.
+    public let cellRates: [WaterCellRates]?
 
     /// Validate untrusted metadata with bounded operands before doing arithmetic.
     func validate(bytes:Data,width:Int,expectedTicks:Int,instanceCount:Int) throws {
+        let rates = try WaterCellRates.totals(cellRates ?? [], width: width, rain: rainMM, ticks: ticks)
         let limit = UInt64(width*width)*65535
         guard ticks == expectedTicks, (0...10).contains(rainMM),
               initialWaterL <= limit, waterL <= limit,
-              suppliedWaterL == UInt64(width*width)*UInt64(ticks*rainMM),
-              evaporatedWaterL == 0, drainedWaterL <= initialWaterL+suppliedWaterL,
-              initialWaterL+suppliedWaterL-drainedWaterL == waterL,
+              suppliedWaterL == rates.supplied, evaporatedWaterL <= rates.lossLimit,
+              drainedWaterL <= initialWaterL+suppliedWaterL,
+              initialWaterL+suppliedWaterL-drainedWaterL == waterL+evaporatedWaterL,
               (0...512).contains(digs), drainedWaterL <= UInt64(digs)*65535,
               excavatedL.isMultiple(of:10), (UInt64(digs)*10...UInt64(digs)*655350).contains(excavatedL),
               (0...1_000_000).contains(initialInstances), (0...initialInstances).contains(displacedInstances),
@@ -47,6 +99,7 @@ public final class WaterSession {
     private let stack: VolumeStack?
     private let plants: [ScatterResult]
     private let rain: Int
+    public private(set) var cellRates = [WaterCellRates]()
     private let blocked: [Bool]
     private var state = hydro_water_state()
     private(set) var ground, soil, sediment: [UInt16]
@@ -75,7 +128,8 @@ public final class WaterSession {
         func field(_ offset: Int,_ count: Int) -> UInt64 {
             (0..<count).reduce(UInt64(0)) { $0 | UInt64(bytes[offset+$1]) << UInt64(8*$1) }
         }
-        guard field(8,4) == 1 else { throw StudioError("This water session needs a newer version of Terrain Studio.") }
+        let version = field(8,4)
+        guard version == 1 || version == 2 else { throw StudioError("This water session needs a newer version of Terrain Studio.") }
         guard field(bytes.count-4,4) == UInt64(TransientWater.checksum(Data(data.dropLast(4)))) else {
             throw StudioError("The water session is damaged.")
         }
@@ -86,7 +140,8 @@ public final class WaterSession {
         try self.init(project:project,rainMM:Int(field(16,4)),record:data.subdata(in:Self.headerBytes..<data.count-4))
         // restore() leaves the number of cut cells in digs. Every dig removed at least one centimetre.
         let count = field(20,4)
-        guard field(12,4) == UInt64(source.n), UInt64(digs) <= count, count <= 512, count <= excavated/10,
+        guard version == (cellRates.isEmpty ? 1 : 2),
+              field(12,4) == UInt64(source.n), UInt64(digs) <= count, count <= 512, count <= excavated/10,
               field(24,4) == UInt64(initialCount), field(28,4) == UInt64(displaced), field(32,8) == initial,
               field(40,8) == excavated else {
             throw StudioError("The water session does not match its project.")
@@ -151,19 +206,33 @@ public final class WaterSession {
         let n = source.n
         var heights = [UInt16](repeating:0,count:n*n)
         let loaded = record.withUnsafeBytes { raw in
-            hydro_water_load(&state,&heights,raw.bindMemory(to:UInt8.self).baseAddress,raw.count)
+            let input = raw.bindMemory(to:UInt8.self).baseAddress
+            guard hydro_water_saved_side(input,raw.count) == Int32(n) else { return Int32(0) }
+            return hydro_water_load(&state,&heights,input,raw.count)
         }
-        guard loaded != 0, Int(state.side) == n, state.ticks <= 120, state.evaporated == 0,
-              state.added == UInt64(n*n)*UInt64(rain)*state.ticks else {
+        guard loaded != 0, Int(state.side) == n, state.ticks <= 120, state.removed <= 512*65535 else {
             throw StudioError("The water session does not match its project.")
         }
         var cells = 0, centimetres: UInt64 = 0
         for i in heights.indices {
             if i%16384 == 0 { try Task.checkCancellation() }
             let r = state.rates[i]
-            guard heights[i] <= source.height[i], heights[i] == source.height[i] || !blocked[i],
-                  Int(r.rain) == rain, r.spring == 0, r.evaporation == 0, r.inflow == 0 else {
+            guard heights[i] <= source.height[i], heights[i] == source.height[i] || !blocked[i] else {
                 throw StudioError("The water session does not match its project.")
+            }
+            if r.rain != 0 || r.spring != 0 || r.evaporation != 0 || r.inflow != 0 {
+                let x = Int32(i%n), z = Int32(i/n), active = state.active
+                guard x >= active.x0, x < active.x1, z >= active.z0, z < active.z1 else {
+                    throw StudioError("A water source or sink lies outside the saved active region.")
+                }
+            }
+            if Int(r.rain) != rain || r.spring != 0 || r.evaporation != 0 || r.inflow != 0 {
+                var site = WaterCellRates(x: i%n, z: i/n)
+                site.rainMM = Int(r.rain) == rain ? nil : Int(r.rain)
+                site.springMM = Int(r.spring)
+                site.evaporationMM = Int(r.evaporation)
+                site.inflowMM = Int(r.inflow)
+                cellRates.append(site)
             }
             let cut = source.height[i]-heights[i]
             guard cut > 0 else { continue }
@@ -192,7 +261,7 @@ public final class WaterSession {
         }
         var data = Self.magic
         func put(_ value: UInt64,_ count: Int) { for i in 0..<count { data.append(UInt8(truncatingIfNeeded:value >> UInt64(8*i))) } }
-        put(1,4)
+        put(cellRates.isEmpty ? 1 : 2,4)
         put(UInt64(source.n),4)
         put(UInt64(rain),4)
         put(UInt64(digs),4)
@@ -269,23 +338,59 @@ public final class WaterSession {
         return Int(cut)
     }
 
+    /// Replace local sources and sinks before the first tick. Keeping rates
+    /// fixed for a run makes its water supply independently checkable on load.
+    public func setCellRates(_ sites: [WaterCellRates]) throws {
+        guard state.ticks == 0 else { throw StudioError("Reset before editing water sources and sinks.") }
+        let width = source.n
+        var seen = Set<SIMD2<Int>>()
+        var next = [WaterCellRates]()
+        for site in sites {
+            guard seen.insert(site.id).inserted else { throw StudioError("Give one rate set per cell.") }
+            if let value = try site.checked(width: width, rain: rain) { next.append(value) }
+        }
+        next.sort { $0.z == $1.z ? $0.x < $1.x : $0.z < $1.z }
+        // All coordinates, widths, edge inflows and integer rates are valid
+        // before the first C mutation. Clearing a site restores uniform rain.
+        let defaults = hydro_rates(rain: UInt16(rain), spring: 0, evaporation: 0, inflow: 0)
+        for old in cellRates {
+            _ = hydro_water_source(&state, Int32(old.z*width+old.x), defaults)
+        }
+        if !cellRates.isEmpty && rain == 0 {
+            // Remove stale marks if the user moved or cleared a source.
+            state.active = hydro_water_auto()
+            for i in ground.indices where state.depth[i] > 0 || ground[i] != source.height[i] {
+                hydro_mark(&state.active, Int32(i%width), Int32(i/width))
+            }
+        }
+        for site in next {
+            let rates = hydro_rates(rain: UInt16(site.rainMM ?? rain), spring: UInt16(site.springMM),
+                                    evaporation: UInt16(site.evaporationMM), inflow: UInt16(site.inflowMM))
+            _ = hydro_water_source(&state, Int32(site.z*width+site.x), rates)
+        }
+        cellRates = next
+    }
+
     public func step() throws {
         guard state.ticks < 120 else { throw StudioError("The preview has reached 120 ticks. Reset to start again.") }
         try Task.checkCancellation()
         guard hydro_water_step(&state,ground,hydro_water_auto()) != 0 else {
-            throw StudioError("Water exceeds 65.535 m. Reduce rainfall or stop earlier.")
+            throw StudioError("Water exceeds 65.535 m. Reduce the water supply or stop earlier.")
         }
         _ = try ledger()
     }
 
     public func ledger() throws -> WaterLedger {
         let current = hydro_water_total(&state)
-        guard current+state.removed+state.evaporated == initial+state.added else {
+        let limits = try WaterCellRates.totals(cellRates, width: source.n, rain: rain, ticks: Int(state.ticks))
+        guard state.added == limits.supplied, state.evaporated <= limits.lossLimit,
+              current+state.removed+state.evaporated == initial+state.added else {
             throw StudioError("The water balance failed.")
         }
         return WaterLedger(ticks:Int(state.ticks),rainMM:rain,initialWaterL:initial,suppliedWaterL:state.added,
             drainedWaterL:state.removed,evaporatedWaterL:state.evaporated,waterL:current,excavatedL:excavated,
-            digs:digs,initialInstances:initialCount,displacedInstances:displaced)
+            digs:digs,initialInstances:initialCount,displacedInstances:displaced,
+            cellRates:cellRates.isEmpty ? nil : cellRates)
     }
 
     public func frame(x: Int,z: Int) throws -> WaterFrame {
@@ -334,6 +439,8 @@ public final class WaterSession {
         guard args.count >= 6, args.count.isMultiple(of:2) else { throw StudioError(Engine.help) }
         let p = try Project.read(Data(contentsOf:URL(fileURLWithPath:args[1])))
         var ticks: Int?, destination: URL?, rain: Int?, resume: URL?, session: URL?
+        var rates = [SIMD2<Int>: WaterCellRates]()
+        var specified = [String: Set<SIMD2<Int>>]()
         // Each cut is addressed by sample or by projected metres, in argument order.
         var operations = [(tick:Int,cell:(Int,Int)?,metres:(Double,Double)?,cut:Int)]()
         for i in stride(from:2,to:args.count,by:2) {
@@ -345,6 +452,22 @@ public final class WaterSession {
             case "--rain-mm" where rain == nil:
                 guard let r = Int(value), (0...10).contains(r) else { throw StudioError(Engine.help) }
                 rain = r
+            case "--spring", "--evaporate", "--inflow", "--rain-at":
+                let fields = value.split(separator:",",omittingEmptySubsequences:false)
+                guard fields.count == 3, let x = Int(fields[0]), let z = Int(fields[1]),
+                      let amount = Int(fields[2]) else { throw StudioError(Engine.help) }
+                let cell = SIMD2(x,z)
+                guard specified[args[i], default: []].insert(cell).inserted else {
+                    throw StudioError("Each cell may have only one value for \(args[i]).")
+                }
+                var site = rates[cell] ?? WaterCellRates(x:x,z:z)
+                switch args[i] {
+                case "--spring": site.springMM = amount
+                case "--evaporate": site.evaporationMM = amount
+                case "--inflow": site.inflowMM = amount
+                default: site.rainMM = amount
+                }
+                rates[cell] = site
             case "--out" where destination == nil:
                 guard !value.isEmpty, value.lowercased().hasSuffix(".terrain") else { throw StudioError(Engine.help) }
                 destination = URL(fileURLWithPath:value)
@@ -379,6 +502,7 @@ public final class WaterSession {
         }
         let water: WaterSession
         if let resume {
+            guard rates.isEmpty else { throw StudioError("Resume uses the saved cell rates. Start a new run to change them.") }
             water = try Self(project:p,resuming:Data(contentsOf:resume))
             let elapsed = try water.ledger()
             // Saved ticks and cuts are already part of the state. Later cuts keep their absolute ticks.
@@ -388,6 +512,7 @@ public final class WaterSession {
             }
         } else {
             water = try Self(project:p,rainMM:rain ?? Int(p["waterRain"]))
+            try water.setCellRates(Array(rates.values))
         }
         let start = try water.ledger().ticks
         var i = 0

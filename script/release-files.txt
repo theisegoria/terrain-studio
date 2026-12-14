@@ -9,6 +9,8 @@ Examples/Interop/check.cpp
 Examples/Interop/run.sh
 Examples/Sample.terrainproject
 Examples/ThreeCaves.json
+Examples/Water/cell_rates.c
+Examples/Water/check_cell_rates.sh
 Examples/Water/crater.c
 Examples/Water/resume.c
 Examples/receiver.c
@@ -31,8 +33,11 @@ docs/BUNDLE_FORMAT.md
 docs/Benchmarks.md
 docs/DEFORMATION_CONTRACT.md
 docs/Engine.md
+docs/PhoneLink.md
 docs/Release.md
 docs/Roadmap.md
 docs/STUDIOLINK.md
 docs/STUDIO_PROJECT.md
 docs/Version-0.2.md
+iOS/docs/DEVICE_CHECKS.md
+iOS/docs/FIXTURES.md

@@ -425,3 +425,154 @@ private func sameFiles(_ a: URL,_ b: URL,_ label: String) throws {
     try t.step()
     #expect(throws:Error.self) { try t.step() }
 }
+
+@Test func localWaterRatesMatchTheCLIAndResumeWithDigsScatterAndCaves() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    func file(_ name: String) -> URL { root.appendingPathComponent(name) }
+    let p = try bowlSource()
+    try p.encoded().write(to: file("Bowl.terrainproject"))
+    var spring = WaterCellRates(x: 20, z: 20)
+    spring.springMM = 70
+    spring.evaporationMM = 4
+    spring.rainMM = 0
+    var edge = WaterCellRates(x: 0, z: 18)
+    edge.inflowMM = 37
+    let s = try WaterSession(project: p, rainMM: 2)
+    try s.setCellRates([spring, edge])
+    #expect(s.cellRates == [edge, spring])
+    let start = try s.saved()
+    #expect(start[8] == 2)
+    #expect(try WaterSession(project: p, resuming: start).saved() == start)
+    let initial = try s.ledger().initialWaterL
+    for tick in 1...24 {
+        try s.step()
+        if tick == 5 { try s.dig(x: 20, z: 20, centimetres: 15) }
+        let l = try s.ledger()
+        #expect(l.suppliedWaterL == UInt64(tick * (65 * 65 * 2 - 2 + 70 + 37)))
+        #expect(l.evaporatedWaterL == UInt64(tick * 4))
+        #expect(l.waterL + l.drainedWaterL + l.evaporatedWaterL == initial + l.suppliedWaterL)
+    }
+    let expected = try s.ledger()
+    #expect(expected.drainedWaterL > 0 && expected.excavatedL == 150)
+    #expect(throws: StudioError.self) { try s.setCellRates([]) }
+    try s.export(to: file("Direct.terrain"))
+    let base = ["simulate",file("Bowl.terrainproject").path]
+    _ = try Engine.run(base + ["--ticks","12","--rain-mm","2","--inflow","0,18,37","--evaporate","20,20,4",
+                               "--spring","20,20,70","--rain-at","20,20,0","--dig","5,20,20,15",
+                               "--save-session",file("Half.terrainsession").path])
+    let resumed = base + ["--ticks","24","--resume",file("Half.terrainsession").path]
+    let line = try Engine.run(resumed + ["--out",file("Resumed.terrain").path,
+                                         "--save-session",file("End.terrainsession").path])
+    #expect(try JSONDecoder().decode(WaterLedger.self,from:Data(line.utf8)) == expected)
+    #expect(try Data(contentsOf:file("End.terrainsession")) == s.saved())
+    try sameFiles(file("Direct.terrain"), file("Resumed.terrain"), "Water rates")
+    for check in ["water-check","scatter-check","volume-check"] {
+        _ = try Engine.run([check,file("Resumed.terrain").path])
+    }
+    #expect(throws: Error.self) {
+        try Engine.run(resumed + ["--spring","0,0,1","--out",file("Changed.terrain").path])
+    }
+    print("Water rates · 24 ticks · supplied \(expected.suppliedWaterL) L · evaporated \(expected.evaporatedWaterL) L · drained \(expected.drainedWaterL) L · remaining \(expected.waterL) L")
+}
+
+@Test func localWaterRatesKeepLegacyBytesAndRejectInvalidEdits() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var p = try bowlSource()
+    p.volume = nil
+    p.scatterLayers = nil
+    let session = try WaterSession(project: p, rainMM: 0)
+    let uniform = try session.saved()
+    #expect(uniform[8] == 1)
+    let legacy = try JSONEncoder().encode(session.ledger())
+    #expect(!String(decoding: legacy,as: UTF8.self).contains("cellRates"))
+    var edge = WaterCellRates(x: 0, z: 64)
+    edge.inflowMM = 14
+    try session.setCellRates([edge])
+    let water = try session.saved()
+    var bad = WaterCellRates(x: 9,z: 1)
+    bad.inflowMM = 2
+    #expect(throws: StudioError.self) { try session.setCellRates([edge,bad]) }
+    #expect(throws: StudioError.self) { try session.setCellRates([edge,edge]) }
+    #expect(try session.saved() == water)
+    try session.setCellRates([])
+    #expect(try session.saved() == uniform)
+
+    let source = root.appendingPathComponent("Map.terrainproject")
+    try p.encoded().write(to: source)
+    let output = root.appendingPathComponent("Test.terrain")
+    for invalid in [["--inflow","8,8,12"], ["--spring","65,0,10"], ["--rain-at","0,0,11"],
+                    ["--evaporate","20,20,-1"], ["--spring","1,1,65536"], ["--spring","1,1,3","--spring","1,1,2"],
+                    ["--inflow","0,,2"], ["--spring","\(Int.max),0,1"]] {
+        #expect(throws: Error.self) {
+            try Engine.run(["simulate",source.path,"--ticks","1"] + invalid + ["--out",output.path])
+        }
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+    }
+
+    var rate = WaterCellRates(x: 20,z: 20)
+    rate.springMM = 65535
+    try session.setCellRates([rate])
+    let before = try session.saved()
+    #expect(throws: StudioError.self) { try session.step() }
+    #expect(try session.saved() == before)
+    rate.springMM = 0
+    rate.evaporationMM = 65535
+    try session.setCellRates([rate])
+    try session.step()
+    let ledger = try session.ledger()
+    #expect(ledger.evaporatedWaterL > 0 && ledger.evaporatedWaterL < 65535)
+    #expect(ledger.waterL + ledger.evaporatedWaterL == ledger.initialWaterL)
+    #expect(try session.frame(x: 20,z: 20).depthMM == 0)
+}
+
+@Test func localWaterRatesRejectInconsistentSnapshotsAndSessions() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let p = try bowlSource()
+    let water = try WaterSession(project: p, rainMM: 1)
+    var spring = WaterCellRates(x: 20, z: 20)
+    spring.springMM = 31
+    spring.evaporationMM = 8
+    try water.setCellRates([spring])
+    try water.step()
+    let output = root.appendingPathComponent("Field.terrain")
+    try water.export(to: output)
+    let url = output.appendingPathComponent("manifest.json")
+    var metadata = try #require(JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? [String:Any])
+    let original = try #require(metadata["simulation"] as? [String:Any])
+    let sites = try #require(original["cellRates"] as? [[String:Any]])
+    for field in ["springMM","evaporationMM","inflowMM","x","rainMM"] {
+        var modified = original, rates = sites
+        rates[0][field] = Int.max
+        modified["cellRates"] = rates
+        metadata["simulation"] = modified
+        try TerrainWriter.json(metadata,to:url)
+        #expect(throws: Error.self) { try Engine.run(["water-check",output.path]) }
+    }
+    var changed = original
+    changed["evaporatedWaterL"] = UInt64.max
+    metadata["simulation"] = changed
+    try TerrainWriter.json(metadata,to:url)
+    #expect(throws: Error.self) { try Engine.run(["water-check",output.path]) }
+
+    let record = try water.saved()
+    func resealed(_ offset: Int, _ value: UInt8) -> Data {
+        var bytes = record
+        bytes[offset] = value
+        func crc(_ range: Range<Int>) {
+            let value = TransientWater.checksum(bytes.subdata(in:range))
+            for i in 0..<4 { bytes[range.upperBound+i] = UInt8(truncatingIfNeeded:value >> UInt32(i*8)) }
+        }
+        crc(80..<bytes.count-8)
+        crc(0..<bytes.count-4)
+        return bytes
+    }
+    let rates = 80+64+65*65*20
+    let site = rates+8*(20*65+20)
+    for bad in [resealed(8,1),resealed(site+2,30),resealed(site+4,0),resealed(site+6,5),
+                resealed(site,11),resealed(80+16,1),resealed(80+48,255)] {
+        #expect(throws: Error.self) { try WaterSession(project:p,resuming:bad) }
+    }
+}

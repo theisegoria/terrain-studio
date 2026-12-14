@@ -161,6 +161,12 @@ Run `./script/test_grid.sh` for unoptimised, optimised and sanitised checks agai
 
 A live water snapshot uses the existing 1.1 through 1.3 layouts. An optional `simulation` object in the manifest records cumulative water, excavation and scatter counts at the saved tick. Its `initialWaterL + suppliedWaterL − drainedWaterL − evaporatedWaterL` equals `waterL`. Each millimetre over a one-square-metre cell is one litre. The snapshot represents a new initial state. Pipe accumulators and the edit sequence are not persisted in the bundle. Save a [session file](DEFORMATION_CONTRACT.md#save-and-resume-a-session) beside it to continue the same run exactly.
 
+### Local water rates
+
+A `simulate` snapshot with local rates adds `simulation.cellRates`, an array in increasing `z * width + x` order. Each cell appears once. A row such as `{"x":110,"z":128,"springMM":35,"evaporationMM":3,"inflowMM":0,"rainMM":0}` adds a spring and disables rain on that cell. Omitted `rainMM` inherits `simulation.rainMM`. A snapshot with no overrides omits the array. The depth payload and its CRC retain their existing format.
+
+`water-check` checks the coordinate order and bounds, perimeter inflows and [integer rate limits](DEFORMATION_CONTRACT.md#local-sources-and-sinks). At each tick, supply is uniform rain across the grid plus local adjustments, springs and inflow. The cumulative supply must equal this rate times the elapsed ticks. Actual evaporation must not exceed the sum of the per-cell limits times the elapsed ticks. The ledger must balance against the depth raster. This checks accounting. To reproduce the evolving pipe state, save the corresponding session.
+
 ## Ground Scan captures
 
 Ground Scan is the iPhone companion in [`iOS/`](../iOS). It measures real ground with the phone's LiDAR scanner and saves a `.groundscan` folder (type `io.github.theisegoria.groundscan`). The folder holds `manifest.json` and the files it lists. `CompanionFormat` in `Sources/CompanionFormat` is the one implementation, shared by the phone and the Mac.

@@ -35,8 +35,11 @@ public enum Engine {
     locate <project.terrainproject|folder.terrain> --cell x,z | --projected easting,northing | --geodetic latitude,longitude
         Convert between samples, projected metres and WGS 84 degrees with the saved grid reference.
     simulate <project.terrainproject> --ticks 0...120 [--rain-mm 0...10] [--resume saved.terrainsession]
+        [--spring x,z,mm] [--evaporate x,z,mm] [--inflow x,z,mm] [--rain-at x,z,mm]
         [--dig tick,x,z,cm] [--dig-at tick,easting,northing,cm] [--save-session new.terrainsession] [--out <new.terrain>]
         Give --out, --save-session or both. A resumed run continues byte for byte from its saved tick.
+        Set local mm per tick before starting. Rain overrides use 0...10, all other rates 0...65535.
+        Inflow requires an edge. Resume restores all rates and cannot override them.
     build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
     train-unet --out model.json [--steps 64]     Train a tiled U-Net on local simulations.
     compare-unet model.json [project.terrainproject]     Report same-resolution height error.
