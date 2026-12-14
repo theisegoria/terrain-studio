@@ -21,7 +21,8 @@ private func wait(_ what: String, seconds: Double = 60, until done: () -> Bool) 
 
 /// Run a bundled replay through the same controller the Scan screen uses.
 @MainActor
-private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = false) async throws -> (ScanController, URL, ScanRecording) {
+private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = false,
+                    followSlopes: Bool = false) async throws -> (ScanController, URL, ScanRecording) {
     let folder = try #require(ReplayScanSource.folder())
     let source = try ReplayScanSource(name: name, folder: folder, framesPerSecond: 6000)
     let recording = source.recording
@@ -38,6 +39,16 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     controller.markReturn()
     await controller.finish()
     #expect(controller.phase == .review)
+    if followSlopes {
+        let original = try #require(controller.reviewRaster)
+        let proposal = try #require(controller.outcome?.slopeFill)
+        #expect(!controller.followsSlopes)
+        controller.followSlopes(true)
+        #expect(controller.reviewRaster == proposal.raster && controller.reviewRaster != original)
+        controller.followSlopes(false)
+        #expect(controller.reviewRaster == original)
+        controller.followSlopes(true)
+    }
     if correctDrift {
         #expect(controller.canCorrectDrift)
         await controller.correctDrift()
@@ -47,6 +58,19 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     await running.value
     #expect(controller.phase == .saved && controller.problem == nil)
     return (controller, try #require(controller.savedURL), recording)
+}
+
+@Test @MainActor func slopeFillSurvivesDriftRebuildAndMatchesSavedField() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    let (controller, url, _) = try await replay("field-65", into: store, correctDrift: true, followSlopes: true)
+    let fit = try #require(controller.outcome?.slopeFill)
+    let saved = try GroundScan.read(url)
+    #expect(saved.manifest.studio.driftCorrected == true)
+    #expect(saved.manifest.studio.slopeFilledCells == fit.cells)
+    #expect(saved.raster == fit.raster && saved.raster == controller.reviewRaster)
+    controller.followSlopes(false)
+    #expect(controller.followsSlopes)
 }
 
 @Test @MainActor func fieldReplayFillsTheGridAndSavesTheStudioFormat() async throws {

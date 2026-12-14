@@ -23,6 +23,7 @@ actor ScanWorker {
 
     struct Outcome: Sendable {
         var raster: ScanRaster
+        var slopeFill: ScanRaster.SlopeFill?
         var pointCount: Int
         var orthophoto: [UInt8]?
         var durationS: Double
@@ -91,7 +92,9 @@ actor ScanWorker {
         try? log?.synchronize()
         try? log?.close()
         log = nil
-        return Outcome(raster: try grid.raster(), pointCount: grid.pointCount, orthophoto: grid.orthophoto(),
+        let raster = try grid.raster()
+        return Outcome(raster: raster, slopeFill: raster.followingFieldSlopes(),
+                       pointCount: grid.pointCount, orthophoto: grid.orthophoto(),
                        durationS: lastTimestamp - (firstTimestamp ?? lastTimestamp), frames: frames)
     }
 }
@@ -123,6 +126,11 @@ final class ScanController {
     private(set) var replayFinished = false
     private(set) var loopClosure: LoopClosure?
     private(set) var outcome: ScanWorker.Outcome?
+    private(set) var followsSlopes = false
+    var reviewRaster: ScanRaster? {
+        if followsSlopes, let fill = outcome?.slopeFill { return fill.raster }
+        return outcome?.raster
+    }
     private(set) var shaded: CGImage?
     private(set) var savedURL: URL?
     private(set) var problem: String?
@@ -252,16 +260,28 @@ final class ScanController {
         phase = .finishing
         source.stop()
         do {
-            let outcome = try await worker.finish()
-            self.outcome = outcome
-            shaded = MapImage.image(width: outcome.raster.side, height: outcome.raster.side,
-                                    rgba: MapImage.shaded(outcome.raster))
-            coverage = outcome.raster.coverageFraction
+            outcome = try await worker.finish()
+            refreshReview()
             phase = .review
         } catch {
             problem = error.localizedDescription
             phase = .scanning
         }
+    }
+
+    /// The worker keeps the original estimate intact. Previewing the alternate
+    /// fill can always be undone, even after rebuilding a walk for drift.
+    func followSlopes(_ enabled: Bool) {
+        guard phase == .review, !correcting, outcome?.slopeFill != nil else { return }
+        followsSlopes = enabled
+        refreshReview()
+    }
+
+    private func refreshReview() {
+        if outcome?.slopeFill == nil { followsSlopes = false }
+        guard let raster = reviewRaster else { return }
+        shaded = MapImage.image(width: raster.side, height: raster.side, rgba: MapImage.shaded(raster))
+        coverage = raster.coverageFraction
     }
 
     private var logURL: URL? {
@@ -288,17 +308,16 @@ final class ScanController {
                                       startMarker: [startMarker.x, startMarker.y, startMarker.z],
                                       endMarker: [endMarker.x, endMarker.y, endMarker.z], endFrame: endFrame)
         do {
-            let rebuilt = try await Task.detached(priority: .userInitiated) { () -> (ScanRaster, Int) in
+            outcome = try await Task.detached(priority: .userInitiated) { () -> ScanWorker.Outcome in
                 let log = try Data(contentsOf: logURL, options: .mappedIfSafe)
                 let grid = try ScanRebuild.grid(recording, log: log, correctDrift: true)
-                return (try grid.raster(), grid.pointCount)
+                var rebuilt = current
+                rebuilt.raster = try grid.raster()
+                rebuilt.slopeFill = rebuilt.raster.followingFieldSlopes()
+                rebuilt.pointCount = grid.pointCount
+                return rebuilt
             }.value
-            var updated = current
-            updated.raster = rebuilt.0
-            updated.pointCount = rebuilt.1
-            outcome = updated
-            shaded = MapImage.image(width: rebuilt.0.side, height: rebuilt.0.side, rgba: MapImage.shaded(rebuilt.0))
-            coverage = rebuilt.0.coverageFraction
+            refreshReview()
             driftCorrected = true
             problem = nil
         } catch { problem = error.localizedDescription }
@@ -332,6 +351,7 @@ final class ScanController {
         details.loopClosure = loopClosure
         details.durationS = outcome?.durationS
         details.driftCorrected = driftCorrected ? true : nil
+        details.slopeFilledCells = followsSlopes ? outcome?.slopeFill?.cells : nil
         if let outcome, let rgb = outcome.orthophoto {
             details.orthophotoHEIC = MapImage.heic(rgb: rgb, side: outcome.raster.side)
         }
@@ -340,9 +360,9 @@ final class ScanController {
 
     /// Write the bundle and the description of its recording.
     func save(notes: String, to store: ScanStore) {
-        guard phase == .review, let outcome, let placement else { return }
+        guard phase == .review, !correcting, let outcome, let raster = reviewRaster, let placement else { return }
         do {
-            let url = try store.save(outcome.raster, mode: plan.mode, details: details(notes: notes))
+            let url = try store.save(raster, mode: plan.mode, details: details(notes: notes))
             let folder = store.recording(for: captureId.uuidString)
             if FileManager.default.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path) {
                 let recording = ScanRecording(

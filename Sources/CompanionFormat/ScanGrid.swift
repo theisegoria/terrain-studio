@@ -334,32 +334,146 @@ public struct ScanGrid: Sendable {
     /// The search widens until it finds data, then takes two more rings so a
     /// hole edge is not set by a single neighbour.
     public static func fill(_ raster: inout ScanRaster) {
-        let n = raster.side, source = raster
+        let n = raster.side
+        guard (1...2049).contains(n), raster.coverage.count == n * n,
+              raster.height.count == n * n, raster.coverage.contains(0), raster.measuredCells > 0 else { return }
+        // Distance to the first occupied square ring is the shortest path with
+        // eight-way steps. Two sweeps replace a growing square search per hole.
+        var distance = [Int](repeating: n, count: n * n)
+        var next = [Int](repeating: n, count: n * n)
         for row in 0..<n {
-            for column in 0..<n where source.coverage[row * n + column] == 0 {
-                var radius = 1, found = false
-                while !found && radius < n {
-                    let r0 = max(0, row - radius), r1 = min(n - 1, row + radius)
-                    let c0 = max(0, column - radius), c1 = min(n - 1, column + radius)
-                    search: for r in r0...r1 {
-                        for c in c0...c1 where source.coverage[r * n + c] >= 2 { found = true; break search }
+            for column in 0..<n {
+                let i = row * n + column
+                if raster.coverage[i] >= 2 { distance[i] = 0; continue }
+                if column > 0 { distance[i] = distance[i - 1] + 1 }
+                if row > 0 {
+                    for c in max(0, column - 1)...min(n - 1, column + 1) {
+                        distance[i] = min(distance[i], distance[(row - 1) * n + c] + 1)
                     }
-                    if !found { radius += 1 }
                 }
-                guard found else { continue }
-                radius += 2
+            }
+        }
+        for row in (0..<n).reversed() {
+            var measured = n
+            for column in (0..<n).reversed() {
+                let i = row * n + column
+                if raster.coverage[i] >= 2 { measured = column }
+                // Jump to the next measured column without scanning empty runs.
+                next[i] = measured
+                if column + 1 < n { distance[i] = min(distance[i], distance[i + 1] + 1) }
+                if row + 1 < n {
+                    for c in max(0, column - 1)...min(n - 1, column + 1) {
+                        distance[i] = min(distance[i], distance[(row + 1) * n + c] + 1)
+                    }
+                }
+            }
+        }
+        for row in 0..<n {
+            for column in 0..<n where raster.coverage[row * n + column] == 0 {
+                let radius = distance[row * n + column] + 2
+                let first = max(0, column - radius), last = min(n - 1, column + radius)
                 var weighted = 0.0, weights = 0.0
                 for r in max(0, row - radius)...min(n - 1, row + radius) {
-                    for c in max(0, column - radius)...min(n - 1, column + radius)
-                    where source.coverage[r * n + c] >= 2 {
+                    var c = next[r * n + first]
+                    while c <= last {
                         let d2 = Double((r - row) * (r - row) + (c - column) * (c - column))
-                        weighted += Double(source.height[r * n + c]) / d2
+                        weighted += Double(raster.height[r * n + c]) / d2
                         weights += 1 / d2
+                        if c == last { break }
+                        c = next[r * n + c + 1]
                     }
                 }
                 raster.height[row * n + column] = Float(weighted / weights)
                 raster.coverage[row * n + column] = ScanRaster.Coverage.filled.rawValue
             }
         }
+    }
+}
+
+extension ScanRaster {
+    /// An alternative estimate for supported field holes. Every measured sample
+    /// and coverage code is identical to the inverse-distance raster.
+    public struct SlopeFill: Sendable {
+        public let raster: ScanRaster
+        public let cells: Int
+        public let largestChangeM: Double
+    }
+
+    /// Fit local planes only inside a ring of measurements. A one-sided edge,
+    /// a narrow track or an unsupported interior keeps the original estimate.
+    /// The search is bounded to six one-metre rings and never feeds an
+    /// estimated sample into another fit.
+    public func followingFieldSlopes() -> SlopeFill? {
+        guard GroundScan.fieldSides.contains(side), cellM == 1,
+              height.count == side * side, coverage.count == height.count,
+              coverage.contains(Coverage.filled.rawValue), measuredCells >= 6,
+              coverage.allSatisfy({ (1...3).contains($0) }), height.allSatisfy(\.isFinite) else { return nil }
+        var result = self
+        var cells = 0
+        var largest = 0.0
+        for i in coverage.indices where coverage[i] == Coverage.filled.rawValue {
+            let x = i % side, z = i / side
+            guard x > 0, z > 0, x < side - 1, z < side - 1 else { continue }
+            var fit = FieldPlane()
+            for radius in 1...6 {
+                for dz in max(-radius, -z)...min(radius, side - z - 1) {
+                    for dx in max(-radius, -x)...min(radius, side - x - 1)
+                    where max(abs(dx), abs(dz)) == radius {
+                        let other = i + dz * side + dx
+                        guard coverage[other] >= Coverage.measuredLow.rawValue else { continue }
+                        fit.add(x: Double(dx), z: Double(dz), y: Double(height[other]))
+                    }
+                }
+                guard let estimate = fit.atCentre else { continue }
+                result.height[i] = Float(estimate)
+                largest = max(largest, abs(Double(result.height[i]) - Double(height[i])))
+                cells += 1
+                break
+            }
+        }
+        return cells == 0 ? nil : SlopeFill(raster: result, cells: cells, largestChangeM: largest)
+    }
+}
+
+/// Inverse-square weighted least-squares plane centred on the hole.
+/// Requiring support in all four compass sectors keeps the target inside
+/// the sample hull. Relative heights limit cancellation at high elevations.
+private struct FieldPlane {
+    var sectors = 0, count = 0
+    var weight = 0.0, sx = 0.0, sz = 0.0, sy = 0.0
+    var xx = 0.0, xz = 0.0, zz = 0.0, xy = 0.0, zy = 0.0
+    var base = 0.0, low = Double.infinity, high = -Double.infinity
+
+    mutating func add(x: Double, z: Double, y: Double) {
+        if x >= abs(z) { sectors |= 1 }
+        if x <= -abs(z) { sectors |= 2 }
+        if z >= abs(x) { sectors |= 4 }
+        if z <= -abs(x) { sectors |= 8 }
+        if count == 0 { base = y }
+        count += 1
+        low = min(low, y)
+        high = max(high, y)
+        let w = 1 / (x * x + z * z)
+        weight += w
+        sx += w * x
+        sz += w * z
+        sy += w * (y - base)
+        xx += w * x * x
+        xz += w * x * z
+        zz += w * z * z
+        xy += w * x * (y - base)
+        zy += w * z * (y - base)
+    }
+
+    var atCentre: Double? {
+        guard sectors == 15, count >= 6 else { return nil }
+        let a = xx - sx * sx / weight, b = xz - sx * sz / weight, c = zz - sz * sz / weight
+        let u = xy - sx * sy / weight, v = zy - sz * sy / weight
+        let det = a * c - b * b
+        guard a > 0, c > 0, det > 0.25 * a * c else { return nil }
+        let dx = (c * u - b * v) / det, dz = (a * v - b * u) / det
+        guard abs(dx) <= 2, abs(dz) <= 2 else { return nil }
+        let y = base + (sy - dx * sx - dz * sz) / weight
+        return low...high ~= y ? y : nil
     }
 }

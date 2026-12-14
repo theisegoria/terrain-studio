@@ -245,14 +245,23 @@ struct FinishView: View {
             VStack(alignment: .leading, spacing: 12) {
                 GridImage(image: controller.shaded).clipShape(RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel("Shaded height map. Blue cells were filled from their neighbours.")
-                if let outcome = controller.outcome {
-                    let raster = outcome.raster
+                if let outcome = controller.outcome, let raster = controller.reviewRaster {
                     LabeledContent("Coverage", value: String(format: "%.1f%% measured", raster.coverageFraction * 100))
                         .accessibilityIdentifier("finalCoverage")
                     LabeledContent("Filled holes", value: "\(raster.filledCells) of \(raster.coverage.count) cells")
                     LabeledContent("Height range", value: String(format: "%.2f m",
                                                                  (raster.height.max() ?? 0) - (raster.height.min() ?? 0)))
                     LabeledContent("Depth points", value: "\(outcome.pointCount)")
+                    if let fill = outcome.slopeFill, controller.phase == .review {
+                        Toggle("Follow local slopes in gaps", isOn: Binding(
+                            get: { controller.followsSlopes }, set: { controller.followSlopes($0) }))
+                            .disabled(controller.correcting)
+                            .accessibilityIdentifier("slopeFill")
+                        Text("Use the surrounding slope for \(fill.cells) of \(raster.filledCells) filled cells. The largest change is \((fill.largestChangeM * 100).formatted(.number.precision(.fractionLength(1)))) cm. Blue cells remain estimates.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if let fill = outcome.slopeFill, controller.followsSlopes {
+                        LabeledContent("Filled along slopes", value: "\(fill.cells) cells")
+                    }
                 }
                 loop
                 if controller.driftCorrected {
@@ -273,6 +282,7 @@ struct FinishView: View {
                     Button {
                         controller.save(notes: notes, to: store)
                     } label: { Text("Save to library").frame(maxWidth: .infinity) }
+                        .disabled(controller.correcting)
                         .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("save")
                     Button("Discard and scan again", role: .destructive, action: close)
                         .frame(maxWidth: .infinity).accessibilityIdentifier("discard")

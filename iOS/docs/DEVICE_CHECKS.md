@@ -81,6 +81,13 @@ reports, and the coverage percentage.
 | 37 | An expired code or code for a different studio is refused. | Scan a code after five minutes, then one from another studio. | Unverified |
 | 38 | Denied permissions leave Share usable. | Deny camera access or local network access, then share an existing capture with Files. | Unverified |
 
+## Field gap preview
+
+| # | Check | Expected | Result |
+| --- | --- | --- | --- |
+| 39 | Replay the sample field, then toggle **Follow local slopes in gaps** twice before saving. | The preview reports 17 of 18 cells and about 17.4 cm largest change. Disabling restores the first map and both previews show identical measured coverage. | Unverified |
+| 40 | Scan a known incline, leave an interior gap, correct drift, enable the slope option and import the saved field on the Mac. | The height agrees with the selected preview to centimetre rounding. Coverage keeps the hole marked as estimated. Compare both estimates with a level and record the errors. | Unverified |
+
 ## Session records
 
 Add one entry per session: phone, iOS build, date and time, battery start and

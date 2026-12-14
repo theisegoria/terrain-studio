@@ -26,6 +26,8 @@ The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre
 
 [Ground Scan](iOS) is an iPhone companion that measures ground with the LiDAR scanner of an iPhone Pro. A field scan is a 65, 129 or 257 sample `height.u16` at one metre per sample. Send the `.groundscan` folder to the Mac with AirDrop or Files, then choose **File → Import Capture…** or run `terrain-studio import-scan Field.groundscan --out Field.terrainproject`. Use **Hydrology solve → Compare Ground Scan…** or `terrain-studio compare-scan` to compare the terrain with a 2 cm patch or field scan. A patch can serve as a reference only. The [format](docs/BUNDLE_FORMAT.md#ground-scan-captures) is checked on generated surfaces. The [device checks](iOS/docs/DEVICE_CHECKS.md) are still open. Build the app from `iOS/` with `xcodegen generate` and your own signing team.
 
+On the iPhone finish screen, **Follow local slopes in gaps** previews a second estimate for field holes surrounded by measurements. Switch it off to restore the original heights before saving. Either way, blue cells stay marked as estimates. The [synthetic field measurements](iOS/docs/FIXTURES.md#estimating-missing-field-heights) and [bundle details](docs/BUNDLE_FORMAT.md#ground-scan-captures) explain what changes.
+
 ## Pair Ground Scan with this Mac
 
 From **File → Pair iPhone…**, display a one-use QR code. On the iPhone, choose **Library → Macs → Scan Pairing Code** in [Ground Scan](iOS), then open a saved scan, choose **Send to Mac** and confirm the transfer on both devices. Back in Terrain Studio choose **File → Import Received Capture…** to create a project from a field scan. Patch scans are comparison references. See [local transfer and checks](docs/PhoneLink.md).

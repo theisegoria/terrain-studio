@@ -176,3 +176,117 @@ func rms(_ a: [Float], _ b: [Float], where keep: (Int) -> Bool = { _ in true }) 
     for frame in walk.frames { path.add(frame.position) }
     #expect(abs(path.metres - 146.6) < 2)
 }
+
+@Test func slopeFillPreservesMeasurementsAndImprovesFieldGaps() throws {
+    let grid = try #require(ScanFixture.sharedFieldGrid)
+    let raster = try grid.raster()
+    let fit = try #require(raster.followingFieldSlopes())
+    let truth = ScanFixture.sharedField.truth
+    let before = rms(raster.height, truth) { raster.coverage[$0] == 1 }
+    let after = rms(fit.raster.height, truth) { raster.coverage[$0] == 1 }
+    print(String(format: "slope fill: %d of %d field gaps, RMS %.6f m to %.6f m, largest shift %.6f m",
+                 fit.cells, raster.filledCells, before, after, fit.largestChangeM))
+    #expect(after < before)
+    #expect(fit.raster.coverage == raster.coverage)
+    #expect(fit.raster.height.indices.allSatisfy { raster.coverage[$0] == 1 || fit.raster.height[$0].bitPattern == raster.height[$0].bitPattern })
+    #expect(fit.raster.followingFieldSlopes()?.raster == fit.raster)
+    #expect(fit.cells > 0 && fit.cells <= raster.filledCells && fit.largestChangeM > 0)
+
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".groundscan")
+    defer { try? FileManager.default.removeItem(at: url) }
+    var details = ScanFixture.details(grid, walk: ScanFixture.sharedField)
+    let plain = try GroundScan.bundle(raster, mode: .field, details: details).manifest
+    #expect(plain.studio.slopeFilledCells == nil)
+    let plainData = try JSONEncoder().encode(plain)
+    #expect(!String(decoding: plainData, as: UTF8.self).contains("slopeFilledCells"))
+    details.slopeFilledCells = fit.cells
+    try GroundScan.write(fit.raster, mode: .field, details: details, to: url)
+    let capture = try GroundScan.read(url)
+    #expect(capture.manifest.studio.slopeFilledCells == fit.cells)
+    let expected = try GroundScan.centimetres(fit.raster)
+    #expect(capture.raster == fit.raster && capture.heightCM == expected.data)
+    for invalid in [-1, 0, raster.filledCells + 1] {
+        details.slopeFilledCells = invalid
+        #expect(throws: CaptureError.self) { _ = try GroundScan.bundle(fit.raster, mode: .field, details: details) }
+    }
+}
+
+@Test func slopeFillRecoversARampWithoutExtrapolating() throws {
+    let side = 65
+    let truth: [Float] = (0..<(side * side)).map { i in
+        Float(300 + 0.25 * Double(i % side) - 0.125 * Double(i / side))
+    }
+    var raster = ScanRaster(side: side, cellM: 1, height: truth, coverage: .init(repeating: 3, count: truth.count))
+    #expect(raster.followingFieldSlopes() == nil)
+    for i in raster.coverage.indices {
+        let x = i % side, z = i / side
+        if x == 0 || ((29...35).contains(x) && (29...35).contains(z)) {
+            raster.coverage[i] = 0
+            raster.height[i] = .nan
+        }
+    }
+    ScanGrid.fill(&raster)
+    let fit = try #require(raster.followingFieldSlopes())
+    #expect(fit.cells == 49)
+    for i in raster.height.indices {
+        #expect(fit.raster.height[i] == (i % side == 0 ? raster.height[i] : truth[i]))
+    }
+    // The estimate must not use the old values lurking in filled cells.
+    for i in raster.coverage.indices where raster.coverage[i] == 1 { raster.height[i] = -999 }
+    let changed = try #require(raster.followingFieldSlopes())
+    #expect(changed.raster.height[32 * side + 32] == truth[32 * side + 32])
+    #expect(changed.raster.height[32 * side] == -999)
+
+    var line = raster
+    line.coverage = (0..<truth.count).map { $0 % side == 10 ? 2 : 1 }
+    #expect(line.followingFieldSlopes() == nil)
+    raster.cellM = 0.02
+    #expect(raster.followingFieldSlopes() == nil)
+}
+
+@Test func sparseDistanceTransformMatchesSquareSearchBitForBit() {
+    // Independent exhaustive reference for the first occupied square + 2 rings.
+    for side in [3, 9, 23, 37] {
+        for divisor in [2, 7, 17, 127] {
+            let ids = Array(0..<(side * side))
+            let codes = ids.map { i -> UInt8 in
+                if i == side * side - 1 || (i * 37 + 5) % divisor == 0 { return i % 2 == 0 ? 2 : 3 }
+                return i % 13 == 0 ? 1 : 0
+            }
+            let heights = ids.map { Float(sin(0.51 * Double($0))) }
+            var raster = ScanRaster(side: side, cellM: 1, height: heights, coverage: codes)
+            ScanGrid.fill(&raster)
+            let samples = ids.filter { codes[$0] >= 2 }
+            var expected = heights
+            for i in ids where codes[i] == 0 {
+                func distance(_ j: Int) -> Int {
+                    max(abs(i % side - j % side), abs(i / side - j / side))
+                }
+                let radius = (samples.map(distance).min() ?? side) + 2
+                var weight = 0.0, total = 0.0
+                for j in samples where distance(j) <= radius {
+                    let x = i % side - j % side, z = i / side - j / side
+                    let d2 = Double(x * x + z * z)
+                    weight += 1 / d2
+                    total += Double(heights[j]) / d2
+                }
+                expected[i] = Float(total / weight)
+            }
+            #expect(expected.map(\.bitPattern) == raster.height.map(\.bitPattern))
+            #expect(raster.coverage == codes.map { max(1, $0) })
+        }
+    }
+}
+
+@Test func sparseFieldCanFinishAfterOnlyOneMeasurement() {
+    let side = 257
+    var raster = ScanRaster(side: side, cellM: 1, height: .init(repeating: .nan, count: side * side),
+                            coverage: .init(repeating: 0, count: side * side))
+    ScanGrid.fill(&raster)
+    #expect(raster.filledCells == 0)
+    raster.coverage[0] = 2
+    raster.height[0] = 123.75
+    ScanGrid.fill(&raster)
+    #expect(raster.filledCells == side * side - 1)
+    #expect(raster.height.allSatisfy { $0 == 123.75 })
+}

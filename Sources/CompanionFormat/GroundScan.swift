@@ -48,6 +48,8 @@ public enum GroundScan {
         public var north = "scan"
         public var measuredCells: Int
         public var filledCells: Int
+        /// Number of coverage-1 cells fitted from a surrounding slope, when enabled.
+        public var slopeFilledCells: Int?
         /// Patch mode: window widths in metres of the three rasters in `roughness.f32`.
         public var roughnessWindowsM: [Double]?
         /// True when the loop-closure error was spread along the walk.
@@ -60,7 +62,7 @@ public enum GroundScan {
         public init(mode: Mode, cellM: Double, side: Int, baseM: Double, percentile: Double,
                     loopClosureM: LoopClosure?, pointCount: Int, measuredCells: Int, filledCells: Int,
                     roughnessWindowsM: [Double]? = nil, driftCorrected: Bool? = nil, walks: Int? = nil,
-                    durationS: Double? = nil) {
+                    durationS: Double? = nil, slopeFilledCells: Int? = nil) {
             self.mode = mode
             self.cellM = cellM
             self.side = side
@@ -70,6 +72,7 @@ public enum GroundScan {
             self.pointCount = pointCount
             self.measuredCells = measuredCells
             self.filledCells = filledCells
+            self.slopeFilledCells = slopeFilledCells
             self.roughnessWindowsM = roughnessWindowsM
             self.driftCorrected = driftCorrected
             self.walks = walks
@@ -93,6 +96,7 @@ public enum GroundScan {
         public var driftCorrected: Bool?
         public var walks: Int?
         public var durationS: Double?
+        public var slopeFilledCells: Int?
         public var orthophotoHEIC: Data?
         public init(app: Manifest.App, device: Manifest.Device) {
             self.app = app
@@ -144,6 +148,12 @@ public enum GroundScan {
     /// Default patch roughness windows in metres.
     public static let roughnessWindowsM = [0.1, 0.3, 0.9]
 
+    private static func checkSlopeCount(_ count: Int?, mode: Mode, raster: ScanRaster) throws {
+        if let count, mode != .field || count < 1 || count > raster.filledCells {
+            throw CaptureError("The slope fill count must fit within the filled cells of a field scan.")
+        }
+    }
+
     /// Build the payload files and the manifest for a finished raster.
     public static func bundle(_ raster: ScanRaster, mode: Mode,
                               details: Details) throws -> (manifest: Manifest, payloads: [CapturePayload]) {
@@ -151,6 +161,7 @@ public enum GroundScan {
               raster.height.allSatisfy(\.isFinite) else {
             throw CaptureError("Fill the holes in the height grid before export.")
         }
+        try checkSlopeCount(details.slopeFilledCells, mode: mode, raster: raster)
         var payloads = [CapturePayload]()
         var baseM = Double(raster.height.min() ?? 0)
         var windows: [Double]?
@@ -183,7 +194,7 @@ public enum GroundScan {
                             pointCount: details.pointCount, measuredCells: raster.measuredCells,
                             filledCells: raster.filledCells, roughnessWindowsM: windows,
                             driftCorrected: details.driftCorrected, walks: details.walks,
-                            durationS: details.durationS)
+                            durationS: details.durationS, slopeFilledCells: details.slopeFilledCells)
         let manifest = Manifest(format: format, formatVersion: formatVersion, captureId: details.captureId,
                                 createdAt: details.createdAt, app: details.app, device: details.device,
                                 clock: details.clock, notes: details.notes, studio: studio)
@@ -221,6 +232,7 @@ public enum GroundScan {
             throw CaptureError("The ground scan has heights or coverage classes outside their range.")
         }
         let raster = ScanRaster(side: studio.side, cellM: studio.cellM, height: height, coverage: [UInt8](coverage))
+        try checkSlopeCount(studio.slopeFilledCells, mode: studio.mode, raster: raster)
         var capture = Capture(manifest: manifest, raster: raster)
         if studio.mode == .field {
             guard fieldSides.contains(studio.side), studio.cellM == 1,

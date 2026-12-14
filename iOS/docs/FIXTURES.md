@@ -37,6 +37,19 @@ tilt, scanned from 0.9 m in three close passes, with no grass. The three
 wavelengths give a known roughness at each of the 0.1 m, 0.3 m and 0.9 m
 windows.
 
+## Estimating missing field heights
+
+On 14 December 2026 the Mac tests replayed the synthetic field walk and compared only the 18 cells missed by the camera. Turning on **Follow local slopes in gaps** fitted 17 cells and left the other estimate alone. The largest change was 0.173848 m. Measured heights stayed bit-for-bit identical, and every coverage byte was unchanged.
+
+| Estimate | RMS height error across the same 18 holes |
+| --- | ---: |
+| Inverse squared distance, default | 94.342 mm |
+| Follow local slopes in gaps | 24.747 mm |
+
+The slope fit also recovered all 49 hidden cells on a synthetic tilted plane, while the uncovered edge kept its original values. A separate check compared the faster nearest-ring search against an exhaustive reference across 16 size and density combinations and obtained the same Float32 bit patterns.
+
+Reproduce with `swift test -j 2 --filter 'slopeFill|sparseDistanceTransform|sparseField'` from the repository root. The finish screen offers the switch only when it can fit a field gap. Check the preview before saving, particularly near steps and banks. Real walks and iPhone performance still need [device checks](DEVICE_CHECKS.md).
+
 ## Frame log format
 
 `.gsfl` is the same format the app records during a live scan. It starts with

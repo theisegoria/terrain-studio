@@ -180,7 +180,9 @@ All rasters are `side` × `side`, row major, north row first, west column first,
 | `ortho.heic` | `image` | both, optional | Mean camera colour per cell |
 | `puddles.json` | `puddles` | field, optional | `version` 1 and `outlines`, a list of closed polygons as `[column, row]` pairs in fractional grid samples |
 
-The height of a cell is the 20th percentile of the depth hits in it by default, which reads the ground under short grass. A filled cell is interpolated by inverse distance from measured cells. It is not a measurement: a hole several cells wide on a slope can be wrong by tens of centimetres.
+The height of a cell is the 20th percentile of the depth hits in it by default, which helps read the ground under short grass. The default fill takes the first square ring with a measurement, expands it by two cells and weights measured heights by inverse squared distance. A hole several cells wide on a slope can be wrong by tens of centimetres.
+
+For a field, the optional **Follow local slopes in gaps** setting fits a plane to nearby measurements using the same weights. It tries one through six square rings. The first usable fit needs at least six measurements across all four compass sectors, sufficiently independent horizontal coordinates, a rise of at most two metres per metre along each axis and a predicted height within the observed range. Other holes keep the default estimate. Neither method uses filled cells as inputs. The optional `studio.slopeFilledCells` records the number fitted, between 1 and `filledCells`. It is absent for default fills and patches. Both kinds of estimates retain coverage 1 and the selected heights appear in both height files.
 
 ```sh
 terrain-studio import-scan Field.groundscan --out Field.terrainproject
