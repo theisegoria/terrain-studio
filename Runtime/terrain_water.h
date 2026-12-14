@@ -157,6 +157,84 @@ static inline int hydro_water_step(hydro_water_state *s, const uint16_t *ground,
     return 1;
 }
 
+typedef struct {
+    uint32_t leveled, already_level, moving, constrained, changed_cells;
+    uint32_t spread_before_mm, spread_after_mm; /* Max across leveled pools only. */
+    uint64_t moved_litres; /* Sum of positive depth changes on 1 m² cells. */
+} hydro_level_report;
+
+/* Optional, explicit operation between ticks. All rates must be zero.
+   Keep the wet footprint fixed. Do not pass aliased state, ground or report.
+   A zero return leaves the simulation intact. See DEFORMATION_CONTRACT.md. */
+static inline int hydro_water_level_pools(hydro_water_state *s, const uint16_t *ground,
+                                          hydro_level_report *report) {
+    if (!s || !ground || !report || s->side<2 || s->side>4097 || !s->depth ||
+        !s->flow || !s->rates || !s->delta || !s->pending) return 0;
+    const int n=s->side, cells=n*n, stride[4]={1,n,-1,-n};
+    for (int i=0;i<cells;++i) {
+        const hydro_rates r=s->rates[i];
+        if (r.rain || r.spring || r.inflow || r.evaporation) return 0;
+    }
+    memset(report,0,sizeof(*report));
+    /* Reuse the two per-tick scratch arrays. pending is a FIFO of cell
+       indices and safe head ceilings. delta marks cells at enqueue time. */
+    memset(s->delta,0,(size_t)cells*sizeof(int32_t));
+    for (int start=0;start<cells;++start) {
+        if (!s->depth[start] || s->delta[start]) continue;
+        int count=1, moving=0;
+        uint64_t total=0;
+        int32_t low=INT32_MAX, high=0;
+        s->pending[0].q[0]=start;
+        s->delta[start]=1;
+        for (int pos=0;pos<count;++pos) {
+            const int i=s->pending[pos].q[0], x=i%n, z=i/n;
+            const int valid[4]={x+1<n,z+1<n,x>0,z>0};
+            const int32_t floor=10*(int32_t)ground[i], head=floor+s->depth[i];
+            int32_t ceiling=floor+65535;
+            total+=(uint64_t)head;
+            if (head<low) low=head;
+            if (head>high) high=head;
+            for (int k=0;k<4;++k) if (valid[k]) {
+                const int j=i+stride[k];
+                const int32_t adjacent=10*(int32_t)ground[j]+s->depth[j];
+                if (head>adjacent+1) moving=1;
+                if (!s->depth[j]) {
+                    if (ceiling>adjacent+1) ceiling=adjacent+1;
+                } else if (!s->delta[j]) {
+                    s->pending[count++].q[0]=j;
+                    s->delta[j]=1;
+                }
+            }
+            s->pending[pos].q[1]=ceiling;
+        }
+        if (moving) { ++report->moving; continue; }
+        if (high-low<=1) { ++report->already_level; continue; }
+        const int32_t target=(int32_t)(total/(uint64_t)count);
+        int remainder=(int)(total%(uint64_t)count);
+        int capacity=0, blocked=0;
+        for (int pos=0;pos<count;++pos) {
+            const int i=s->pending[pos].q[0];
+            const int32_t limit=s->pending[pos].q[1];
+            if (target<=10*(int32_t)ground[i] || target>limit) { blocked=1; break; }
+            if (target<limit) ++capacity;
+        }
+        if (blocked || capacity<remainder) { ++report->constrained; continue; }
+        ++report->leveled;
+        if ((uint32_t)(high-low)>report->spread_before_mm) report->spread_before_mm=(uint32_t)(high-low);
+        if (remainder) report->spread_after_mm=1;
+        for (int pos=0;pos<count;++pos) {
+            const int i=s->pending[pos].q[0];
+            int32_t depth=target-10*(int32_t)ground[i];
+            if (remainder && target<s->pending[pos].q[1]) { ++depth; --remainder; }
+            if (depth!=s->depth[i]) ++report->changed_cells;
+            if (depth>s->depth[i]) report->moved_litres+=(uint64_t)(depth-s->depth[i]);
+            s->depth[i]=(uint16_t)depth;
+            memset(&s->flow[i],0,sizeof(hydro_pipes));
+        }
+    }
+    return 1;
+}
+
 static inline uint32_t hydro_water_crc32(const uint8_t *data, size_t count) {
     uint32_t crc=UINT32_MAX;
     for (size_t i=0;i<count;++i) {

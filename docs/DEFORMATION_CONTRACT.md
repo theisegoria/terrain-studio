@@ -44,6 +44,63 @@ The relief family uses a four-neighbour flood fill, the connectivity of the pipe
 
 The app and CLI replay up to 120 ticks from steady-state seeds with uniform rain and optional local rates. Use the host API for continuous play or changing rates during a run. Project brush edits rebuild the initial terrain. The optional water raster preserves depth only. A [session file](#save-and-resume-a-session) preserves the whole state.
 
+### Level still pools
+
+Call `hydro_water_level_pools(&state, ground, &report)` as a separate, explicit operation between ticks. All four source and sink rates must be zero on every cell. An invalid state, a missing ground or report pointer, or a nonzero rate returns zero and leaves the simulation unchanged. A successful call returns one, including when no pools qualify. In lockstep play every participant must request the operation at the same point in the edit sequence. The ordinary 50 ms tick remains unchanged.
+
+The operation visits four-connected wet components in row-major seed order. It leaves moving pools alone. A pool is still when no wet cell has more than a 1 mm head advantage over a neighbour, including a dry one. Dry land separates pools. A pool already within 1 mm across its entire surface stays untouched.
+
+For a still pool with a residual slope, divide its summed surface heads by its cell count. The quotient gives the lower target head in millimetres. Allocate one additional millimetre to as many eligible cells as the remainder requires, in breadth-first order with east, south, west, north neighbours. This tie break is deterministic and can be asymmetric. Require every cell to stay wet, depth to fit UInt16, and no boundary head to exceed a neighbouring dry floor by more than 1 mm. If the lower target or remainder cannot satisfy those conditions, leave the whole pool untouched. Never move water across a dry sill.
+
+The pass uses integer arithmetic and reuses the existing delta and pending-pipe scratch buffers. It allocates nothing and visits the full grid in linear time. It clears outgoing fractions in adjusted pools. Ticks, rates, active bounds and accounting stay unchanged. Saving the resulting depths and pipes uses the existing record layout. The report counts levelled, already level, moving and constrained pools, cells changed, litres moved and peak head spread before and after on adjusted pools. The report describes one operation and is separate from the saved session.
+
+In **Hydrology solve → Dig and flow**, pause and choose **Level still pools** with zero rain and no local rates. In `simulate`, append `--level-pools` after the other arguments to apply the pass once, after all ticks and digs, before saving. This option returns a JSON object with `simulation` for the ordinary water ledger and `leveling` for the operation report. Without it, the command still prints the ordinary ledger alone.
+
+Open [StillPool.terrainproject](../Examples/Water/StillPool.terrainproject). In **Dig and flow**, select X 34, Z 32, set **Cut** to 1 cm and choose **Dig here** before the first tick. Run to the 120-tick limit. Record the depths at X 30 through 34 along Z 32, then level the pools. The last floor is 10 mm lower, so it should retain 10 mm more water when level.
+
+For a repeatable pause at tick 100, run from the checkout with a Release CLI. In the mounted distribution set `cli="$PWD/Command Line/terrain-studio"` instead.
+
+```sh
+cli=.build/release/terrain-studio
+out=$(mktemp -d "${TMPDIR:-/tmp}/pool.XXXXXXXX")
+project=Examples/Water/StillPool.terrainproject
+"$cli" simulate "$project" --ticks 100 --rain-mm 0 --dig 0,34,32,1 \
+    --save-session "$out/After.terrainsession" --out "$out/Pool.terrain" --level-pools
+"$cli" water-check "$out/Pool.terrain"
+"$cli" simulate "$project" --ticks 120 --resume "$out/After.terrainsession" \
+    --save-session "$out/Resumed.terrainsession"
+```
+
+The portable example isolates the same five cells. Compile from the checkout or mounted image with the command line developer tools installed.
+
+```sh
+cc -std=c99 -O2 Examples/Water/level_pools.c -o "$out/pools"
+"$out/pools"
+"$out/pools" --height > "$out/StillPool.u16"
+"$cli" import-height "$out/StillPool.u16" --out "$out/Rebuilt.terrainproject"
+cmp "$project" "$out/Rebuilt.terrainproject"
+```
+
+The dig drains 60 L. At tick 100 the host held 240 L in five depths of 48, 47, 46, 45 and 54 mm. Leveling moved 3 L into the lower cells. Depths of 46, 46, 46, 46 and 56 mm have a common surface elevation of 19,986 mm. The Studio also seeds unrelated rivers below the bank. Its ledger covers the full grid, with 550 L initially and 490 L after the dig. At tick 100, 19 other pools were moving, one was constrained and one was level. The embedded Debug and standalone Release commands produced byte-identical depth maps, sessions and resumed records at tick 120.
+
+### Results on the settling fixtures
+
+Each original final state was copied before the optional operation. The earlier hashes still apply to the ordinary tick. The tests pin seven additional results and check that a second pass changes nothing. The same digests and counts were observed with `-O0`, `-O2`, and AddressSanitizer with UndefinedBehaviorSanitizer.
+
+| Family | Cases | Largest level error before → after (mm) | Pools adjusted |
+|---|---:|---:|---:|
+| Joined basins | 40 | 7 → 3 | 37 |
+| Rough floor | 24 | 11 → 1 | 24 |
+| Sloping beach | 24 | 6 → 6 | 12 |
+| Terraced pools | 24 | 13 → 10 | 18 |
+| Flooded relief | 16 | 13 → 13 | 0 |
+| Original troughs | 8 | 79 → 17 | 8 |
+| High-rim troughs | 8 | 63 → 0 | 8 |
+
+The original 128-cell channels initially hold a 16 m column over a 1 m bed. The 9 m rim lets water escape. The narrow channel left 2,094 of 64,000 L outside the rim. The four-cell-wide one left 3,724 of 256,000 L outside. The original comparison assumes all water stays inside. Against the volume actually retained in each channel, every original trough reached its balance level within 1 mm. With a 20 m rim, no water escaped and the original volume comparison is exact.
+
+Flooded relief still misses the 10 mm target. The quiet-tick test counts unchanged depth. A thin film can keep a head difference greater than 1 mm even when no full millimetre can move. All 55 wet components in these 16 cases failed the stricter stillness check. The operation leaves them for the tick solver. No surveyed shoreline or game network integration was evaluated.
+
 ## Local sources and sinks
 
 In **Hydrology solve → Dig and flow**, set the uniform rain and choose **Reset**. Select the sample with the map or X and Z controls. Choose **Cell rates…**, set the desired amounts and choose **Apply**. Purple dots mark edited cells. **Local rates** lists their coordinates, including on a downsampled preview. **Clear** restores the selected cell to uniform rain. **Clear cell rates** removes all overrides. Rates are fixed once the first tick starts. **Reset** clears the water changes and digs, retains the configured rates and unlocks editing. Save the session before resetting if you need to continue it.

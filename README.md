@@ -22,6 +22,8 @@ Open **Hydrology solve → Dig and flow**. Select a cell, dig, advance one tick 
 
 Before the first tick, select a cell and choose **Cell rates…**. Set **Spring** to 35 and **Evaporation limit** to 3. Apply, then choose a cell along the map edge to add river inflow. The purple dots mark local rates. Use **Local rates** to return to a cell. **Reset** discards the current run but keeps these settings. [Replay the example in a C99 host](docs/DEFORMATION_CONTRACT.md#local-sources-and-sinks).
 
+With rain and local rates off, choose **Level still pools** to remove a residual slope without changing a shoreline or advancing the clock. In the [five-cell example](Examples/Water/StillPool.terrainproject), moving 3 L eliminates a 4 mm difference in surface height. The [CLI and C99 guide](docs/DEFORMATION_CONTRACT.md#level-still-pools) includes the measured limits on rough ground.
+
 The [scripted example](docs/DEFORMATION_CONTRACT.md#replay-a-cut-on-a-centimetre-map) reimports the sample at full precision, adds forest and cave layers, and checks the water balance after three digs.
 
 ## Scan real ground with an iPhone

@@ -13,7 +13,7 @@ for mode in debug release sanitised; do
     printf '%s\n' "$mode"
     "$out/$mode"
 done
-for example in crater resume; do
+for example in crater resume level_pools; do
     xcrun clang -std=c99 -pedantic -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
         "Examples/Water/$example.c" -o "$out/$example"
     "$out/$example"

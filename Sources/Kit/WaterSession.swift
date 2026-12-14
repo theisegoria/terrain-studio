@@ -81,8 +81,27 @@ public struct WaterLedger: Codable, Sendable, Equatable {
     }
 }
 
+/// A single explicit operation. Counts and peak spreads refer to whole pools.
+public struct PoolLevelReport: Codable, Sendable, Equatable {
+    public let leveled, alreadyLevel, moving, constrained, changedCells: Int
+    public let spreadBeforeMM, spreadAfterMM: Int
+    public let movedLitres: UInt64
+
+    fileprivate init(_ value: hydro_level_report) {
+        leveled = Int(value.leveled)
+        alreadyLevel = Int(value.already_level)
+        moving = Int(value.moving)
+        constrained = Int(value.constrained)
+        changedCells = Int(value.changed_cells)
+        spreadBeforeMM = Int(value.spread_before_mm)
+        spreadAfterMM = Int(value.spread_after_mm)
+        movedLitres = value.moved_litres
+    }
+}
+
 public struct WaterFrame: Sendable {
     public let ledger: WaterLedger
+    public let leveling: PoolLevelReport?
     public let width, displayWidth: Int
     public let elevationCM, depthMM: UInt16
     public let blocked: Bool
@@ -100,6 +119,7 @@ public final class WaterSession {
     private let plants: [ScatterResult]
     private let rain: Int
     public private(set) var cellRates = [WaterCellRates]()
+    private var leveling: PoolLevelReport?
     private let blocked: [Bool]
     private var state = hydro_water_state()
     private(set) var ground, soil, sediment: [UInt16]
@@ -327,6 +347,7 @@ public final class WaterSession {
         let cut = hydro_water_dig(&state,&ground,Int32(i),amount)
         guard cut >= 0 else { throw StudioError("The dig could not be applied.") }
         guard cut > 0 else { return 0 }
+        leveling = nil
         let loose = min(sediment[i],UInt16(cut))
         sediment[i] -= loose
         soil[i] -= min(soil[i],UInt16(cut)-loose)
@@ -369,6 +390,25 @@ public final class WaterSession {
             _ = hydro_water_source(&state, Int32(site.z*width+site.x), rates)
         }
         cellRates = next
+        leveling = nil
+    }
+
+    /// Correct accumulated 1 mm slopes only where the current shoreline
+    /// can stay fixed. No ticks elapse and saved state needs no new fields.
+    @discardableResult
+    public func levelStillPools() throws -> PoolLevelReport {
+        guard rain == 0 && cellRates.isEmpty else {
+            throw StudioError("Set rain to zero and clear local rates before leveling pools.")
+        }
+        try Task.checkCancellation()
+        var result = hydro_level_report()
+        guard hydro_water_level_pools(&state,ground,&result) == 1 else {
+            throw StudioError("The water state cannot be leveled.")
+        }
+        _ = try ledger()
+        let report = PoolLevelReport(result)
+        leveling = report
+        return report
     }
 
     public func step() throws {
@@ -377,6 +417,7 @@ public final class WaterSession {
         guard hydro_water_step(&state,ground,hydro_water_auto()) != 0 else {
             throw StudioError("Water exceeds 65.535 m. Reduce the water supply or stop earlier.")
         }
+        leveling = nil
         _ = try ledger()
     }
 
@@ -408,7 +449,7 @@ public final class WaterSession {
             let f = Float(ground[i])/(Float(source.relief)*100)
             return SIMD3(0.15,0.19,0.2)+SIMD3(repeating:f*0.32)
         }
-        return WaterFrame(ledger:try ledger(),width:n,displayWidth:count,elevationCM:ground[selected],
+        return WaterFrame(ledger:try ledger(),leveling:leveling,width:n,displayWidth:count,elevationCM:ground[selected],
             depthMM:state.depth[selected],blocked:blocked[selected],
             coordinate:source.gridReference?.coordinate(x:x,z:z,heightCM:ground[selected]),
             place:source.gridReference?.place(x:Double(x),z:Double(z)),colors:colors)
@@ -435,17 +476,32 @@ public final class WaterSession {
         try TerrainWriter.write(map,to:folder,transient:water,scatter:surviving,volume:stack,simulation:totals)
     }
 
+    private struct LevelReceipt: Encodable {
+        let simulation: WaterLedger
+        let leveling: PoolLevelReport
+    }
+
     static func command(_ args: [String]) throws -> String {
-        guard args.count >= 6, args.count.isMultiple(of:2) else { throw StudioError(Engine.help) }
+        guard args.count >= 6 else { throw StudioError(Engine.help) }
         let p = try Project.read(Data(contentsOf:URL(fileURLWithPath:args[1])))
         var ticks: Int?, destination: URL?, rain: Int?, resume: URL?, session: URL?
         var rates = [SIMD2<Int>: WaterCellRates]()
         var specified = [String: Set<SIMD2<Int>>]()
         // Each cut is addressed by sample or by projected metres, in argument order.
         var operations = [(tick:Int,cell:(Int,Int)?,metres:(Double,Double)?,cut:Int)]()
-        for i in stride(from:2,to:args.count,by:2) {
-            let value = args[i+1]
-            switch args[i] {
+        var shouldLevel = false, index = 2
+        while index < args.count {
+            let option = args[index]
+            index += 1
+            if option == "--level-pools" {
+                guard !shouldLevel else { throw StudioError(Engine.help) }
+                shouldLevel = true
+                continue
+            }
+            guard index < args.count else { throw StudioError(Engine.help) }
+            let value = args[index]
+            index += 1
+            switch option {
             case "--ticks" where ticks == nil:
                 guard let t = Int(value), (0...120).contains(t) else { throw StudioError(Engine.help) }
                 ticks = t
@@ -457,11 +513,11 @@ public final class WaterSession {
                 guard fields.count == 3, let x = Int(fields[0]), let z = Int(fields[1]),
                       let amount = Int(fields[2]) else { throw StudioError(Engine.help) }
                 let cell = SIMD2(x,z)
-                guard specified[args[i], default: []].insert(cell).inserted else {
-                    throw StudioError("Each cell may have only one value for \(args[i]).")
+                guard specified[option, default: []].insert(cell).inserted else {
+                    throw StudioError("Each cell may have only one value for \(option).")
                 }
                 var site = rates[cell] ?? WaterCellRates(x:x,z:z)
-                switch args[i] {
+                switch option {
                 case "--spring": site.springMM = amount
                 case "--evaporate": site.evaporationMM = amount
                 case "--inflow": site.inflowMM = amount
@@ -529,12 +585,16 @@ public final class WaterSession {
                 i += 1
             }
         }
+        let result = try shouldLevel ? water.levelStillPools() : nil
         // Build both results before installing either, so a failure leaves no partial pair.
         let record = try session.map { _ in try water.saved() }
         if let destination { try water.export(to:destination) }
         if let session, let record { try record.write(to:session,options:.withoutOverwriting) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys,.prettyPrinted]
+        if let result {
+            return String(decoding:try encoder.encode(LevelReceipt(simulation:water.ledger(),leveling:result)),as:UTF8.self)
+        }
         return String(decoding:try encoder.encode(water.ledger()),as:UTF8.self)
     }
 }

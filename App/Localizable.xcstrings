@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Level still pools": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Level still pools"}},"ja":{"stringUnit":{"state":"needs_review","value":"静水面を平らにする"}}}},
+    "Level settled water without changing the shoreline. Requires zero rain and no local rates.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Level settled water without changing the shoreline. Requires zero rain and no local rates."}},"ja":{"stringUnit":{"state":"needs_review","value":"岸線を変えずに静水面を平らにします。雨とセルごとの流量をゼロにしてください。"}}}},
+    "Pools leveled": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Pools leveled"}},"ja":{"stringUnit":{"state":"needs_review","value":"平らにした水域"}}}},
+    "Peak spread": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Peak spread"}},"ja":{"stringUnit":{"state":"needs_review","value":"最大の水位差"}}}},
+    "Already level": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Already level"}},"ja":{"stringUnit":{"state":"needs_review","value":"水平な水域"}}}},
+    "Still moving": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Still moving"}},"ja":{"stringUnit":{"state":"needs_review","value":"流動中の水域"}}}},
+    "Shoreline or depth limit": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shoreline or depth limit"}},"ja":{"stringUnit":{"state":"needs_review","value":"岸線または水深による制約"}}}},
     "Cell rates…": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cell rates…"}},"ja":{"stringUnit":{"state":"needs_review","value":"セルの流量…"}}}},
     "Local rates (%lld)": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Local rates (%lld)"}},"ja":{"stringUnit":{"state":"needs_review","value":"局所流量（%lld）"}}}},
     "Clear cell rates": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Clear cell rates"}},"ja":{"stringUnit":{"state":"needs_review","value":"セルの流量をすべて消去"}}}},

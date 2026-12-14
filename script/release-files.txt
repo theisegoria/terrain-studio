@@ -9,9 +9,11 @@ Examples/Interop/check.cpp
 Examples/Interop/run.sh
 Examples/Sample.terrainproject
 Examples/ThreeCaves.json
+Examples/Water/StillPool.terrainproject
 Examples/Water/cell_rates.c
 Examples/Water/check_cell_rates.sh
 Examples/Water/crater.c
+Examples/Water/level_pools.c
 Examples/Water/resume.c
 Examples/receiver.c
 LICENSE

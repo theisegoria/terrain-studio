@@ -64,7 +64,7 @@ struct GridOriginControls: View {
 }
 
 private enum WaterAction: Sendable {
-    case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates
+    case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates, levelPools
 }
 
 /// All edits, reads and exports are serialized on the same owner of the C state.
@@ -85,6 +85,7 @@ private actor WaterWorker {
         switch action {
         case .cut(let amount): try session.dig(x:x,z:z,centimetres:amount)
         case .advance: try session.step()
+        case .levelPools: try session.levelStillPools()
         case .rates(let cell):
             try session.setCellRates(session.cellRates.filter { $0.id != cell.id } + [cell])
         case .clearRates: try session.setCellRates([])
@@ -260,6 +261,20 @@ struct WaterSheet: View {
                 }.disabled(ledger.ticks >= 120 || (busy && !running))
                 Button("Step") { Task { await apply(.advance) } }
                     .disabled(running || busy || ledger.ticks >= 120)
+                Button("Level still pools") { Task { await apply(.levelPools) } }
+                    .disabled(running || busy || rain != 0 || ledger.rainMM != 0 || ledger.cellRates != nil)
+                    .help("Level settled water without changing the shoreline. Requires zero rain and no local rates.")
+            }
+            if let report = frame.leveling {
+                VStack(alignment:.leading,spacing:3) {
+                    LabeledContent("Pools leveled",value:"\(report.leveled) · \(report.movedLitres) L")
+                    if report.leveled > 0 {
+                        LabeledContent("Peak spread",value:"\(report.spreadBeforeMM) → \(report.spreadAfterMM) mm")
+                    }
+                    LabeledContent("Already level",value:String(report.alreadyLevel))
+                    LabeledContent("Still moving",value:String(report.moving))
+                    LabeledContent("Shoreline or depth limit",value:String(report.constrained))
+                }.font(.caption)
             }
             Stepper(value:$rain,in:0...10) { LabeledContent("Rain per tick",value:"\(rain) mm") }
                 .disabled(busy || running)

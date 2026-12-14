@@ -231,14 +231,69 @@ static void resume() {
         <<", "<<good.size()<<" damaged records rejected\n";
 }
 
+// Each narrow channel is separated by dry walls. This exercises remainder
+// ownership, moving water, a low dry sill, a UInt16 ceiling and a static pool.
+static void levelPools() {
+    constexpr int n=13;
+    Grid ground(n*n,65535), water(n*n);
+    auto wet=[&](int z,int x,uint16_t depth,uint16_t bed=0) {
+        ground[z*n+x]=bed; water[z*n+x]=depth;
+    };
+    for (int i=0;i<5;++i) wet(1,i+1,uint16_t(100+i));
+    for (int i=0;i<4;++i) wet(3,i+1,uint16_t(206-i));
+    wet(5,1,10); wet(5,2,0);
+    wet(7,1,0,10); wet(7,2,101); wet(7,3,102); wet(7,4,103);
+    wet(9,1,65535); wet(9,2,65526,1); wet(9,3,65527,1);
+    wet(11,1,99);
+    Simulation s(n,water);
+    for (auto &pipe:s.flow[n+1].q) pipe=3;
+    hydro_level_report report{};
+    const uint64_t mass=hydro_water_total(&s);
+    assert(hydro_water_level_pools(&s,ground.data(),&report));
+    assert(report.leveled==2 && report.moving==1 && report.constrained==2 && report.already_level==1);
+    assert(report.changed_cells==6 && report.moved_litres==4);
+    assert(report.spread_before_mm==4 && report.spread_after_mm==1);
+    for (int i=0;i<5;++i) assert(s.depth[n+1+i]==102);
+    for (int i=0;i<4;++i) assert(s.depth[3*n+1+i]==(i<2 ? 205:204));
+    for (int i=5*n;i<n*n;++i) assert(s.depth[i]==water[i]);
+    for (auto pipe:s.flow[n+1].q) assert(pipe==0);
+    assert(hydro_water_total(&s)==mass && s.ticks==0 && !s.added && !s.evaporated && !s.removed);
+    const auto saved=record(s,ground);
+    assert(hydro_water_level_pools(&s,ground.data(),&report));
+    assert(!report.leveled && !report.changed_cells && !report.moved_litres && record(s,ground)==saved);
+    hydro_water_state resumed{};
+    Grid copy(n*n);
+    assert(hydro_water_load(&resumed,copy.data(),saved.data(),saved.size()));
+    assert(copy==ground && record(resumed,copy)==saved);
+    // Both implementations use identical head gradients, including around the dry sill.
+    for (int i=0;i<12;++i) {
+        s.step(ground);
+        assert(hydro_water_step(&resumed,copy.data(),hydro_region{0,0,n,n}));
+        assert(!memcmp(s.depth,resumed.depth,n*n*sizeof(uint16_t)));
+        assert(!memcmp(s.flow,resumed.flow,n*n*sizeof(hydro_pipes)));
+        assert(hydro_water_total(&s)==mass);
+    }
+    hydro_water_destroy(&resumed);
+    for (const hydro_rates rate : {hydro_rates{1,0,0,0},hydro_rates{0,1,0,0},hydro_rates{0,0,1,0},hydro_rates{0,0,0,1}}) {
+        assert(hydro_water_source(&s,n*n-1,rate));
+        const auto prior=record(s,ground);
+        assert(!hydro_water_level_pools(&s,ground.data(),&report));
+        assert(record(s,ground)==prior);
+    }
+}
+
 // Broader settling fixtures. Every reference is a volume balance or a flood fill
 // computed here, independent of the pipe model. Deviations are measured in millimetres of head.
 struct Deviation {
     int cases=0, level=0, film=0, ticks=0;
+    int postLevel=0, postFilm=0;
+    uint32_t postDigest=2166136261u, pools=0, moving=0, constrained=0;
     uint32_t digest=2166136261u;
     void print(const char *name) const {
         std::cout<<name<<": "<<cases<<" cases, level within "<<level<<" mm, dry film up to "<<film
             <<" mm, settled in at most "<<ticks<<" ticks, digest "<<digest<<"\n";
+        std::cout<<name<<" after leveling: level within "<<postLevel<<" mm, dry film up to "<<postFilm
+            <<" mm, "<<pools<<" adjusted, "<<moving<<" moving, "<<constrained<<" constrained, digest "<<postDigest<<"\n";
     }
 };
 
@@ -260,10 +315,26 @@ static int settle(Simulation &s, const Grid &ground, uint64_t mass, int limit) {
 // Compare each cell with a reference head in millimetres, or with dry ground when the reference is below it.
 static void compare(Deviation &d, const Simulation &s, const Grid &ground, const std::vector<int> &cells,
                     const std::vector<int> &reference, int ticks) {
+    // Keep the original fixture and its pinned digest intact, including the
+    // second flood of a cut landscape. The optional pass runs on a copy.
+    Simulation adjusted(s.side,Grid(s.depth,s.depth+ground.size()));
+    std::copy(s.flow,s.flow+ground.size(),adjusted.flow);
+    adjusted.active=s.active;
+    hydro_level_report report{};
+    assert(hydro_water_level_pools(&adjusted,ground.data(),&report));
+    assert(hydro_water_total(&adjusted)==hydro_water_total(&s));
+    assert(report.spread_after_mm<=1);
+    d.pools+=report.leveled; d.moving+=report.moving; d.constrained+=report.constrained;
+    const uint32_t digest=adjusted.hash();
+    assert(hydro_water_level_pools(&adjusted,ground.data(),&report));
+    assert(!report.leveled && digest==adjusted.hash());
+    d.postDigest=(d.postDigest^digest)*16777619u;
     for (size_t k=0;k<cells.size();++k) {
         const int i=cells[k], floor=10*ground[i];
         if (reference[k]>floor) d.level=std::max(d.level,abs(floor+s.depth[i]-reference[k]));
         else d.film=std::max(d.film,int(s.depth[i]));
+        if (reference[k]>floor) d.postLevel=std::max(d.postLevel,abs(floor+adjusted.depth[i]-reference[k]));
+        else d.postFilm=std::max(d.postFilm,int(adjusted.depth[i]));
     }
     d.ticks=std::max(d.ticks,ticks);
     d.digest=(d.digest^s.hash())*16777619u;
@@ -408,9 +479,9 @@ static Deviation cascade() {
 
 // A flat trough filled from one end. Flow stops once neighbours differ by 1 mm, so a
 // long surface can keep a slope. The widest end-to-end difference is reported.
-static Deviation trough(int &slope) {
+static Deviation trough(int &slope, uint64_t &escaped, int wall=900) {
     Deviation d;
-    constexpr int n=132, wall=900;
+    constexpr int n=132;
     for (int length : {16,32,64,128}) for (int width : {1,4}) {
         Grid ground(n*n,wall), water(n*n);
         std::vector<int> cells, floors;
@@ -423,9 +494,20 @@ static Deviation trough(int &slope) {
         const uint64_t mass=hydro_water_total(&s);
         const int ticks=settle(s,ground,mass,400000);
         compare(d,s,ground,cells,std::vector<int>(cells.size(),balance(floors,mass)),ticks);
+        uint64_t inside=0;
+        for (int i:cells) inside+=s.depth[i];
+        escaped+=mass-inside;
+        if (inside!=mass) std::cout<<"Trough "<<length<<" by "<<width<<": "<<mass-inside
+            <<" L outside rim, "<<inside<<" of "<<mass<<" L retained\n";
         int low=65535, high=0;
         for (int i:cells) { low=std::min<int>(low,s.depth[i]); high=std::max<int>(high,s.depth[i]); }
         slope=std::max(slope,high-low);
+        // Do not credit the in-channel reference with water outside its
+        // walls. Report the original all-water metric above as well.
+        hydro_level_report report{};
+        assert(hydro_water_level_pools(&s,ground.data(),&report));
+        const int retained=balance(floors,inside);
+        for (int i:cells) assert(abs(10*ground[i]+s.depth[i]-retained)<=1);
     }
     return d;
 }
@@ -498,7 +580,8 @@ static void settling() {
     const Deviation a=joinedBasins(), b=roughFloor(), c=beach(), e=cascade();
     int cells=0, gap=0, shipped=0, slope=0;
     const Deviation f=floodedRelief(cells,gap,shipped);
-    const Deviation g=trough(slope);
+    uint64_t escaped=0;
+    const Deviation g=trough(slope,escaped);
     a.print("Joined basins"); b.print("Rough floor"); c.print("Beach"); e.print("Cascade"); f.print("Flooded relief");
     std::cout<<"Diagonal spills: "<<cells<<" of "<<f.cases*31*31<<" cell comparisons where the eight-neighbour solve sits up to "
         <<gap<<" mm below the four-neighbour reference, settled lakes up to "<<shipped<<" mm from the eight-neighbour level\n";
@@ -507,9 +590,21 @@ static void settling() {
     // Measured limits with 20% allowance. The trough can keep 1 mm per cell over its 128 cells.
     assert(a.level<=8 && a.film<=3 && b.level<=13 && b.film==0 && c.level<=7 && c.film<=7);
     assert(e.level<=15 && e.film==0 && f.level<=15 && f.film<=10 && g.level<=94 && slope<=127);
+    int sealedSlope=0;
+    uint64_t sealedEscape=0;
+    const Deviation sealed=trough(sealedSlope,sealedEscape,2000);
+    sealed.print("High-rim trough");
+    assert(escaped==5818 && sealedEscape==0);
+    assert(b.postLevel<=1 && sealed.postLevel<=1 && b.pools>0 && g.pools>0);
+    // Preserve both sets of measurements, including the two over-topped
+    // troughs and the unresolved 13 mm residual on partly moving relief.
+    assert(a.postLevel<=3 && c.postLevel<=6 && e.postLevel<=10 && f.postLevel<=13 && g.postLevel<=17);
+    constexpr uint32_t leveled[]={1178503371u,643994349u,1483426885u,2819777379u,1002009444u,1032493817u,2982545069u};
+    const uint32_t measured[]={a.postDigest,b.postDigest,c.postDigest,e.postDigest,f.postDigest,g.postDigest,sealed.postDigest};
+    assert(std::equal(std::begin(measured),std::end(measured),std::begin(leveled)));
     constexpr uint32_t expected[]={514115771u,3058543047u,123728765u,1008300641u,1002009444u,600667045u};
     const uint32_t digests[]={a.digest,b.digest,c.digest,e.digest,f.digest,g.digest};
     assert(std::equal(std::begin(digests),std::end(digests),std::begin(expected)));
 }
 
-int main() { closed(); activeParity(); cases(); rain(); speed(); resume(); settling(); }
+int main() { closed(); activeParity(); cases(); rain(); speed(); resume(); levelPools(); settling(); }

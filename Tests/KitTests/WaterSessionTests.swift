@@ -133,6 +133,82 @@ private func bowlSource() throws -> Project {
     #expect(throws:Error.self) { try Engine.run(["water-check",b.path]) }
 }
 
+@Test func levelingAPoolPreservesTheLedgerAndCanResumeThroughTheCLI() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at:root) }
+    func file(_ name:String) -> URL { root.appendingPathComponent(name) }
+    let source = file("StillPool.terrainproject")
+    let fixture = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Examples/Water/StillPool.terrainproject")
+    let data = try Data(contentsOf:fixture)
+    try data.write(to:source)
+    let project = try Project.read(data)
+    let session = try WaterSession(project:project,rainMM:0)
+    #expect(try session.dig(x:34,z:32,centimetres:1) == 1)
+    for _ in 0..<100 { try session.step() }
+    func channel() throws -> [UInt16] {
+        try (30...34).map { try session.frame(x:$0,z:32).depthMM }
+    }
+    let ledger = try session.ledger()
+    let before = try session.saved()
+    #expect(try channel() == [48,47,46,45,54])
+    let result = try session.levelStillPools()
+    #expect(result.leveled == 1 && result.changedCells == 4 && result.movedLitres == 3)
+    #expect(result.spreadBeforeMM == 4 && result.spreadAfterMM == 0)
+    #expect(try channel() == [46,46,46,46,56])
+    #expect(try session.frame(x:33,z:32).leveling == result)
+    #expect(try session.ledger() == ledger)
+    let balanced = try session.saved()
+    #expect(before != balanced && balanced[8] == 1 && before.count == balanced.count)
+    #expect(try session.levelStillPools().changedCells == 0)
+    #expect(try session.saved() == balanced)
+    let args = ["simulate",source.path,"--ticks","100","--rain-mm","0","--dig","0,34,32,1"]
+    let receipt = try Engine.run(args+["--level-pools","--save-session",file("After.terrainsession").path,
+                                      "--out",file("Balanced.terrain").path])
+    struct Receipt: Decodable {
+        let simulation:WaterLedger
+        let leveling:PoolLevelReport
+    }
+    let decoded = try JSONDecoder().decode(Receipt.self,from:Data(receipt.utf8))
+    #expect(decoded.leveling == result && decoded.simulation == ledger)
+    #expect(try Data(contentsOf:file("After.terrainsession")) == balanced)
+    _ = try Engine.run(["water-check",file("Balanced.terrain").path])
+    let plain = try Engine.run(args+["--save-session",file("Before.terrainsession").path])
+    #expect(try JSONDecoder().decode(WaterLedger.self,from:Data(plain.utf8)) == ledger)
+    #expect(try Data(contentsOf:file("Before.terrainsession")) == before)
+    for _ in 0..<20 { try session.step() }
+    #expect(try session.frame(x:32,z:32).leveling == nil)
+    _ = try Engine.run(["simulate",source.path,"--ticks","120","--resume",file("After.terrainsession").path,
+                        "--save-session",file("Resumed.terrainsession").path])
+    #expect(try Data(contentsOf:file("Resumed.terrainsession")) == session.saved())
+}
+
+@Test func levelingRejectsSourcesWithoutChangingSavedWater() throws {
+    let root = try freshSimulationFolder()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let p = try bowlSource()
+    let project = root.appendingPathComponent("Source.terrainproject")
+    let destination = root.appendingPathComponent("Rejected.terrain")
+    try p.encoded().write(to:project)
+    for uniform in [0,1] {
+        let s = try WaterSession(project:p,rainMM:uniform)
+        if uniform == 0 {
+            var site = WaterCellRates(x:0,z:0)
+            site.inflowMM = 1
+            try s.setCellRates([site])
+        }
+        let before = try s.saved()
+        #expect(throws:StudioError.self) { try s.levelStillPools() }
+        #expect(try s.saved() == before)
+    }
+    for options in [["--rain-mm","1"],["--spring","4,4,1"],["--evaporate","3,4,1"],["--level-pools"]] {
+        #expect(throws:StudioError.self) {
+            try Engine.run(["simulate",project.path,"--ticks","1"]+options+["--out",destination.path,"--level-pools"])
+        }
+        #expect(!FileManager.default.fileExists(atPath:destination.path))
+    }
+}
+
 @Test func uneditedSessionMatchesExistingSolverAndStopsAtLimit() throws {
     let root = try freshSimulationFolder()
     defer { try? FileManager.default.removeItem(at:root) }
