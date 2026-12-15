@@ -50,6 +50,8 @@ public enum Engine {
     compare <model.json> [project.terrainproject]   Evaluate height error against the erosion solver.
     water <project.terrainproject> [--ticks 0...120] [--rain-mm 0...10] --out folder.terrain
     water-check <folder.terrain>             Validate transient water units, length and CRC.
+    gameplay <project.terrainproject> [--max-grade-pct N] [--max-depth-mm N] --out <new directory>
+        Export passability, fords, chokepoints and local height advantage. Defaults are 35% and 450 mm.
     scatter <project.terrainproject> [--rules layers.json] [--seed N] [--density instances-per-hectare]
         [--clustering 0...1] [--setback-m 0...32] [--max-slope degrees] [--max-water-mm N]
         [--mask gate.pgm] [--density-map density.pgm] --out folder.terrain|new.terrainproject
@@ -211,6 +213,7 @@ public enum Engine {
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "gameplay" { return try GameplayMaps.command(arguments) }
         if arguments.first == "import-height" { return try heightCommand(arguments) }
         if arguments.first == "locate" { return try locateCommand(arguments) }
         if arguments.first == "import-scan" || arguments.first == "import-capture" { return try importScanCommand(arguments) }

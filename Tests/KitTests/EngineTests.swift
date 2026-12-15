@@ -2,6 +2,67 @@ import Foundation
 import Testing
 @testable import StudioKit
 
+@Test func gameplayFindsTheOnlyCrossingAndRejectsABlockedBank() throws {
+    let n = 7, heights = [UInt16](repeating: 50, count: n*n)
+    var depths = [UInt16](repeating: 0, count: n*n)
+    for z in 0..<n { for x in 2...4 { depths[z*n+x] = 451 } }
+    for x in 2...4 { depths[3*n+x] = 450 }
+    let maps = try GameplayMaps(height: heights, depthMM: depths, size: n, grade: 0, depth: 450)
+    #expect(maps.fords.indices.filter { maps.fords[$0] != 0 } == [23,24,25])
+    #expect(maps.chokepoints.indices.filter { maps.chokepoints[$0] != 0 } == [22,23,24,25,26])
+    #expect(maps.passability[2] == 0 && maps.passability[23] == 255)
+    #expect(maps.advantageCM.allSatisfy { $0 == 0 })
+    depths[24] = 451
+    let closed = try GameplayMaps(height: heights, depthMM: depths, size: n, grade: 0, depth: 450)
+    #expect(closed.fords.allSatisfy { $0 == 0 })
+    #expect(closed.chokepoints[24] == 0)
+}
+
+@Test func gameplayHandlesPeaksEdgesAndAlternatePaths() throws {
+    let flat = [UInt16](repeating: 0, count: 25)
+    var h = flat
+    h[12] = 240
+    let peak = try GameplayMaps(height: h, depthMM: flat, size: 5, grade: 35, depth: 0)
+    #expect(peak.advantageCM[12] == 240 && peak.advantageCM[0] == -10)
+    #expect(peak.passability[12] == 0 && peak.passability[7] == 0)
+    let open = try GameplayMaps(height: h, depthMM: flat, size: 5, grade: 240, depth: 0)
+    #expect(open.passability.allSatisfy { $0 == 255 })
+    #expect(open.chokepoints.allSatisfy { $0 == 0 })
+    var water = [UInt16](repeating: 999, count: 25)
+    for i in [0,1,5,4] { water[i] = 0 }
+    let corner = try GameplayMaps(height: flat, depthMM: water, size: 5, grade: 35, depth: 0)
+    #expect(corner.chokepoints.indices.filter { corner.chokepoints[$0] > 0 } == [0])
+}
+
+@Test func gameplayExportIsRepeatableAndNeverOverwrites() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var p = Project()
+    p["power"] = 6
+    p["waterEnabled"] = 1
+    p["waterTicks"] = 1
+    let source = dir.appendingPathComponent("sample.terrainproject")
+    try p.encoded().write(to: source)
+    let a = dir.appendingPathComponent("a"), b = dir.appendingPathComponent("b")
+    func run(_ folder: URL, _ grade: String = "35") throws {
+        _ = try Engine.run(["gameplay",source.path,"--max-grade-pct",grade,"--out",folder.path])
+    }
+    #expect(throws: StudioError.self) { try run(a,"-1") }
+    try run(a)
+    try run(b)
+    #expect(throws: StudioError.self) { try run(a) }
+    for file in ["passability.u8","fords.u8","chokepoints.u8","height_advantage.i32","manifest.json"] {
+        let bytes = try Data(contentsOf: a.appendingPathComponent(file))
+        #expect(try bytes == Data(contentsOf: b.appendingPathComponent(file)))
+        if file == "manifest.json" {
+            let meta = try #require(JSONSerialization.jsonObject(with: bytes) as? [String:Any])
+            #expect(meta["waterSource"] as? String == "transient")
+            #expect(meta["waterTicks"] as? Int == 1)
+        } else { #expect(bytes.count == 65*65*(file.hasSuffix(".i32") ? 4 : 1)) }
+    }
+}
+
 @Test func floodFillsBasinAndDrainsFlats() {
     let n = 9
     var data = [UInt16](repeating: 20, count: n * n)

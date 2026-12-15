@@ -1,5 +1,18 @@
 # Terrain Studio
 
+## Gameplay analysis
+
+Run `terrain-studio gameplay sample.terrainproject --max-grade-pct 35 --max-depth-mm 450 --out maps` to analyse the full 1 m heightfield without changing the project or its bundle. The two limits are optional. Water comes from the project's transient simulation when enabled, otherwise from the initial lake and river depths. The manifest records this choice, both input checksums, grid reference when present, and a CRC32 for each raster.
+
+Rows run west to east, ordered from the first to the last grid row. The three masks use 255 for true and 0 for false.
+
+- `passability.u8` marks cells within the depth limit whose elevation difference to every available orthogonal neighbour is within the grade limit. On this grid 35% means at most 35 cm in 1 m.
+- `fords.u8` marks shallow traversable water with an uninterrupted straight crossing between dry, traversable banks along either grid axis.
+- `chokepoints.u8` marks cells whose removal splits a connected traversable area in the four-neighbour graph. Wider bottlenecks and diagonal paths are outside this definition.
+- `height_advantage.i32` gives signed little-endian centimetres above the nearest-centimetre mean of the surrounding samples within eight grid steps on each axis. The window excludes the centre and ends at the map edge.
+
+These estimates omit caves, vegetation, agent size and current speed. They describe a snapshot of the terrain and water, and do not establish that a route is navigable in a particular game.
+
 ## Authoring a landscape
 
 Start with the procedural landscape or import a square PGM (P2 or P5) or little-endian unsigned R16 height map. Imports support 2–4097 samples per side. Imported values are normalized to the selected relief and bilinearly resampled. The seed changes the procedural source only.
