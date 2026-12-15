@@ -243,6 +243,7 @@ private func measuredVolume(_ mesh: VolumeMesh, center: P) throws -> Double {
 
 private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
     var edges = [UInt64:(Int,Int)]()
+    var links = [[UInt32:UInt32]](repeating:[:],count:surface.positions.count)
     for tri in surface.triangles.values {
         for i in stride(from:0,to:tri.count,by:3) {
             let a = P(surface.positions[Int(tri[i])])
@@ -252,7 +253,10 @@ private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
                 throw StudioError("Degenerate terrain triangle.")
             }
             for j in 0...2 {
-                let a = tri[i+j], b = tri[i+(j+1)%3]
+                let a = tri[i+j], b = tri[i+(j+1)%3], c = tri[i+(j+2)%3]
+                guard links[Int(a)].updateValue(c,forKey:b) == nil else {
+                    throw StudioError("Repeated oriented terrain edge.")
+                }
                 let key = (UInt64(min(a,b))<<32) | UInt64(max(a,b))
                 let previous = edges[key] ?? (0,0)
                 edges[key] = (previous.0+1,previous.1+(a<b ? 1 : -1))
@@ -266,6 +270,73 @@ private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
         if pair.0 != 1 || ![0,2].contains(where:{ a[$0] == b[$0] && (a[$0] == 0 || a[$0] == span) }) { bad += 1 }
     }
     #expect(bad == 0)
+    // Oppositely paired edges alone permit two sheets to meet at a single
+    // vertex. Each link must be one cycle, or one path at the open map edge.
+    for (index,link) in links.enumerated() {
+        let incoming = Set(link.values)
+        guard incoming.count == link.count, let first = link.keys.first else {
+            throw StudioError("Unused or branched terrain vertex.")
+        }
+        let start = link.keys.first { !incoming.contains($0) } ?? first
+        var cursor = start, count = 0
+        while let next = link[cursor] {
+            count += 1
+            cursor = next
+            if cursor == start { break }
+        }
+        guard count == link.count else {
+            throw StudioError("Disconnected triangle fans at \(surface.positions[index]).")
+        }
+    }
+}
+
+@Test func volumeFanCasesMatchIndependentMarchingCubesLoops() {
+    for mask in 0..<256 {
+        let layout = VolumeMesh.topology[mask]
+        let expected = MarchingCubesReference.cases[mask].map { $0.sorted() }
+        #expect(layout.fans == expected)
+        #expect(layout.crossings == expected.flatMap { $0 }.sorted())
+        for (i,fan) in expected.enumerated() {
+            #expect(fan.allSatisfy { layout.offsets[$0] == UInt32(i) })
+        }
+    }
+}
+
+@Test func volumeSeparateOppositeIslandsAcrossBrickAndMaterialSeams() throws {
+    // Two isolated solid nodes at opposite corners of a cube. A shared
+    // dual cell has no checkerboard face and still needs two vertices.
+    let layers = [VolumeLayer(operation:.add,shape:.sphere,material:1,points:[P(7,7,7)],radius:0.6),
+                  VolumeLayer(operation:.add,shape:.sphere,material:2,points:[P(8,8,8)],radius:0.6)]
+    for method in [VolumeStack.Mesher.surfaceNets,.dualContouring] {
+        let field = try VolumeField(heights:[UInt16](repeating:0,count:65*65),size:65,
+                                    stack:VolumeStack(cellM:1,layers:layers,mesher:method))
+        let mesh = try VolumeMesh.build(field)
+        let a = Set(try #require(mesh.triangles[1])), b = Set(try #require(mesh.triangles[2]))
+        #expect(a.count == 8 && b.count == 8 && a.isDisjoint(with:b))
+        #expect(Set(a.union(b).map { mesh.positions[Int($0)] }).count == 16)
+        try checkTerrainSurface(mesh,span:64)
+        let legacy = try VolumeMesh.build(field,separateFans:false)
+        #expect(legacy.positions.count == mesh.positions.count-1)
+        #expect(throws:StudioError.self) { try checkTerrainSurface(legacy,span:64) }
+    }
+}
+
+@Test func volumeHermiteFitsStayDistinctInSymmetricCells() throws {
+    // Independent fits for these masks used to clamp to the same corner
+    // even when the vertex IDs were distinct. Include both checkerboards.
+    for mask in [25,26,44,45,0x69,0x96] {
+        var layers = [VolumeLayer]()
+        for i in 0..<8 where mask & (1 << i) != 0 {
+            let corner = P(Double(i & 1),Double((i >> 1) & 1),Double(i >> 2))
+            layers.append(VolumeLayer(operation:.add,shape:.sphere,material:UInt8(i+1),
+                                      points:[P(7,7,7)+corner],radius:0.6))
+        }
+        let field = try VolumeField(heights:[UInt16](repeating:0,count:17*17),size:17,
+                                    stack:VolumeStack(cellM:1,layers:layers))
+        let mesh = try VolumeMesh.build(field)
+        #expect(Set(mesh.positions).count == mesh.positions.count)
+        try checkTerrainSurface(mesh,span:16)
+    }
 }
 
 @Test func volumeThreeCavesHaveOpenPassagesAndSolidRoofs() throws {
@@ -298,7 +369,7 @@ private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
         #expect(field.sample(centre &+ [0,7,0]).inside)
     }
     let mesh = try VolumeMesh.build(field)
-    #expect(field.bricks.count == 153 && mesh.positions.count == 137_497 && mesh.count == 273_572)
+    #expect(field.bricks.count == 153 && mesh.positions.count == 137_599 && mesh.count == 273_572)
     try checkTerrainSurface(mesh,span:256)
 }
 

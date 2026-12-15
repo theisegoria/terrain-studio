@@ -16,14 +16,16 @@ enum VolumeBundle {
         let members: [Member]
     }
     struct Index: Codable, Equatable {
+        enum Topology: String, Codable { case separateFans }
         let schemaVersion: Int
         let cellM: Double
         let brickSide, unitsPerCell, bandCells: Int
         let layers: [VolumeLayer]
         let mesher: VolumeStack.Mesher?
+        let topology: Topology?
         let bricks: [VolumeField.Brick]
 
-        init(field: VolumeField, stack: VolumeStack) {
+        init(field: VolumeField, stack: VolumeStack, topology: Topology? = .separateFans) {
             schemaVersion = 1
             cellM = field.spacing
             brickSide = 8
@@ -31,6 +33,7 @@ enum VolumeBundle {
             bandCells = 3
             layers = stack.active
             mesher = stack.mesher
+            self.topology = topology
             bricks = field.bricks
         }
     }
@@ -119,11 +122,13 @@ enum VolumeBundle {
         if replay {
             let heights = (0..<(n*n)).map { UInt16(raster[2*$0]) | UInt16(raster[2*$0+1]) << 8 }
             let field = try VolumeField(heights:heights,size:n,stack:stack)
-            guard Index(field:field,stack:stack) == index,
+            guard Index(field:field,stack:stack,topology:index.topology) == index,
                   TerrainWriter.binary(field.distances) == files[1], Data(field.materials) == files[2] else {
                 throw StudioError("Volume replay differs from the exported bricks.")
             }
-            let mesh = try VolumeMesh.build(field)
+            // Indexes written before the topology field used one vertex per
+            // cell. Only archive replay retains that rule.
+            let mesh = try VolumeMesh.build(field,separateFans:index.topology == .separateFans)
             guard mesh.positions.count == summary.vertices, mesh.count == summary.triangles,
                   try mesh.gltf() == gltf else { throw StudioError("Volume replay differs from scene.gltf.") }
         }

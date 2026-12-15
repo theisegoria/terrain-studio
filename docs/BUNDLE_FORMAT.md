@@ -49,7 +49,9 @@ The preview and exporter limit the map span to 512 volume cells per side, candid
 
 ### Displacement and reconstruction
 
-New stacks may store `mesher` as `dualContouring` or `surfaceNets`. The index in `volume/bricks.json` repeats this optional field. Missing means the original surface nets for byte-compatible replay of earlier 1.3 data. New editor stacks select dual contouring. The binary sample arrays, material slots, checksums, glTF structure and transport file list keep their 1.3 encodings. Older tools can still display the combined mesh. Use a current reader for editing or exact replay of the new recipes.
+New stacks may store `mesher` as `dualContouring` or `surfaceNets`. The index in `volume/bricks.json` repeats this optional field. If the field is missing, the mesher uses surface nets. New editor stacks select dual contouring. The binary sample arrays, material slots, checksums, glTF structure and transport file list keep their 1.3 encodings. Older tools can still display the combined mesh. Use a current reader for editing or exact replay of the new recipes.
+
+The index also records `"topology":"separateFans"` on new exports. This selects a separate vertex for each disconnected surface patch in a cell. The editing project needs no new setting. When verifying an existing archive that lacks this key, `volume-check` uses the original single vertex per cell and checks the exact earlier mesh bytes. Re-exporting a project uses the new rule, so rebuild any derived mesh caches. Projects with no active volume layers keep their previous output.
 
 Any sphere, box or tunnel can include a `noise` object with `amplitudeM`, `wavelengthM` and an unsigned 32-bit `seed`. For example, `"noise":{"amplitudeM":0.8,"wavelengthM":4,"seed":73}` displaces a surface by at most 0.8 m. Amplitude must be positive and no larger than 16 m or half the smallest radius or half extent. Wavelength ranges from two cells to 256 m. Include the amplitude in the perimeter clearance. Omit the object for a smooth primitive. Disabled layers contribute no displacement.
 
@@ -85,6 +87,8 @@ Divide by `cellM`, clamp to ±3 cells, multiply by 8192 and round to nearest wit
 
 Dual contouring reconstructs Hermite data from the quantised field. Each crossed edge supplies a linearly interpolated zero and a normal interpolated from central differences at both endpoints. With unit normals `n`, local intersections `p` and their centroid `c`, solve the three-variable quadratic error function `Σ(n·(x−p))² + 0.01 |x−c|²`. Clamp each component to [1/1024, 1−1/1024] inside the cell to avoid coincident vertices. Surface nets use the centroid directly. Both methods connect the four cells around a sign change and split ambiguous faces around the solid corners.
 
+A cell may contain several separate patches. For each cube face with two crossed edges, join them. If all four edges cross, pair them around the two solid corners. Collect each connected loop of crossings into a separate fit, using only its own intersection points and normals. In cells with several loops, limit each fitted vertex's displacement from its centroid to 45% of the distance to the nearest other centroid. This leaves separation even if two fitted vertices would otherwise clamp to the same corner. Neighbouring cells choose vertices by the shared crossing edge, regardless of material or brick.
+
 The map perimeter remains open. The [marching cubes reference](../Tests/KitTests/MarchingCubesReference.swift) independently generates all 256 sign cases using cube-face connectivity. It shares edge vertices between cells and triangulates each crossing loop. Tests compare both methods on the same isolated closed sphere and capsule, using a 3.2 m radius and a 6 m capsule segment. Every tested closed edge had two oppositely wound incident triangles. The maximum vertex error measures the greatest distance to either analytic surface.
 
 | Method | Cell size | Sphere volume (m³) | Capsule volume (m³) | Maximum vertex error (m) |
@@ -101,9 +105,16 @@ Both methods converged on these fixtures. Dual contouring yielded smaller volume
 
 ### Repeating the cave checks
 
-Run `swift test -j 3 --filter volume` for signed distances, seeded displacement, topology, preview, compatibility and corruption tests. Without a mesher field, the [original example](../Examples/Caves.json) produces the same 37 bricks, 133,679 vertices and 265,876 triangles as before. The release comparison checked all 60 files byte for byte over the plain, water, scatter and original cave samples.
+Run `swift test -j 2 --filter volume` for signed distances, seeded displacement, topology, preview, compatibility and corruption tests. The tests compare the edge groups for all 256 cube sign patterns with the independent marching cubes reference. At each mesh vertex the neighbouring triangles must form one connected fan, a cycle inside the map or a path on the perimeter. Edge counts alone missed the pinches in these two sample exports.
 
-[ThreeCaves.json](../Examples/ThreeCaves.json) uses ten layers at 1 m. Tests sample all three tunnel centrelines from open entrances through the outcrops and check that each chamber has air at its centre and a solid roof. Its combined glTF contains 153 dense bricks’ worth of edits, 137,497 vertices and 273,572 triangles. The exported triangle audit counted 409,540 oppositely paired edges, 1,636 map perimeter edges and zero degenerate triangles.
+| River valley example | Bricks | Vertices | Triangles | Paired edges | Pinched vertices before → after |
+|---|---:|---:|---:|---:|---:|
+| [Caves](../Examples/Caves.json), surface nets | 37 | 133,755 | 265,876 | 397,996 | 76 → 0 |
+| [ThreeCaves](../Examples/ThreeCaves.json), dual contouring | 153 | 137,599 | 273,572 | 409,540 | 102 → 0 |
+
+Both exported glTF files had 1,636 open map perimeter edges, opposite winding on every paired edge, no degenerate triangles and no duplicate vertex positions. The signed sample and material files were byte-identical to the earlier exports. Both earlier archives also passed exact replay with the updated CLI. The audit checks mesh connectivity. It cannot rule out intersections between unrelated triangles.
+
+The ten layers of `ThreeCaves.json` use 1 m cells. Tests sample all three tunnel centrelines from open entrances through the outcrops and check that each chamber has air at its centre and a solid roof.
 
 ```sh
 terrain-studio volume Examples/Sample.terrainproject --rules Examples/ThreeCaves.json --out Three.terrain
@@ -112,11 +123,11 @@ TERRAIN_CAVES_FIXTURE=ThreeCaves script/test_caves.sh
 script/test_volume_preview.sh
 ```
 
-The cave script compares direct and saved project exports, undoes and redoes an import, replays the volume and inspects its simulation ticket in a private C99 host. Pass the paths to the Terrain and Voxel executables in that order for the optional end-to-end check. With the original `Caves` fixture, the combined surface from the bundle, the glTF and a saved viewer project each produced the same 128,512 occupied voxels.
+The cave script compares direct and saved project exports, undoes and redoes an import, replays the volume and inspects its simulation ticket in a private C99 host. Pass the paths to the Terrain and Voxel executables in that order for the optional end-to-end check. At 1 m resolution the combined mesh from the bundle, the glTF and a saved viewer project all produced byte-identical octrees for each example, with 128,511 occupied voxels for `Caves` and 135,223 for `ThreeCaves`.
 
 ### Three-cave Metal measurement
 
-The viewport probe uses the app's renderer, shaders and vertex buffer with a 2560 × 1440 offscreen target and 4× multisampling. On an Apple M5 running macOS 27.2.1, building the three-cave preview took 299.755 ms, the one-time upload took 3.446 ms and the first draw took 30.669 ms. Four camera angles gave distinct pixel checksums. A repeat of the initial view matched exactly.
+These timings precede the vertex separation change. The viewport probe uses the app's renderer, shaders and vertex buffer with a 2560 × 1440 offscreen target and 4× multisampling. On an Apple M5 running macOS 27.2.1, building the three-cave preview took 299.755 ms, the one-time upload took 3.446 ms and the first draw took 30.669 ms. Four camera angles gave distinct pixel checksums. A repeat of the initial view matched exactly.
 
 After 12 warm-up draws, the probe measured wall time from camera update through GPU completion. A separate orbit submitted at 60 Hz counted each completion against the next absolute deadline, including scheduling delays. All 180 paced draws met their deadlines on this run.
 

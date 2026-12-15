@@ -10,24 +10,85 @@ struct VolumeMesh {
     let triangles: [UInt8:[UInt32]]
     var count: Int { triangles.values.reduce(0) { $0+$1.count/3 } }
 
-    static func build(_ field: VolumeField) throws -> Self {
+    // Four edges per axis. The edge number within an axis is the two
+    // remaining coordinates of its starting corner, in XYZ order.
+    private static let edges = [(0,1),(2,3),(4,5),(6,7),(0,2),(1,3),(4,6),(5,7),(0,4),(1,5),(2,6),(3,7)]
+    struct CellTopology {
+        let fans: [[Int]]
+        let crossings: [Int]
+        let offsets: [UInt32]
+
+        init(mask: Int) {
+            func inside(_ corner: Int) -> Bool { mask & (1 << corner) != 0 }
+            let cut = edges.indices.filter { inside(edges[$0].0) != inside(edges[$0].1) }
+            // Connect crossed edges on the six faces. A checkerboard face
+            // uses the same solid-corner pairing as the saddle vertices below.
+            var labels = Array(edges.indices)
+            func join(_ i: Int, _ j: Int) {
+                let old = labels[j], new = labels[i]
+                for k in cut where labels[k] == old { labels[k] = new }
+            }
+            for normal in [1,2,4] {
+                for side in [0,normal] {
+                    let face = cut.filter {
+                        let (a,b) = edges[$0]
+                        return a & normal == side && b & normal == side
+                    }
+                    if face.count == 2 { join(face[0],face[1]) }
+                    if face.count == 4 {
+                        for corner in 0..<8 where corner & normal == side && inside(corner) {
+                            let pair = face.filter { edges[$0].0 == corner || edges[$0].1 == corner }
+                            join(pair[0],pair[1])
+                        }
+                    }
+                }
+            }
+            var groups = [[Int]](), slots = [UInt32](repeating:0,count:edges.count)
+            for i in cut {
+                if let j = groups.firstIndex(where:{ labels[$0[0]] == labels[i] }) {
+                    groups[j].append(i)
+                    slots[i] = UInt32(j)
+                } else {
+                    slots[i] = UInt32(groups.count)
+                    groups.append([i])
+                }
+            }
+            fans = groups
+            crossings = cut
+            offsets = slots
+        }
+    }
+    static let topology = (0..<256).map(CellTopology.init)
+
+    static func build(_ field: VolumeField, separateFans: Bool = true) throws -> Self {
         let width = field.width, span = width-1
         let axes = [I(1,0,0),I(0,1,0),I(0,0,1)]
-        var ids = [I:UInt32](), points = [SIMD3<Float>](), groups = [UInt8:[UInt32]]()
+        struct Cell {
+            let first: UInt32
+            let mask: UInt8
+            func vertex(at start: I, axis: Int) -> UInt32 {
+                guard mask != 0 else { return first }
+                let edge: Int
+                switch axis {
+                case 0: edge = start.y + 2*start.z
+                case 1: edge = 4 + start.x + 2*start.z
+                default: edge = 8 + start.x + 2*start.y
+                }
+                return first + VolumeMesh.topology[Int(mask)].offsets[edge]
+            }
+        }
+        var ids = [I:Cell](), points = [SIMD3<Float>](), groups = [UInt8:[UInt32]]()
         struct Saddle: Hashable { let corner, diagonal: I }
         var saddles = [Saddle:UInt32]()
         var triangles = 0
         let limit = StudioError("Volume surface exceeds 900,000 triangles or vertices. Increase the cell size or reduce map size.")
-        let edges = [(0,1),(2,3),(4,5),(6,7),(0,2),(1,3),(4,6),(5,7),(0,4),(1,5),(2,6),(3,7)]
         let corners = (0..<8).map { I($0&1,($0>>1)&1,$0>>2) }
 
-        func vertex(_ lower: I) throws -> UInt32 {
-            if let id = ids[lower] { return id }
-            guard points.count < 900_000 else { throw limit }
-            let samples = corners.map { field.sample(lower &+ $0).code }
-            var sum = V.zero, count = 0
+        func fit(_ lower: I, samples: [Int16], crossings: [Int]) -> (centroid: V, vertex: V) {
+            var sum = V.zero
             var planes = HermiteCell()
-            for (a,b) in edges where (samples[a] <= 0) != (samples[b] <= 0) {
+            for index in crossings {
+                let (a,b) = edges[index]
                 // Zero belongs to the solid. A half-quantum bias avoids duplicate
                 // vertices at exact corners without changing any sign decision.
                 let pa = V(corners[a]), pb = V(corners[b])
@@ -41,27 +102,59 @@ struct VolumeMesh {
                     let final = field.gradient(at:lower &+ corners[b])
                     planes.add(point:crossing,normal:initial+(final-initial)*fraction)
                 }
-                count += 1
             }
-            guard count > 0 else { throw StudioError("Volume edge has no matching crossing cell.") }
-            let centroid = sum/Double(count)
+            let centroid = sum/Double(crossings.count)
             let local = field.reconstruction == .dualContouring ? planes.vertex(around:centroid) : centroid
+            return (centroid,local)
+        }
+
+        func append(_ lower: I, _ local: V) {
             var position = V(lower)+local
             // A one-cell ghost ring clips the open map neatly to its perimeter.
             position.x = max(0,min(Double(span),position.x))
             position.z = max(0,min(Double(span),position.z))
-            let id = UInt32(points.count)
             points.append(SIMD3<Float>(position*field.spacing))
-            ids[lower] = id
-            return id
+        }
+
+        // A single dual vertex would pinch disconnected sheets together
+        // even when every mesh edge has exactly two incident triangles.
+        func vertex(_ lower: I, _ p: I, _ axis: Int) throws -> UInt32 {
+            if let cell = ids[lower] { return cell.vertex(at:p &- lower,axis:axis) }
+            let samples = corners.map { field.sample(lower &+ $0).code }
+            var mask = UInt8(0)
+            for i in samples.indices where samples[i] <= 0 { mask |= 1 << i }
+            let layout = topology[Int(mask)]
+            guard !layout.crossings.isEmpty else { throw StudioError("Volume edge has no matching crossing cell.") }
+            let split = separateFans && layout.fans.count > 1
+            guard points.count + (split ? layout.fans.count : 1) <= 900_000 else { throw limit }
+            let cell = Cell(first:UInt32(points.count),mask:split ? mask : 0)
+            if split {
+                let fits = layout.fans.map { fit(lower,samples:samples,crossings:$0) }
+                for (i,patch) in fits.enumerated() {
+                    // Clamping two independent QEF solutions to the cube
+                    // can put both on the same corner. Keep each within 45%
+                    // of its nearest centroid separation, leaving a 10% gap.
+                    var nearest = Double.infinity
+                    for j in fits.indices where i != j {
+                        nearest = min(nearest,simd_distance(patch.centroid,fits[j].centroid))
+                    }
+                    let offset = patch.vertex - patch.centroid
+                    let distance = simd_length(offset), limit = 0.45 * nearest
+                    append(lower,distance > limit ? patch.centroid + offset*(limit/distance) : patch.vertex)
+                }
+            } else {
+                append(lower,fit(lower,samples:samples,crossings:layout.crossings).vertex)
+            }
+            ids[lower] = cell
+            return cell.vertex(at:p &- lower,axis:axis)
         }
 
         func edge(_ p: I, _ axis: Int) throws {
             let a = field.sample(p), b = field.sample(p &+ axes[axis])
             guard a.inside != b.inside else { return }
             let u = axes[(axis+1)%3], v = axes[(axis+2)%3]
-            let i0 = try vertex(p &- u &- v), i1 = try vertex(p &- v)
-            let i2 = try vertex(p), i3 = try vertex(p &- u)
+            let i0 = try vertex(p &- u &- v,p,axis), i1 = try vertex(p &- v,p,axis)
+            let i2 = try vertex(p,p,axis), i3 = try vertex(p &- u,p,axis)
             let mat: UInt8
             if a.material == 0 || b.material == 0 { mat = max(a.material,b.material) }
             else { mat = abs(a.code) <= abs(b.code) ? a.material : b.material }
