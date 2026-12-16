@@ -12,6 +12,8 @@ Open `TerrainStudio.xcodeproj` with Xcode 27 and run the app, or use `./script/b
 
 Adjust relief and erosion passes, then switch to the flow view. Change the grid exponent to export a larger map.
 
+Choose **Analysis → Traversal** to [inspect the terrain for movement](docs/Engine.md#gameplay-analysis). Change the maximum grade and water depth, find stream crossings and chokepoints, then export the four maps for use in a game.
+
 Drag to orbit, use the zoom slider to inspect details, and double-click to reset the camera. Save the project to preserve the inputs. Export creates a separate runtime artifact.
 
 ## Import measured heights and try a dig

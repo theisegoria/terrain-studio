@@ -62,20 +62,10 @@ struct Editor: View {
             TerrainLayers(document:document,selected:$selected,brush:$brush,painting:$painting)
                 .navigationSplitViewColumnWidth(min:165,ideal:190,max:260)
         } detail: {
-            VStack(spacing:0) {
-                toolbarRow
-                if painting, let preview {
-                    TerrainPad(document:document, colors:preview.mapColors, brush:brush, radius:radius, strength:strength)
-                } else {
-                    stage.clipShape(RoundedRectangle(cornerRadius:Theme.Radius.viewportPanel)).padding(Theme.Spacing.content)
-                }
-                statusBar
-            }
-            .inspector(isPresented:$inspector) {
-                Controls(document:document,selected:selected ?? .hydraulic,painting:$painting,brush:$brush,
-                         radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric,
-                         placement:preview == nil || busy || mode == 6 ? nil : PlacementSummary(scatterCache))
-                    .inspectorColumnWidth(min:210,ideal:230,max:340)
+            if selected == .traversal {
+                TraversalWorkspace(project:document.project,inspector:$inspector)
+            } else {
+                terrainWorkspace
             }
         }
         .navigationTitle(Studio.name)
@@ -94,14 +84,18 @@ struct Editor: View {
             StudioHistoryButton(document:document)
             Button("Import",systemImage:"square.and.arrow.down") { importing = true }
                 .keyboardShortcut("i",modifiers:[.command,.shift])
-            Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }
-                .keyboardShortcut("0",modifiers:.command)
+            if selected != .traversal {
+                Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }
+                    .keyboardShortcut("0",modifiers:.command)
+            }
             Button("Apply at coordinates…",systemImage:"scope") { numeric = true }
                 .keyboardShortcut("p",modifiers:[.command,.option])
             Button("Inspector",systemImage:"sidebar.right") { inspector.toggle() }
-            Button("Export",systemImage:"square.and.arrow.up",action:save)
-                .primaryStudioAction().keyboardShortcut("e",modifiers:[.command,.shift])
-                .disabled(exporting || failure != nil || preview == nil)
+            if selected != .traversal {
+                Button("Export",systemImage:"square.and.arrow.up",action:save)
+                    .primaryStudioAction().keyboardShortcut("e",modifiers:[.command,.shift])
+                    .disabled(exporting || failure != nil || preview == nil)
+            }
         }
         .sheet(isPresented:$numeric) {
             CoordinateBrush(document:document,brush:$brush,radius:radius,strength:strength)
@@ -114,8 +108,26 @@ struct Editor: View {
             }
         }
         .onChange(of:document.project) { output = nil }
-        .task(id: request) { await refresh(request) }
         .tint(Theme.accent)
+    }
+
+    private var terrainWorkspace: some View {
+        VStack(spacing:0) {
+            toolbarRow
+            if painting, let preview {
+                TerrainPad(document:document, colors:preview.mapColors, brush:brush, radius:radius, strength:strength)
+            } else {
+                stage.clipShape(RoundedRectangle(cornerRadius:Theme.Radius.viewportPanel)).padding(Theme.Spacing.content)
+            }
+            statusBar
+        }
+        .inspector(isPresented:$inspector) {
+            Controls(document:document,selected:selected ?? .hydraulic,painting:$painting,brush:$brush,
+                     radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric,
+                     placement:preview == nil || busy || mode == 6 ? nil : PlacementSummary(scatterCache))
+                .inspectorColumnWidth(min:210,ideal:230,max:340)
+        }
+        .task(id: request) { await refresh(request) }
     }
 
     private var toolbarRow: some View {

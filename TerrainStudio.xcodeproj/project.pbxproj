@@ -34,6 +34,7 @@
 		3F8D89BF31236FDD678C390A /* LinkHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05A792F6A1C0C12C0A406D8 /* LinkHost.swift */; };
 		40F989455A61B9B00F5B8489 /* WaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879D2D29D9B1D96C1F11D270 /* WaterTests.swift */; };
 		4496311A46154953ECF7A377 /* EngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3986662BC5B95460B33AE63 /* EngineTests.swift */; };
+		4AFF27DCFFEEE72BF8AF1C2D /* TraversalWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4AB5C5E7009D65D81A6454 /* TraversalWorkspace.swift */; };
 		4DBC8C3BAAC900CDC2EC53D9 /* ScanGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = A230E90EC821717436A7C1E3 /* ScanGrid.swift */; };
 		51A1AF4F2877274FED5C82D2 /* CaptureImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02BDF9170DDBE2CC92204089 /* CaptureImport.swift */; };
 		53461CCE8F8BD9D78B4FB8CF /* BenchMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B2295D2B1B29F42DEB68E9 /* BenchMeasurements.swift */; };
@@ -242,6 +243,7 @@
 		1705017D6C45AAB45B7E9124 /* test.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test.sh; sourceTree = "<group>"; };
 		18821EE133D18284CC0C677E /* test_scatter.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_scatter.sh; sourceTree = "<group>"; };
 		1E73FFCCB857FDFDB12B20B6 /* BUNDLE_FORMAT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = BUNDLE_FORMAT.md; sourceTree = "<group>"; };
+		1F4AB5C5E7009D65D81A6454 /* TraversalWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraversalWorkspace.swift; sourceTree = "<group>"; };
 		2317B3D307C308C673D97007 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		2739178A827562489896D818 /* NOTICE */ = {isa = PBXFileReference; path = NOTICE; sourceTree = "<group>"; };
 		2C717E1DD5FA4F7978405D8C /* test_volume_preview.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_volume_preview.sh; sourceTree = "<group>"; };
@@ -488,6 +490,7 @@
 				7809EB741A808A24E2EC650B /* StudioDocument.swift */,
 				A19A310BB0AF0795E3DB0F28 /* StudioHistoryUI.swift */,
 				33323FE77EEFBC710156D737 /* Theme.swift */,
+				1F4AB5C5E7009D65D81A6454 /* TraversalWorkspace.swift */,
 				B6CDAA8A42897BABD766DB4D /* Viewport.swift */,
 				C1613ACD27E1931A1846F4D3 /* VolumeControls.swift */,
 				47D96568125A6A3A365CBBBA /* WaterSheet.swift */,
@@ -1045,6 +1048,7 @@
 				980AC6011EC39BE62A6D7C3A /* StudioDocument.swift in Sources */,
 				79906D66EE3424245545AD48 /* StudioHistoryUI.swift in Sources */,
 				0CBF28A3AC6A424651355A8C /* Theme.swift in Sources */,
+				4AFF27DCFFEEE72BF8AF1C2D /* TraversalWorkspace.swift in Sources */,
 				CF7E2EC7CFD2ADBD5F2B5B35 /* Viewport.swift in Sources */,
 				E8F50F73BBD194F2939D8B5D /* VolumeControls.swift in Sources */,
 				56E2625146F53C02B06B97C8 /* WaterSheet.swift in Sources */,

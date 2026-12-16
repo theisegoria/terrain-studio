@@ -2,6 +2,12 @@
 
 ## Gameplay analysis
 
+Choose **Analysis → Traversal** in the sidebar. Start with **Overview**, then select **Passability**, **Fords**, **Chokepoints** or **Local relief** to inspect one measurement. Click or drag over the map, or enter X and Z in the inspector. Each cell shows its ground height, steepest step, water depth and height relative to its neighbours. Use the target buttons to move to the next ford or chokepoint.
+
+Change **Max grade** and **Max depth** to try a different movement profile. The app keeps the same ground and water while it recalculates the limits. Switching views only recolours the map. The values belong to the window. **Reset** returns to 35% grade and 450 mm water depth. **Export maps…** writes the current result to a new folder. Wait for the recalculation to finish before exporting.
+
+On the 257 × 257 River valley sample, those limits admit 4,683 of 66,049 cells, including 127 ford cells and 1,105 chokepoints. Some cells can be both. The overview draws chokepoints above fords. The inspector lists both classifications for the selected cell.
+
 Run `terrain-studio gameplay sample.terrainproject --max-grade-pct 35 --max-depth-mm 450 --out maps` to analyse the full 1 m heightfield without changing the project or its bundle. The two limits are optional. Water comes from the project's transient simulation when enabled, otherwise from the initial lake and river depths. The manifest records this choice, both input checksums, grid reference when present, and a CRC32 for each raster.
 
 Rows run west to east, ordered from the first to the last grid row. The three masks use 255 for true and 0 for false.

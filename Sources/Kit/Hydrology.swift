@@ -119,34 +119,87 @@ struct Drainage {
     }
 }
 
-/// Offline analysis of one heightfield snapshot on the 1 m grid used by TerrainWriter.
+/// An immutable, full-resolution terrain solve. Changing traversal limits
+/// reuses the exact same ground, water, local grades and height advantages.
+public struct TraversalSnapshot: Sendable {
+    public let size: Int
+    public let heightCM, depthMM, gradePercent: [UInt16]
+    public let advantageCM: [Int32]
+    public let waterTicks: Int?
+    let gridReference: GridReference?
+
+    public init(project: Project) throws {
+        guard let power = Int(exactly: project["power"]), (6...11).contains(power) else {
+            throw StudioError("Use a whole terrain grid exponent from 6 through 11.")
+        }
+        let map = try Landscape(project, size: (1 << power) + 1)
+        let water = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
+        let depths = try water?.depth ?? TransientWater.seed(ground: map.height, drainage: map.water, threshold: map.threshold)
+        try self.init(height: map.height, depthMM: depths, size: map.n, waterTicks: water?.ticks,
+                      gridReference: map.gridReference)
+    }
+
+    init(height: [UInt16], depthMM: [UInt16], size n: Int, waterTicks: Int? = nil,
+         gridReference: GridReference? = nil) throws {
+        guard (2...2049).contains(n), height.count == n*n, depthMM.count == n*n else {
+            throw StudioError("Use matching square grids with at most 2049 cells on each side.")
+        }
+        size = n
+        heightCM = height
+        self.depthMM = depthMM
+        self.waterTicks = waterTicks
+        self.gridReference = gridReference
+        // A 1 cm rise over 1 m is a 1% grade. Opposing edges are separate
+        // so the inspector and the solver both detect a one-cell peak.
+        gradePercent = try height.indices.map { i in
+            if i & 8191 == 0 { try Task.checkCancellation() }
+            let x = i % n
+            func rise(_ j: Int) -> Int { abs(Int(height[i]) - Int(height[j])) }
+            return UInt16(max(x > 0 ? rise(i-1) : 0, x+1 < n ? rise(i+1) : 0,
+                              i >= n ? rise(i-n) : 0, i+n < n*n ? rise(i+n) : 0))
+        }
+        advantageCM = try GameplayMaps.relief(height, n)
+    }
+}
+
+/// Full-resolution masks, shared by the traversal inspector and CLI.
 /// Masks are 255 for true and 0 for false. These maps do not change the simulation.
-struct GameplayMaps {
-    let passability, fords, chokepoints: [UInt8]
-    let advantageCM: [Int32]
+public struct GameplayMaps: Sendable {
+    public let snapshot: TraversalSnapshot
+    public let grade, depth: Int
+    public let passability, fords, chokepoints: [UInt8]
+    public var advantageCM: [Int32] { snapshot.advantageCM }
+    public let passableCount, fordCount, chokepointCount: Int
 
     init(height: [UInt16], depthMM: [UInt16], size n: Int, grade: Int, depth: Int) throws {
-        guard (2...2049).contains(n), height.count == n*n, depthMM.count == n*n,
-              (0...1000).contains(grade), (0...65535).contains(depth) else {
-            throw StudioError("Use matching square grids, 0–1000% grade and 0–65535 mm depth.")
+        try self.init(snapshot: TraversalSnapshot(height: height, depthMM: depthMM, size: n), grade: grade, depth: depth)
+    }
+
+    public init(snapshot: TraversalSnapshot, grade: Int, depth: Int) throws {
+        guard (0...1000).contains(grade), (0...65535).contains(depth) else {
+            throw StudioError("Use 0–1000% grade and 0–65535 mm depth.")
         }
-        var pass = [UInt8](repeating: 0, count: n*n)
-        for i in height.indices where depthMM[i] <= depth {
-            // A 1 cm rise over 1 m is a 1% grade. Test opposing edges separately
-            // so a one-cell peak cannot disappear in a central difference.
-            let x = i % n
-            func steep(_ j: Int) -> Bool { abs(Int(height[i]) - Int(height[j])) > grade }
-            if (x > 0 && steep(i-1)) || (x+1 < n && steep(i+1)) ||
-                (i >= n && steep(i-n)) || (i+n < n*n && steep(i+n)) { continue }
-            pass[i] = 255
+        self.snapshot = snapshot
+        self.grade = grade
+        self.depth = depth
+        let n = snapshot.size, depthMM = snapshot.depthMM
+        var pass = [UInt8](repeating: 0, count: n*n), count = 0
+        for i in pass.indices {
+            if i & 8191 == 0 { try Task.checkCancellation() }
+            if depthMM[i] <= depth && snapshot.gradePercent[i] <= grade {
+                pass[i] = 255
+                count += 1
+            }
         }
         passability = pass
+        passableCount = count
 
         // A ford crosses a contiguous, shallow run between two dry, walkable banks.
         // Scan both axes, terminating a run at an obstacle or the edge of the grid.
         var ford = [UInt8](repeating: 0, count: n*n)
         for stride in [1,n] {
             for lane in 0..<n {
+                if lane & 63 == 0 { try Task.checkCancellation() }
                 let base = stride == 1 ? lane*n : lane
                 var bank: Int?
                 for offset in 0..<n {
@@ -161,25 +214,32 @@ struct GameplayMaps {
             }
         }
         fords = ford
-        chokepoints = Self.cutVertices(pass, n)
-        advantageCM = Self.relief(height, n)
+        chokepoints = try Self.cutVertices(pass, n)
+        fordCount = ford.count { $0 != 0 }
+        chokepointCount = chokepoints.count { $0 != 0 }
     }
 
     /// Iterative articulation-point search on the four-neighbour walkable graph.
     /// The explicit stack handles a winding, single-cell path across an entire map.
-    private static func cutVertices(_ pass: [UInt8], _ n: Int) -> [UInt8] {
+    private static func cutVertices(_ pass: [UInt8], _ n: Int) throws -> [UInt8] {
         var result = [UInt8](repeating: 0, count: pass.count)
         var next = result
         var order = [Int32](repeating: 0, count: pass.count), low = order
         var stack = [Int32](), clock: Int32 = 0
         let offsets = [-n,1,n,-1]
-        for root in pass.indices where pass[root] > 0 && order[root] == 0 {
+        var steps = 0
+        for root in pass.indices {
+            if root & 8191 == 0 { try Task.checkCancellation() }
+            guard pass[root] > 0 && order[root] == 0 else { continue }
             var branches = 0
             clock += 1
             order[root] = clock
             low[root] = clock
             stack.append(Int32(root))
             while let tip = stack.last {
+                // A broad shallow graph may never reach a large stack depth.
+                steps += 1
+                if steps & 8191 == 0 { try Task.checkCancellation() }
                 let i = Int(tip), edge = Int(next[i])
                 if edge == 4 {
                     stack.removeLast()
@@ -210,17 +270,19 @@ struct GameplayMaps {
 
     /// Signed height above the rounded mean of the surrounding 17×17 m window.
     /// Use a summed-area table and clip the window to the map, excluding the centre.
-    private static func relief(_ h: [UInt16], _ n: Int) -> [Int32] {
+    fileprivate static func relief(_ h: [UInt16], _ n: Int) throws -> [Int32] {
         let width = n+1
         var sums = [Int64](repeating: 0, count: width*width)
         for z in 0..<n {
+            if z & 63 == 0 { try Task.checkCancellation() }
             var row: Int64 = 0
             for x in 0..<n {
                 row += Int64(h[z*n+x])
                 sums[(z+1)*width+x+1] = sums[z*width+x+1] + row
             }
         }
-        return h.indices.map { i in
+        return try h.indices.map { i in
+            if i & 8191 == 0 { try Task.checkCancellation() }
             let x = i%n, z = i/n, centre = Int64(h[i])
             let a = max(0,x-8), b = min(n,x+9), c = max(0,z-8), d = min(n,z+9)
             let area = Int64((b-a)*(d-c)-1)
@@ -246,15 +308,19 @@ struct GameplayMaps {
             throw StudioError(Engine.help)
         }
         let project = try Project.read(Data(contentsOf: URL(fileURLWithPath: args[1])))
-        let n = (1 << Int(project["power"])) + 1
-        let map = try Landscape(project, size: n)
-        let water = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
-        let depths = try water?.depth ?? TransientWater.seed(ground: map.height, drainage: map.water, threshold: map.threshold)
-        let maps = try GameplayMaps(height: map.height, depthMM: depths, size: n, grade: grade, depth: depth)
+        let maps = try GameplayMaps(snapshot: TraversalSnapshot(project: project), grade: grade, depth: depth)
+        try maps.export(to: output)
+        let n = maps.snapshot.size
+        return "Exported four \(n) × \(n) gameplay maps to \(output.path)"
+    }
+
+    /// Publish the exact inspected masks without rerunning terrain or water.
+    public func export(to output: URL) throws {
+        let n = snapshot.size
         try TerrainWriter.stage(output) { folder in
-            let layers = [("passability.u8", Data(maps.passability)), ("fords.u8", Data(maps.fords)),
-                          ("chokepoints.u8", Data(maps.chokepoints)),
-                          ("height_advantage.i32", TerrainWriter.binary(maps.advantageCM))]
+            let layers = [("passability.u8", Data(passability)), ("fords.u8", Data(fords)),
+                          ("chokepoints.u8", Data(chokepoints)),
+                          ("height_advantage.i32", TerrainWriter.binary(advantageCM))]
             var crc = [String: UInt32]()
             for (name, bytes) in layers {
                 try bytes.write(to: folder.appendingPathComponent(name))
@@ -265,16 +331,15 @@ struct GameplayMaps {
                 "layout": "row-major-zx", "byteOrder": "little", "spacingMeters": 1,
                 "maxGradePercent": grade, "maxDepthMM": depth, "neighbours": 4,
                 "advantageRadiusMeters": 8, "advantageUnit": "cm", "trueValue": 255,
-                "waterSource": water == nil ? "drainage-seed" : "transient",
-                "waterTicks": water?.ticks ?? 0, "crc32": crc,
-                "heightCRC32": TransientWater.checksum(TerrainWriter.binary(map.height)),
-                "waterCRC32": TransientWater.checksum(TerrainWriter.binary(depths))
+                "waterSource": snapshot.waterTicks == nil ? "drainage-seed" : "transient",
+                "waterTicks": snapshot.waterTicks ?? 0, "crc32": crc,
+                "heightCRC32": TransientWater.checksum(TerrainWriter.binary(snapshot.heightCM)),
+                "waterCRC32": TransientWater.checksum(TerrainWriter.binary(snapshot.depthMM))
             ]
-            if let reference = map.gridReference {
+            if let reference = snapshot.gridReference {
                 manifest["gridReference"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reference))
             }
             try TerrainWriter.json(manifest, to: folder.appendingPathComponent("manifest.json"))
         }
-        return "Exported four \(n) × \(n) gameplay maps to \(output.path)"
     }
 }

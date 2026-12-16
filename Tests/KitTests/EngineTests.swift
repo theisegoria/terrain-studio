@@ -45,6 +45,15 @@ import Testing
     let source = dir.appendingPathComponent("sample.terrainproject")
     try p.encoded().write(to: source)
     let a = dir.appendingPathComponent("a"), b = dir.appendingPathComponent("b")
+    let inspected = dir.appendingPathComponent("inspected")
+    let snapshot = try TraversalSnapshot(project: p)
+    let panel = try GameplayMaps(snapshot: snapshot, grade: 35, depth: 450)
+    #expect(snapshot.waterTicks == 1)
+    #expect(panel.passableCount == panel.passability.count { $0 == 255 })
+    #expect(panel.fordCount == panel.fords.count { $0 == 255 })
+    #expect(panel.chokepointCount == panel.chokepoints.count { $0 == 255 })
+    try panel.export(to: inspected)
+    #expect(throws: StudioError.self) { try panel.export(to: inspected) }
     func run(_ folder: URL, _ grade: String = "35") throws {
         _ = try Engine.run(["gameplay",source.path,"--max-grade-pct",grade,"--out",folder.path])
     }
@@ -55,12 +64,33 @@ import Testing
     for file in ["passability.u8","fords.u8","chokepoints.u8","height_advantage.i32","manifest.json"] {
         let bytes = try Data(contentsOf: a.appendingPathComponent(file))
         #expect(try bytes == Data(contentsOf: b.appendingPathComponent(file)))
+        #expect(try bytes == Data(contentsOf: inspected.appendingPathComponent(file)))
         if file == "manifest.json" {
             let meta = try #require(JSONSerialization.jsonObject(with: bytes) as? [String:Any])
             #expect(meta["waterSource"] as? String == "transient")
             #expect(meta["waterTicks"] as? Int == 1)
         } else { #expect(bytes.count == 65*65*(file.hasSuffix(".i32") ? 4 : 1)) }
     }
+}
+
+@Test func gameplayThresholdChangesReuseTheSameGroundAndWater() throws {
+    var h = [UInt16](repeating:0,count:9)
+    h[4] = 101
+    var water = [UInt16](repeating:0,count:9)
+    water[0] = 451
+    let snapshot = try TraversalSnapshot(height:h,depthMM:water,size:3)
+    #expect(snapshot.gradePercent == [0,101,0,101,101,101,0,101,0])
+    let a = try GameplayMaps(snapshot:snapshot,grade:100,depth:450)
+    let b = try GameplayMaps(snapshot:snapshot,grade:101,depth:451)
+    #expect(a.passableCount == 3)
+    #expect(b.passableCount == 9)
+    #expect(a.advantageCM == b.advantageCM)
+    #expect(a.snapshot.depthMM == water && b.snapshot.heightCM == h)
+    #expect(throws:StudioError.self) { try GameplayMaps(snapshot:snapshot,grade:1001,depth:450) }
+    #expect(throws:StudioError.self) { try GameplayMaps(snapshot:snapshot,grade:35,depth:65536) }
+    var p = Project()
+    p["power"] = .nan
+    #expect(throws:StudioError.self) { try TraversalSnapshot(project:p) }
 }
 
 @Test func floodFillsBasinAndDrainsFlats() {

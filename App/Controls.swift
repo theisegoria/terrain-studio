@@ -6,11 +6,12 @@ enum TerrainSection: String, CaseIterable, Hashable {
     case thermal = "Thermal erosion", hydraulic = "Hydraulic erosion", fluvial = "Fluvial erosion", water = "Hydrology solve"
     case scatter = "Plants and rocks"
     case volume = "Caves and overhangs"
+    case traversal = "Traversal"
     var keys: [String] {
         switch self {
         case .base: ["seed","relief","power"]
         case .ridge: ["ridges","seed"]
-        case .strokes,.scatter,.volume: []
+        case .strokes,.scatter,.volume,.traversal: []
         case .plateau: ["plateau"]
         case .thermal: ["thermalEnabled","talus","iterations"]
         case .hydraulic: ["hydraulicEnabled","pickup","transport","deposition","iterations"]
@@ -24,6 +25,7 @@ enum TerrainSection: String, CaseIterable, Hashable {
         case .strokes:"paintbrush.pointed"
         case .scatter:"leaf"
         case .volume:"cube.transparent"
+        case .traversal:"figure.walk"
         case .plateau:"square.3.layers.3d"
         case .thermal:"waveform"
         case .hydraulic,.fluvial,.water:"drop"
@@ -53,9 +55,12 @@ struct TerrainLayers: View {
         VStack(spacing:0) {
             List(selection:$selected) {
                 Section("Layer stack") {
-                    ForEach(TerrainSection.allCases,id:\.self) { layer in
+                    ForEach(TerrainSection.allCases.filter { $0 != .traversal },id:\.self) { layer in
                         Label(LocalizedStringKey(layer.rawValue),systemImage:layer.icon).tag(layer)
                     }
+                }
+                Section("Analysis") {
+                    Label("Traversal",systemImage:TerrainSection.traversal.icon).tag(TerrainSection.traversal)
                 }
                 if !layers.isEmpty {
                     Section("Strokes") {
