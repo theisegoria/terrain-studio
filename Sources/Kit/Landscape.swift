@@ -53,7 +53,7 @@ struct Landscape {
         let relief = exact ? max(5,Double(source?.samples.max() ?? 0)/100) : p["relief"]
         let rain = p["rain"], talus = p["talus"], protection = p["plateau"]
         let count = n * n
-        let ridgeGain = p["ridges"]
+        let generator = LandformGenerator(p)
         var h = [UInt16](repeating: 0, count: count)
         var mask = [Bool](repeating: false, count: count)
         for z in 0..<n {
@@ -73,10 +73,7 @@ struct Landscape {
                     f = Double(cm)/(100*relief)
                 } else if let source { f = source.value(u, v) }
                 else {
-                    let bank = min(1, abs(u - channel) * 2.8)
-                    let ridge = Self.ridge(u, v, seed: seed)
-                    f = 0.035 + 0.18 * (1 - v) + pow(bank, 0.82) * (0.12 + 0.62 * ridge * ridgeGain)
-                    f += 0.035 * Self.noise(u * 18, v * 18, seed: seed)
+                    f = generator.value(u,v,channel:channel)
                 }
                 if protection > 0 {
                     let dx = u - 0.235, dz = v - 0.585

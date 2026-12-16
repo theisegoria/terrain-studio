@@ -35,6 +35,7 @@ struct Editor: View {
     @State private var strength = 0.45
     @SceneStorage("showInspector") private var inspector = true
     @State private var importing = false
+    @State private var choosingLandform = false
     @State private var failure: String?
     @State private var rendererFailure: String?
     @State private var output: URL?
@@ -69,7 +70,7 @@ struct Editor: View {
             }
         }
         .navigationTitle(Studio.name)
-        .navigationSubtitle(document.project.name == Studio.sample ? NSLocalizedString(Studio.sample,comment:"Demo name") : document.project.name)
+        .navigationSubtitle(Landform.allCases.contains(where:{ $0.title == document.project.name }) && document.project.input == nil ? NSLocalizedString(document.project.name,comment:"Landform name") : document.project.name)
         .onChange(of:selected) { _,value in
             painting = value == .strokes
             if value == .volume { showVolume = true }
@@ -82,6 +83,10 @@ struct Editor: View {
         .toolbar {
             GameLinkButton(document:document)
             StudioHistoryButton(document:document)
+            if document.project.input == nil && selected != .traversal {
+                Button("Landforms…",systemImage:"mountain.2") { choosingLandform = true }
+                    .keyboardShortcut("l",modifiers:[.option,.command])
+            }
             Button("Import",systemImage:"square.and.arrow.down") { importing = true }
                 .keyboardShortcut("i",modifiers:[.command,.shift])
             if selected != .traversal {
@@ -95,6 +100,14 @@ struct Editor: View {
                 Button("Export",systemImage:"square.and.arrow.up",action:save)
                     .primaryStudioAction().keyboardShortcut("e",modifiers:[.command,.shift])
                     .disabled(exporting || failure != nil || preview == nil)
+            }
+        }
+        .sheet(isPresented:$choosingLandform) {
+            LandformGallery(project:document.project) { result in
+                document.change(result,undo:undo,name:String(localized:"Change landform"))
+                selected = .base
+                inspector = true
+                painting = false
             }
         }
         .sheet(isPresented:$numeric) {

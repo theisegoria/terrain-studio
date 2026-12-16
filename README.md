@@ -2,7 +2,7 @@
 
 # Terrain Studio
 
-Shape and erode a layered landscape, then export its heightfield and deterministic drainage network.
+Generate a river valley, highlands, terraced canyon, caldera or island chain. Sculpt the ground, erode the landscape and export a heightfield with deterministic drainage.
 
 **Developer preview** · macOS 27 on Apple silicon · Swift 6 · Apache-2.0
 
@@ -10,7 +10,9 @@ Shape and erode a layered landscape, then export its heightfield and determinist
 
 Open `TerrainStudio.xcodeproj` with Xcode 27 and run the app, or use `./script/build_and_run.sh`. Open [Sample.terrainproject](Examples/Sample.terrainproject) from the File menu. The sample uses generated data and runs locally.
 
-Adjust relief and erosion passes, then switch to the flow view. Change the grid exponent to export a larger map.
+Choose **Landforms…** (⌥⌘L) to compare all five shapes with the same seed and brush strokes. **Shuffle** tries a new seed without changing the document. Choose **Use Landform** to apply the shape and seed in one edit. Or open a [ready-to-edit canyon](Examples/Landforms/Canyon.terrainproject), [caldera](Examples/Landforms/Caldera.terrainproject), [island chain](Examples/Landforms/Islands.terrainproject) or [highlands](Examples/Landforms/Highlands.terrainproject).
+
+In **fBm base**, adjust the [feature scale and domain warp](docs/Engine.md#procedural-landforms). Adjust relief and erosion passes, then switch to the flow view. Change the grid exponent to export a larger map.
 
 Choose **Analysis → Traversal** to [inspect the terrain for movement](docs/Engine.md#gameplay-analysis). Change the maximum grade and water depth, find stream crossings and chokepoints, then export the four maps for use in a game.
 

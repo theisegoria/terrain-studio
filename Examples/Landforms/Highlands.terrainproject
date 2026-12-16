@@ -1,0 +1,18 @@
+{
+  "format" : "io.github.theisegoria.terrainstudio",
+  "landform" : "highlands",
+  "name" : "Highlands",
+  "values" : {
+    "catchment" : 0.75,
+    "featureScale" : 1.25,
+    "iterations" : 8,
+    "plateau" : 0,
+    "power" : 8,
+    "rain" : 1.2,
+    "relief" : 82,
+    "seed" : 32,
+    "talus" : 0.56,
+    "warp" : 0.4
+  },
+  "version" : 1
+}

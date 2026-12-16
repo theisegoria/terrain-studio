@@ -7,6 +7,10 @@ Examples/History.terrainproject
 Examples/Interop/README.md
 Examples/Interop/check.cpp
 Examples/Interop/run.sh
+Examples/Landforms/Caldera.terrainproject
+Examples/Landforms/Canyon.terrainproject
+Examples/Landforms/Highlands.terrainproject
+Examples/Landforms/Islands.terrainproject
 Examples/Sample.terrainproject
 Examples/ThreeCaves.json
 Examples/Water/StillPool.terrainproject

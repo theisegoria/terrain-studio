@@ -19,6 +19,47 @@ Rows run west to east, ordered from the first to the last grid row. The three ma
 
 These estimates omit caves, vegetation, agent size and current speed. They describe a snapshot of the terrain and water, and do not establish that a route is navigable in a particular game.
 
+## Procedural landforms
+
+Choose **Landforms…** (⌥⌘L) in a procedural document. Compare the same seed across five surfaces. **Shuffle** changes the draft seed. **Use Landform** records the seed and selection as one undoable change. **Cancel** leaves the project alone. Each shaded thumbnail uses up to 257 × 257 ground samples with erosion, brush strokes and protected areas. Full simulation uses the document grid and can give different erosion and drainage at higher resolution.
+
+**fBm base** lets you choose the shape directly. Increase **Feature scale** to broaden details, or raise **Domain warp** to bend them. The **Ridged noise** layer still controls ridge height. The valley is the original procedural ground at scale 1 and warp 0. Use **Full** when checking export geometry. Custom landforms use the physical solver because the learned preview was trained on the original generator.
+
+| Shape | Ground before editing | Use in a level |
+| --- | --- | --- |
+| `valley` | Winding low channel with descending banks | Follow a river corridor |
+| `highlands` | Noise ridges interrupted by narrow valleys | Find passes through high ground |
+| `canyon` | Broad shelves separated by steep steps | Plan routes along ledges |
+| `caldera` | Irregular ring around a basin | Place a lake or enclosed arena |
+| `islands` | Broken chain of hills tapering to zero height | Use the low ground as a shoreline reference |
+
+The dark zero-height background in the island preview represents ground. Ocean rendering and a sea level belong to the host. Terrain Studio computes water separately from drainage and optional transient flow. Relief sets a vertical scale. It does not clamp every peak to that height.
+
+~~~sh
+work=$(mktemp -d)
+terrain-studio generate --landform canyon --seed 41 --size 129 --scale 0.8 --warp 0.45 \
+  --relief-m 124 --erosion 10 --out "$work/Canyon.terrainproject"
+terrain-studio export "$work/Canyon.terrainproject" --out "$work/Canyon.terrain"
+terrain-studio gameplay "$work/Canyon.terrainproject" --out "$work/Traversal"
+svo-bake bake "$work/Canyon.terrain" --region 24,40,64 --cell-cm 50 --out "$work/Canyon.svo"
+~~~
+
+`generate` writes a new project or a new bundle. `build` also accepts these options for procedural bundles. An imported raster supplies its own shape. Choosing a raster clears procedural shape, scale and warp overrides. A saved non-valley project stores its identifier in the optional `landform` field. Use a reader that understands this field when exchanging projects. For older hosts, export the final bundle.
+
+### Example measurements
+
+The four [new projects](../Examples/Landforms) and the original sample were evaluated on a 257 × 257 grid at the default traversal limits. Counts are cells, so a crossing spanning three wet cells contributes three. The highlands example uses seed 32, scale 1.25 and warp 0.4. The others use seed 19 and the default scale and warp.
+
+| Project | Height range (m) | Passable | Ford cells | Chokepoints |
+| --- | ---: | ---: | ---: | ---: |
+| River valley | 5.87–76.43 | 4,683 | 127 | 1,105 |
+| Highlands | 15.61–78.93 | 3,677 | 134 | 881 |
+| Terraced canyon | 2.15–79.86 | 34,327 | 2,628 | 1,109 |
+| Caldera | 4.39–81.08 | 24,077 | 2,101 | 176 |
+| Island chain | 0–63.38 | 36,415 | 632 | 310 |
+
+[Run the comparison](../script/check_landforms.sh) with one or more CLI paths. The Release package CLI and both Debug Xcode CLIs produced byte-identical example bundles, inspection JSON and traversal maps on the test Mac. Regenerating the original sample also matched its pre-gallery export. The tests check coordinates shared between the 65 and 129 grids before erosion for seeds 0, 19 and 999.
+
 ## Authoring a landscape
 
 Start with the procedural landscape or import a square PGM (P2 or P5) or little-endian unsigned R16 height map. Imports support 2–4097 samples per side. Imported values are normalized to the selected relief and bilinearly resampled. The seed changes the procedural source only.

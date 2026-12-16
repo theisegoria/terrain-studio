@@ -13,6 +13,8 @@ public enum Engine {
     ]
     public static let layerControls: [Control] = [
         Control("ridges","Ridge height",0...1.4,1),
+        Control("featureScale","Feature scale",0.5...2,1,0.05),
+        Control("warp","Domain warp",0...1,0,0.025),
         Control("pickup","Pickup",0...2,1),
         Control("transport","Transport",0...2,1),
         Control("deposition","Deposition",0...2,1),
@@ -44,6 +46,10 @@ public enum Engine {
         Choose --level-pools to hold the shoreline or --settle-water to allow spreading before saving.
         Both require zero rain and no local rates. Neither advances the clock.
     build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
+    generate --landform valley|highlands|canyon|caldera|islands [--size N] [--seed 0...999]
+        [--scale 0.5...2] [--warp 0...1] [--relief-m 5...500] [--erosion 0...40]
+        --out <new.terrainproject|new.terrain>
+        These procedural options also work with build when no input file is supplied.
     train-unet --out model.json [--steps 64]     Train a tiled U-Net on local simulations.
     compare-unet model.json [project.terrainproject]     Report same-resolution height error.
     train --out model.json                  Fit a local erosion predictor on six generated terrains.
@@ -65,6 +71,9 @@ public enum Engine {
     /// Decode the source raster before replacing the active document.
     public static func importing(_ data: Data, named name: String, into project: Project) throws -> Project {
         var next = project
+        next.landform = nil
+        next.values.removeValue(forKey:"featureScale")
+        next.values.removeValue(forKey:"warp")
         next.input = data
         next.inputName = URL(fileURLWithPath:name).lastPathComponent
         next.gridReference = nil
@@ -81,7 +90,7 @@ public enum Engine {
     }
 
     public static func supportsNeuralPreview(_ project: Project) -> Bool {
-        guard !project.usesCentimetres, project["waterEnabled"] == 0, project.activeScatter.isEmpty else { return false }
+        guard project.sourceLandform == .valley, !project.usesCentimetres, project["waterEnabled"] == 0, project.activeScatter.isEmpty else { return false }
         return layerControls.allSatisfy { control in
             control.key == "ridges" || control.key.hasPrefix("water") || project[control.key] == control.initial
         }
@@ -247,7 +256,7 @@ public enum Engine {
             let project = arguments.count == 3 ? try Project.read(Data(contentsOf: URL(fileURLWithPath: arguments[2]))) : Project()
             return try model.report(project: project)
         }
-        guard let command = arguments.first, ["build", "hydro"].contains(command),
+        guard let command = arguments.first, ["build", "generate", "hydro"].contains(command),
               let output = arguments.firstIndex(of: "--out"), output + 1 < arguments.count else {
             throw StudioError(help)
         }
@@ -264,16 +273,30 @@ public enum Engine {
         }
         var project = Project()
         var i = 1
+        var seen = Set<String>()
         if i < arguments.count && !arguments[i].hasPrefix("--") {
+            guard command == "build" else { throw StudioError(help) }
             let url = URL(fileURLWithPath:arguments[i])
             project = try importing(Data(contentsOf:url),named:url.lastPathComponent,into:project)
             i += 1
         }
         while i < arguments.count {
-            guard i + 1 < arguments.count else { throw StudioError(help) }
+            guard i + 1 < arguments.count, seen.insert(arguments[i]).inserted,
+                  !arguments[i+1].hasPrefix("--") else { throw StudioError(help) }
             let value = arguments[i + 1]
             switch arguments[i] {
             case "--out": break
+            case "--landform":
+                guard project.input == nil, let shape = Landform(rawValue:value) else { throw StudioError(help) }
+                project.sourceLandform = shape
+                project.name = shape.title
+            case "--scale", "--warp", "--relief-m", "--erosion":
+                let keys = ["--scale":"featureScale","--warp":"warp","--relief-m":"relief","--erosion":"iterations"]
+                guard project.input == nil, let key = keys[arguments[i]],
+                      let spec = (controls + layerControls).first(where: { $0.key == key }),
+                      let number = Double(value), spec.range.contains(number),
+                      key != "iterations" || Int(exactly:number) != nil else { throw StudioError(help) }
+                if number != spec.initial || controls.contains(where: { $0.key == key }) { project[key] = number }
             case "--size":
                 guard let number = Int(value), let k = (6...11).first(where: { (1 << $0) + 1 == number }) else { throw StudioError(help) }
                 project["power"] = Double(k)
@@ -283,6 +306,17 @@ public enum Engine {
             default: throw StudioError(help)
             }
             i += 2
+        }
+        if command == "generate" {
+            guard seen.contains("--landform") else { throw StudioError(help) }
+            if destination.pathExtension.lowercased() == Studio.projectExtension {
+                try project.encoded().write(to:destination,options:.withoutOverwriting)
+                return "Saved \(destination.lastPathComponent)."
+            }
+            guard destination.pathExtension.lowercased() == "terrain",
+                  !FileManager.default.fileExists(atPath:destination.path) else {
+                throw StudioError("Choose a new .terrainproject file or .terrain folder.")
+            }
         }
         try export(project, to: destination)
         return "Exported \(destination.lastPathComponent)."

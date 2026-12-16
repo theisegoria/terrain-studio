@@ -153,6 +153,19 @@ struct Controls: View {
             } else {
             VStack(alignment:.leading,spacing:12) {
                 header(selected.rawValue)
+                if selected == .base && document.project.input == nil {
+                    Picker("Landform", selection:Binding(get:{ document.project.sourceLandform },set:{ shape in
+                        var next = document.project
+                        if Landform.allCases.contains(where:{ $0.title == next.name }) { next.name = shape.title }
+                        next.sourceLandform = shape
+                        document.change(next,undo:undo,name:String(localized:"Change landform"))
+                    })) {
+                        ForEach(Landform.allCases,id:\.self) { shape in
+                            Text(LocalizedStringKey(shape.title)).tag(shape)
+                        }
+                    }
+                    parameters(["featureScale","warp"])
+                }
                 if document.project.usesCentimetres && selected == .base {
                     GridOriginControls(document:document)
                 } else {
@@ -206,11 +219,13 @@ struct Controls: View {
                 Toggle("Protected regions",isOn:$overlays.protection)
                 header("Simulation")
                 Toggle("U-Net preview",isOn:$learned)
-                    .disabled(document.project.usesCentimetres || document.project["waterEnabled"] == 1 || !document.project.activeScatter.isEmpty)
+                    .disabled(!Engine.supportsNeuralPreview(document.project))
                 if !document.project.activeScatter.isEmpty {
                     Text("Scatter uses the solver preview.").font(.caption).foregroundStyle(.secondary)
                 } else if document.project["waterEnabled"] == 1 {
                     Text("Transient water uses the solver preview.").font(.caption).foregroundStyle(.secondary)
+                } else if document.project.sourceLandform != .valley || document.project["featureScale"] != 1 || document.project["warp"] != 0 {
+                    Text("Custom landforms use the erosion solver.").font(.caption).foregroundStyle(.secondary)
                 } else if learned && !Engine.supportsNeuralPreview(document.project) {
                     Text("Custom erosion controls use the solver preview.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -218,6 +233,10 @@ struct Controls: View {
                 Button("Reset controls") {
                     var next = document.project
                     next.values = Project().values
+                    if next.input == nil && Landform.allCases.contains(where:{ $0.title == next.name }) {
+                        next.name = Studio.sample
+                    }
+                    next.landform = nil
                     if next.usesCentimetres || next.volume != nil { next["power"] = document.project["power"] }
                     if next.usesCentimetres { next["iterations"] = 0 }
                     document.change(next,undo:undo,name:"Reset controls")

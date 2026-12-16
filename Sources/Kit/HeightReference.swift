@@ -124,6 +124,10 @@ extension Project {
     public var usesCentimetres: Bool { inputName?.lowercased().hasSuffix(".u16") == true }
 
     func validateHeightInput() throws {
+        guard (0.5...2.0).contains(self["featureScale"]), (0...1).contains(self["warp"]),
+              input == nil || (landform == nil && self["featureScale"] == 1 && self["warp"] == 0) else {
+            throw StudioError("Landform controls apply only to a procedural map.")
+        }
         if usesCentimetres {
             guard let power = Int(exactly:self["power"]), (6...11).contains(power),
                   input?.count == 2*((1<<power)+1)*((1<<power)+1) else {

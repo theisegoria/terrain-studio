@@ -18,7 +18,9 @@
 		1126A4E59211D96BEDFED341 /* libTerrainStudioCaptureTransfer.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 35BA9969EA8F8ED19C25A7B1 /* libTerrainStudioCaptureTransfer.a */; };
 		16CD48BB72ABAF474333B60D /* libTerrainStudioCompanionFormat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 475D9036921B178F0BF59457 /* libTerrainStudioCompanionFormat.a */; };
 		1AC8D30B768AC713CFC24B4D /* ScatterBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06E6F07164ADEB0E2704A88A /* ScatterBundle.swift */; };
+		1D2B85BA5B1988561495C1EC /* LandformGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A5076033264A8577AD068E7 /* LandformGallery.swift */; };
 		1EAEF8D997054D727BEFEF8B /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C97192F5C2455D5B0731111 /* Controls.swift */; };
+		203B97257C2764B82E2B42E5 /* LandformTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E611B5279D7D56FA36449008 /* LandformTests.swift */; };
 		21BE3A45E183FD987FD11105 /* libTerrainStudioCompanionFormat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 475D9036921B178F0BF59457 /* libTerrainStudioCompanionFormat.a */; };
 		26272AADBFFD8616E22F38DB /* CompanionLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A319CCE1C7BE718BD87D44AD /* CompanionLinkTests.swift */; };
 		2A053AC72E3595F13F6F4A69 /* Editor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F031045A449AB8EFBC690BFF /* Editor.swift */; };
@@ -102,6 +104,7 @@
 		E8F50F73BBD194F2939D8B5D /* VolumeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1613ACD27E1931A1846F4D3 /* VolumeControls.swift */; };
 		F2AEDF4D40DF289970221DB1 /* CommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C685E53240A08F7BC2AEF4A0 /* CommandTests.swift */; };
 		F3E273171BB33F6C0D4D7647 /* LinkProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 317F54FD2EF6A3DB328E9D4C /* LinkProtocol.swift */; };
+		F45B11557B3D36C9E4902842 /* Landform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13B91853B756F1A5D03EE6A5 /* Landform.swift */; };
 		F5BA063ED2D87993AEA806AA /* DepthFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66F8F83D693F9E1FCE6A51C0 /* DepthFrame.swift */; };
 		F8562B029DEFAFA31E1C8B0E /* libTerrainStudioKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6E2BEE685326115C4A4858B1 /* libTerrainStudioKit.a */; };
 		FBE478FF281B9C798206954B /* MarchingCubesReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6E319997EB0A7492F76B2C3 /* MarchingCubesReference.swift */; };
@@ -238,6 +241,7 @@
 		0D68956DAE41469FE1E91999 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		0EA1A8FC7E2F132BB8E6EF9C /* cell_rates.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cell_rates.c; sourceTree = "<group>"; };
 		12BA4DF0A379A972469CBA63 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
+		13B91853B756F1A5D03EE6A5 /* Landform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landform.swift; sourceTree = "<group>"; };
 		147C0AC5007DB3BBECC9A1EC /* VolumeNoise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeNoise.swift; sourceTree = "<group>"; };
 		154BB8174037F130B9FD80DD /* ScanImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanImport.swift; sourceTree = "<group>"; };
 		1705017D6C45AAB45B7E9124 /* test.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test.sh; sourceTree = "<group>"; };
@@ -253,6 +257,7 @@
 		32AC700C90CEF54F8AAAF329 /* ErosionNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErosionNetwork.swift; sourceTree = "<group>"; };
 		33323FE77EEFBC710156D737 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		33D25197C88D2445BF55A8D6 /* test_grid.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_grid.sh; sourceTree = "<group>"; };
+		340AC2EDD7DFE9F84D20296D /* Canyon.terrainproject */ = {isa = PBXFileReference; path = Canyon.terrainproject; sourceTree = "<group>"; };
 		35BA9969EA8F8ED19C25A7B1 /* libTerrainStudioCaptureTransfer.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libTerrainStudioCaptureTransfer.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		360A025D4D77D169BFF8D098 /* HistoryCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryCommand.swift; sourceTree = "<group>"; };
 		39209BC5B2582EE61B20745B /* Sample.terrainproject */ = {isa = PBXFileReference; path = Sample.terrainproject; sourceTree = "<group>"; };
@@ -265,6 +270,7 @@
 		475D9036921B178F0BF59457 /* libTerrainStudioCompanionFormat.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libTerrainStudioCompanionFormat.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		47D96568125A6A3A365CBBBA /* WaterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaterSheet.swift; sourceTree = "<group>"; };
 		4A92DF60A8A5B7A7CB8AB7A0 /* crater.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = crater.c; sourceTree = "<group>"; };
+		4DABCDB2FAB04BB54A6D24D4 /* Islands.terrainproject */ = {isa = PBXFileReference; path = Islands.terrainproject; sourceTree = "<group>"; };
 		4E56BC074FD818C99E10FA71 /* LinkIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkIdentity.swift; sourceTree = "<group>"; };
 		5283BBB2EBFB3A47ABFB6D60 /* test_water.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_water.sh; sourceTree = "<group>"; };
 		540DB2E085AFA2EC6FACCFCB /* Roadmap.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Roadmap.md; sourceTree = "<group>"; };
@@ -285,6 +291,7 @@
 		6878604D2E01C8BBE6428E0D /* ScanStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStatistics.swift; sourceTree = "<group>"; };
 		689E12BB25CE1866231B4269 /* capture-bundle-1.0.sha256 */ = {isa = PBXFileReference; path = "capture-bundle-1.0.sha256"; sourceTree = "<group>"; };
 		68C651AC83397E499057839F /* run.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = run.sh; sourceTree = "<group>"; };
+		6A5076033264A8577AD068E7 /* LandformGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LandformGallery.swift; sourceTree = "<group>"; };
 		6CB7268A1136AAE366AB4F05 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		6DCAB35B051BF36857B3EFC3 /* check_link.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = check_link.sh; sourceTree = "<group>"; };
 		6DF20A4D6D20397F1EBA3E77 /* build_and_run.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = build_and_run.sh; sourceTree = "<group>"; };
@@ -323,6 +330,7 @@
 		A42F24A379BBF687150D7712 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		A45EE52575B7CE41B7E2290A /* GridTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridTests.swift; sourceTree = "<group>"; };
 		A5CAB0BDB17253836F560508 /* CONTRIBUTING.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CONTRIBUTING.md; sourceTree = "<group>"; };
+		AA11A0355303401FB54E812E /* Highlands.terrainproject */ = {isa = PBXFileReference; path = Highlands.terrainproject; sourceTree = "<group>"; };
 		AA96FE341FF65FD11D6312D6 /* UNetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UNetTests.swift; sourceTree = "<group>"; };
 		AAC3C3EDFD8748EE8CFB0FEE /* Studio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Studio.swift; sourceTree = "<group>"; };
 		B0EC728F6EB9B543AD665482 /* ProjectHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectHistoryTests.swift; sourceTree = "<group>"; };
@@ -362,12 +370,14 @@
 		D92EBDAD85AA8E040054C243 /* LinkClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkClient.swift; sourceTree = "<group>"; };
 		DAA2CE61B1FE11F5CC8E11BB /* release-files.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "release-files.txt"; sourceTree = "<group>"; };
 		DCD4569D0329F41BBDB11F28 /* DEFORMATION_CONTRACT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = DEFORMATION_CONTRACT.md; sourceTree = "<group>"; };
+		DCDE892FFD97940AC4A89855 /* check_landforms.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = check_landforms.sh; sourceTree = "<group>"; };
 		DD84896BACCB8E18DA379429 /* STUDIO_PROJECT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = STUDIO_PROJECT.md; sourceTree = "<group>"; };
 		DECC26F60133809DD1D6C7E9 /* water.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = water.cpp; sourceTree = "<group>"; };
 		DFF47C37BC6C0A56715167B6 /* TerrainStudioTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TerrainStudioTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E23B32F146670A901D0ABE73 /* check.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = check.cpp; sourceTree = "<group>"; };
 		E23C48DF8084419B6B318A5E /* Types.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Types.swift; sourceTree = "<group>"; };
 		E38211C4FCB9EF58A371EDF8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E611B5279D7D56FA36449008 /* LandformTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LandformTests.swift; sourceTree = "<group>"; };
 		E6E319997EB0A7492F76B2C3 /* MarchingCubesReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarchingCubesReference.swift; sourceTree = "<group>"; };
 		EBB2F7FB11F3293C1210A154 /* studio-project-1.0.sha256 */ = {isa = PBXFileReference; path = "studio-project-1.0.sha256"; sourceTree = "<group>"; };
 		ED18E5B9685FBA4DE2AD608F /* VolumePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumePreview.swift; sourceTree = "<group>"; };
@@ -377,6 +387,7 @@
 		F29106D6AA8947F217F002D5 /* parity.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = parity.cpp; sourceTree = "<group>"; };
 		F3BB21942D51445B3AE50FD6 /* VolumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeTests.swift; sourceTree = "<group>"; };
 		F6562B2771F07C0EBB4272EE /* companion-link-1.0.sha256 */ = {isa = PBXFileReference; path = "companion-link-1.0.sha256"; sourceTree = "<group>"; };
+		F972B8BA777BE9743A285AB5 /* Caldera.terrainproject */ = {isa = PBXFileReference; path = Caldera.terrainproject; sourceTree = "<group>"; };
 		FAE0DBEE131A695F066220E7 /* BundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -467,6 +478,7 @@
 				632CF4D6848561E87D09B6E2 /* ThreeCaves.json */,
 				AC97A2797E839073AA06A8BE /* Grid */,
 				B3409A3E5AA372446C78F026 /* Interop */,
+				B3A930C487104183ACC4321B /* Landforms */,
 				70B695FB5F6FEF6D5DCD1D54 /* Water */,
 			);
 			path = Examples;
@@ -482,6 +494,7 @@
 				F031045A449AB8EFBC690BFF /* Editor.swift */,
 				CF3639B8F33C2B55E5630088 /* GameLinkButton.swift */,
 				54D0917F7D59A8FFBDF8ED3E /* Info.plist */,
+				6A5076033264A8577AD068E7 /* LandformGallery.swift */,
 				2317B3D307C308C673D97007 /* Localizable.xcstrings */,
 				9E3439872E14B5AB884EBF3C /* ScanComparisonSheet.swift */,
 				87BB3673066D09F7FCFFE743 /* ScatterControls.swift */,
@@ -553,6 +566,7 @@
 				B3505559B3DDAB699DC0E10C /* HistoryReference.swift */,
 				D6ECFBA1C478A3D00EDE3C9C /* HistoryTimeline.swift */,
 				04ED92E7E7D6985A11DC43AD /* Hydrology.swift */,
+				13B91853B756F1A5D03EE6A5 /* Landform.swift */,
 				08FD4FEC1C7825B4481939DC /* Landscape.swift */,
 				154BB8174037F130B9FD80DD /* ScanImport.swift */,
 				4361120EDDB69FBD42AEC095 /* Scatter.swift */,
@@ -625,6 +639,7 @@
 				6DF20A4D6D20397F1EBA3E77 /* build_and_run.sh */,
 				689E12BB25CE1866231B4269 /* capture-bundle-1.0.sha256 */,
 				7A6FE4E9C5D9D47158D02DEA /* check_companion_link.sh */,
+				DCDE892FFD97940AC4A89855 /* check_landforms.sh */,
 				6DCAB35B051BF36857B3EFC3 /* check_link.sh */,
 				F6562B2771F07C0EBB4272EE /* companion-link-1.0.sha256 */,
 				DAA2CE61B1FE11F5CC8E11BB /* release-files.txt */,
@@ -664,6 +679,7 @@
 				C685E53240A08F7BC2AEF4A0 /* CommandTests.swift */,
 				A3986662BC5B95460B33AE63 /* EngineTests.swift */,
 				05CC5FEED9F43982C29A2DD2 /* HistoryTests.swift */,
+				E611B5279D7D56FA36449008 /* LandformTests.swift */,
 				8FB751EFB60C042C2994AA0D /* LinkTests.swift */,
 				E6E319997EB0A7492F76B2C3 /* MarchingCubesReference.swift */,
 				B0EC728F6EB9B543AD665482 /* ProjectHistoryTests.swift */,
@@ -703,6 +719,17 @@
 				68C651AC83397E499057839F /* run.sh */,
 			);
 			path = Interop;
+			sourceTree = "<group>";
+		};
+		B3A930C487104183ACC4321B /* Landforms */ = {
+			isa = PBXGroup;
+			children = (
+				F972B8BA777BE9743A285AB5 /* Caldera.terrainproject */,
+				340AC2EDD7DFE9F84D20296D /* Canyon.terrainproject */,
+				AA11A0355303401FB54E812E /* Highlands.terrainproject */,
+				4DABCDB2FAB04BB54A6D24D4 /* Islands.terrainproject */,
+			);
+			path = Landforms;
 			sourceTree = "<group>";
 		};
 		B89CA8E3FB1AB48D3166C8C0 /* CompanionLink */ = {
@@ -972,6 +999,7 @@
 				4496311A46154953ECF7A377 /* EngineTests.swift in Sources */,
 				FE39ED372ECD4387672DCA64 /* GridTests.swift in Sources */,
 				E14E96B050066C3B45667A6E /* HistoryTests.swift in Sources */,
+				203B97257C2764B82E2B42E5 /* LandformTests.swift in Sources */,
 				777FC013AF58C0F65BB5A914 /* LinkTests.swift in Sources */,
 				FBE478FF281B9C798206954B /* MarchingCubesReference.swift in Sources */,
 				E6DE018F518E937CAD22F272 /* ProjectHistoryTests.swift in Sources */,
@@ -1011,6 +1039,7 @@
 				C826282105CEDBE57BE8C0E0 /* HistoryReference.swift in Sources */,
 				D052AB9ADED92DE7A2B7F32A /* HistoryTimeline.swift in Sources */,
 				64D3C74685F57E925AD9B2F8 /* Hydrology.swift in Sources */,
+				F45B11557B3D36C9E4902842 /* Landform.swift in Sources */,
 				0CBD96505C0C81D59A448CDE /* Landscape.swift in Sources */,
 				B8EFF963089D6828B4945201 /* ScanImport.swift in Sources */,
 				853622E97CD6FB9574229BD0 /* Scatter.swift in Sources */,
@@ -1041,6 +1070,7 @@
 				1EAEF8D997054D727BEFEF8B /* Controls.swift in Sources */,
 				2A053AC72E3595F13F6F4A69 /* Editor.swift in Sources */,
 				7F3987D25CD4B9C17B7DD8EE /* GameLinkButton.swift in Sources */,
+				1D2B85BA5B1988561495C1EC /* LandformGallery.swift in Sources */,
 				DF01BDB78994A06ED41576EF /* ScanComparisonSheet.swift in Sources */,
 				99C2FF1F7E7F27A8E3CD7AC1 /* ScatterControls.swift in Sources */,
 				30C055E79774961BF3AE84E5 /* Scene.metal in Sources */,

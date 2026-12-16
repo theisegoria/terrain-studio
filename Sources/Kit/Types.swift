@@ -28,6 +28,7 @@ public struct Project: Codable, Sendable, Equatable {
     public let version: Int
     public var name: String
     public var values: [String: Double]
+    public var landform: Landform?
     public var brushes: [BrushLayer]?
     public var scatterLayers: [ScatterLayer]?
     public var volume: VolumeStack?
