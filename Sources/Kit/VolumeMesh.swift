@@ -291,12 +291,31 @@ extension Engine {
     /// Full, uniformly scaled geometry. This deliberately uses the export path
     /// rather than a lower-resolution approximation of the constructive edits.
     public static func volumePreview(_ project: Project) throws -> Preview {
+        let stack = try previewStack(project)
+        let terrain = try Landscape(project, size: (1 << Int(project["power"])) + 1)
+        return try renderVolume(stack, terrain: terrain)
+    }
+
+    public static func volumePreview(_ project: Project, cache: inout TerrainPreviewCache) throws -> Preview {
+        let stack = try previewStack(project)
+        var next = cache
+        let (terrain, _) = try next.prepare(project, size: (1 << Int(project["power"])) + 1, includeWater: false)
+        let frame = try renderVolume(stack, terrain: terrain)
+        try Task.checkCancellation()
+        cache = next
+        return frame
+    }
+
+    private static func previewStack(_ project: Project) throws -> VolumeStack {
         try project.validateVolume()
         guard let stack = project.volume, !stack.active.isEmpty else {
             throw StudioError("Enable at least one volume layer.")
         }
-        let size = (1 << Int(project["power"]))+1
-        let terrain = try Landscape(project,size:size)
+        return stack
+    }
+
+    private static func renderVolume(_ stack: VolumeStack, terrain: Landscape) throws -> Preview {
+        let size = terrain.n
         let field = try VolumeField(heights:terrain.height,size:size,stack:stack)
         let surface = try VolumeMesh.build(field)
         let minY = surface.positions.lazy.map(\.y).min() ?? 0

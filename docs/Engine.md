@@ -21,7 +21,7 @@ These estimates omit caves, vegetation, agent size and current speed. They descr
 
 ## Procedural landforms
 
-Choose **Landforms…** (⌥⌘L) in a procedural document. Compare the same seed across five surfaces. **Shuffle** changes the draft seed. **Use Landform** records the seed and selection as one undoable change. **Cancel** leaves the project alone. Each shaded thumbnail uses up to 257 × 257 ground samples with erosion, brush strokes and protected areas. Full simulation uses the document grid and can give different erosion and drainage at higher resolution.
+Choose **Landforms…** (⌥⌘G) in a procedural document. Compare the same seed across five surfaces. **Shuffle** changes the draft seed. **Use Landform** records the seed and selection as one undoable change. **Cancel** leaves the project alone. Each shaded thumbnail uses up to 257 × 257 ground samples with erosion, brush strokes and protected areas. Full simulation uses the document grid and can give different erosion and drainage at higher resolution.
 
 **fBm base** lets you choose the shape directly. Increase **Feature scale** to broaden details, or raise **Domain warp** to bend them. The **Ridged noise** layer still controls ridge height. The valley is the original procedural ground at scale 1 and warp 0. Use **Full** when checking export geometry. Custom landforms use the physical solver because the learned preview was trained on the original generator.
 
@@ -75,6 +75,23 @@ Select **Full** to solve the document grid in the background. A new edit superse
 Choose **Brushes** (Shift-Command-B) for the top-down map, or use **Apply at coordinates** (Option-Command-P) for keyboard entry. A drag records one undoable layer. Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Flatten uses the start elevation. Ramp interpolates between the elevations at each end. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the eye, arrow and trash buttons to toggle, reorder or remove layers. Choose **View in 3D** to return to the orbit camera.
 
 Strokes are stored as normalized points in the document, so changing the export grid replays the same path. Each layer stores up to 256 points. There are at most 256 layers. The map first evaluates base heights and an optional protected plateau, then the ordered brush layers, erosion and drainage. The solver preview uses a 65 × 65 grid. The U-Net view uses up to 257 × 257 samples. Exports run the full configured resolution of 2 raised to the grid exponent, plus one sample on each axis. Exponents 6–11 span 65–2049 samples.
+
+### Incremental previews
+
+Each window keeps its last successful terrain solve in memory. Another edit cancels the pending job. A failed or cancelled job leaves the last complete cache intact. Closing the window discards it. The document stores the source and edits. Export always starts from those inputs.
+
+| Edit | What the editor reuses |
+| --- | --- |
+| Add a stroke | All earlier strokes, including protected cells |
+| Undo, disable, reorder or change a stroke | The brush stack before the first difference, when its patches are available |
+| Edit erosion parameters | Painted heights, protection and the starting runoff area |
+| Change the river threshold | Eroded heights, strata, flow directions and accumulation |
+| Change rainfall or water ticks | The terrain and its steady drainage |
+| Edit a cave or switch overlays | The same solved ground at that resolution |
+
+The editor records each brush's previous heights or protection within its bounding rectangle. Up to 16 MiB of these patches are kept per window, in addition to the base, completed solve and scatter tiles. Older edits outside that budget replay from the cached base. Changing the source, generator, plateau or evaluation grid starts a fresh base. Learned and physical views keep their solver results separate. A brush can move a drainage divide far away, so erosion and drainage downstream of a height edit still cover the full evaluation grid.
+
+See the [2049 × 2049 edit measurements](Benchmarks.md#editor-refresh) for timings and a repeatable comparison.
 
 ## Erosion, drainage and learning
 

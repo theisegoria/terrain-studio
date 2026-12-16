@@ -23,7 +23,7 @@ public extension Project {
     }
 }
 
-struct LandformGenerator {
+struct LandformGenerator: Equatable, Sendable {
     let shape: Landform
     let seed: Int
     let ridges, scale, warp: Double

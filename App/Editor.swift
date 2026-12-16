@@ -23,7 +23,7 @@ struct Editor: View {
         return full ? 5 : (learned && Engine.supportsNeuralPreview(document.project) ? 4 : 0)
     }
     @State private var preview: StudioKit.Preview?
-    @State private var scatterCache = ScatterPreviewCache()
+    @State private var previewCache = TerrainPreviewCache()
     @State private var revision = 0
     @State private var time = 0.25
     @State private var playing = false
@@ -85,7 +85,7 @@ struct Editor: View {
             StudioHistoryButton(document:document)
             if document.project.input == nil && selected != .traversal {
                 Button("Landforms…",systemImage:"mountain.2") { choosingLandform = true }
-                    .keyboardShortcut("l",modifiers:[.option,.command])
+                    .keyboardShortcut("g",modifiers:[.option,.command])
             }
             Button("Import",systemImage:"square.and.arrow.down") { importing = true }
                 .keyboardShortcut("i",modifiers:[.command,.shift])
@@ -137,7 +137,7 @@ struct Editor: View {
         .inspector(isPresented:$inspector) {
             Controls(document:document,selected:selected ?? .hydraulic,painting:$painting,brush:$brush,
                      radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric,
-                     placement:preview == nil || busy || mode == 6 ? nil : PlacementSummary(scatterCache))
+                     placement:preview == nil || busy || mode == 6 ? nil : PlacementSummary(previewCache.scatter))
                 .inspectorColumnWidth(min:210,ideal:230,max:340)
         }
         .task(id: request) { await refresh(request) }
@@ -276,16 +276,17 @@ struct Editor: View {
         busy = true
         do {
             if !playing { try await Task.sleep(for: .milliseconds(65)) }
-            let previous = scatterCache
+            let previous = previewCache
             let job = Task.detached(priority: .userInitiated) {
-                if input.mode == 6 { return (try Engine.volumePreview(input.project), previous) }
                 var next = previous
-                let frame = try Engine.preview(input.project, mode:input.mode, time:input.time, scatterCache:&next)
+                let frame = input.mode == 6
+                    ? try Engine.volumePreview(input.project, cache: &next)
+                    : try Engine.preview(input.project, mode: input.mode, time: input.time, cache: &next)
                 return (frame, next)
             }
             let (result, next) = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
             try Task.checkCancellation()
-            scatterCache = next
+            previewCache = next
             preview = result
             revision += 1
             failure = nil

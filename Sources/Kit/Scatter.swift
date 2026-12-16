@@ -364,15 +364,20 @@ enum Scatter {
     /// Reuse complete proposal lists across edits. A priority decision only
     /// reads the *original* proposals in range, so it cannot cascade.
     static func update(_ map: Landscape, water: TransientWater?, layers: [ScatterLayer],
-                       cache: inout ScatterPreviewCache) throws -> [ScatterResult] {
+                       cache: inout ScatterPreviewCache, unchangedGroundAndWater: Bool = false) throws -> [ScatterResult] {
         try Task.checkCancellation()
-        try ScatterLayer.validate(layers)
         let enabled = layers.filter(\.enabled)
+        let reuse = cache.n == map.n && cache.layers == enabled
+        if unchangedGroundAndWater && reuse {
+            let results = try placedPoints(enabled, tiles: cache.tiles)
+            cache = ScatterPreviewCache(n:map.n,layers:enabled,tiles:cache.tiles,regenerated:[],reconciled:[])
+            return results
+        }
+        try ScatterLayer.validate(layers)
         guard !enabled.isEmpty else { cache = ScatterPreviewCache(); return [] }
         let width = (map.n-1+tileM-1)/tileM
         let filters = try enabled.map { try Filters($0,map) }
         let wet = map.wetness
-        let reuse = cache.n == map.n && cache.layers == enabled
         var parts = [Tile]()
         parts.reserveCapacity(width*width)
         var changed = Set<Int>()
@@ -402,7 +407,6 @@ enum Scatter {
             try Task.checkCancellation()
             for p in parts[id].proposals { bins.insert(p) }
         }
-        var results = enabled.map { ScatterResult(rules:$0) }
         for id in parts.indices {
             try Task.checkCancellation()
             let proposals = parts[id].proposals
@@ -414,14 +418,23 @@ enum Scatter {
                 }
                 parts[id].accepted = accepted
             }
-            for i in results.indices { results[i].expected += parts[id].expected[i] }
-            for j in parts[id].accepted {
-                let p = proposals[j]
+        }
+        let results = try placedPoints(enabled, tiles: parts)
+        try Task.checkCancellation()
+        cache = ScatterPreviewCache(n:map.n,layers:enabled,tiles:parts,regenerated:changed,reconciled:reconsider)
+        return results
+    }
+
+    private static func placedPoints(_ layers: [ScatterLayer], tiles: [Tile]) throws -> [ScatterResult] {
+        var results = layers.map { ScatterResult(rules:$0) }
+        for tile in tiles {
+            try Task.checkCancellation()
+            for i in results.indices { results[i].expected += tile.expected[i] }
+            for j in tile.accepted {
+                let p = tile.proposals[j]
                 results[p.layer].points.append(p)
             }
         }
-        try Task.checkCancellation()
-        cache = ScatterPreviewCache(n:map.n,layers:enabled,tiles:parts,regenerated:changed,reconciled:reconsider)
         return results
     }
 }

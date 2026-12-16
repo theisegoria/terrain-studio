@@ -26,6 +26,24 @@ extension StudioBench {
         if expected > 0 {
             rows.append(BenchMetric("terrain.scatter.densityError",abs(Double(actual)-expected)/expected,"ratio"))
         }
+
+        // Start with a settled working copy, then append one overlapping stroke.
+        // Timings cover ground, erosion and drainage. Keep mesh drawing separate.
+        var cache = TerrainPreviewCache()
+        p.brushes = [BrushLayer(kind: .raise, path: [[0.25,0.3], [0.6,0.55]], radius: 0.08, strength: 0.5)]
+        _ = try cache.prepare(p, size: 257)
+        p.brushes?.append(BrushLayer(kind: .smooth, path: [[0.42,0.48]], radius: 0.055, strength: 0.7))
+        let editStart = DispatchTime.now().uptimeNanoseconds
+        let (edited, _) = try cache.prepare(p, size: 257)
+        rows.append(BenchMetric("terrain.edit.incremental", elapsed(editStart), "ms"))
+        let freshStart = DispatchTime.now().uptimeNanoseconds
+        let fresh = try Landscape(p, size: 257)
+        rows.append(BenchMetric("terrain.edit.cold", elapsed(freshStart), "ms"))
+        guard cache.reused.strokes == 1, edited.height == fresh.height,
+              edited.water.direction == fresh.water.direction, edited.water.area == fresh.water.area else {
+            throw StudioError("Incremental terrain did not reproduce the fresh solve.")
+        }
+        rows.append(.bytes("terrain.edit.height", edited.height.withUnsafeBytes { Data($0) }))
         return (rows,Int(p["seed"]))
     }
 }

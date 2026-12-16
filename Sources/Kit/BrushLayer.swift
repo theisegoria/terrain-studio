@@ -39,6 +39,22 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
               }) else { throw StudioError("Invalid terrain brush layers or points outside the map.") }
     }
 
+    /// Conservative sample bounds, including both ends of every line segment.
+    /// Shared by the weight buffer and the editor's reversible patch.
+    func bounds(size n: Int) -> (x: Range<Int>, z: Range<Int>) {
+        guard enabled, let first = path.first else { return (0..<0, 0..<0) }
+        let span = Double(n - 1), r = radius * span
+        var low = first, high = first
+        for point in path.dropFirst() {
+            low = simd_min(low, point)
+            high = simd_max(high, point)
+        }
+        func interval(_ a: Double, _ b: Double) -> Range<Int> {
+            max(0, Int(floor(a * span - r)))..<min(n, Int(ceil(b * span + r)) + 1)
+        }
+        return (interval(low.x, high.x), interval(low.y, high.y))
+    }
+
     func apply(to h: inout [UInt16], mask: inout [Bool], size n: Int, relief: Double) throws {
         guard enabled, let first = path.first, let last = path.last else { return }
         let span = Double(n - 1)
@@ -46,7 +62,11 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
         let start = first * span, end = last * span
         func index(_ point: SIMD2<Double>) -> Int { Int(point.y.rounded()) * n + Int(point.x.rounded()) }
         let from = Double(h[index(start)]), to = Double(h[index(end)])
-        var weight = [Float](repeating: 0, count: h.count)
+        let box = bounds(size: n)
+        func offset(_ x: Int, _ z: Int) -> Int {
+            (z - box.z.lowerBound) * box.x.count + x - box.x.lowerBound
+        }
+        var weight = [Float](repeating: 0, count: box.x.count * box.z.count)
         var touched = [Int]()
         var a = start
         for point in path {
@@ -58,6 +78,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
             let minZ = max(0, Int(floor(min(a.y,b.y) - r)))
             let maxZ = min(n - 1, Int(ceil(max(a.y,b.y) + r)))
             for z in minZ...maxZ {
+                if z.isMultiple(of: 64) { try Task.checkCancellation() }
                 for x in minX...maxX {
                     let i = z*n + x
                     if mask[i] { continue }
@@ -66,15 +87,17 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
                     let distance = simd_length(p - line * fraction) / r
                     if distance >= 1 { continue }
                     let value = Float((1 - distance) * (1 - distance) * (1 + 2 * distance))
-                    if weight[i] == 0 { touched.append(i) }
-                    weight[i] = max(weight[i],value)
+                    let local = offset(x, z)
+                    if weight[local] == 0 { touched.append(i) }
+                    weight[local] = max(weight[local],value)
                 }
             }
             a = b
         }
         // Smooth samples the pre-stroke field. Overlapping dabs have one effect per layer.
         let original = kind == .smooth ? h : []
-        for i in touched {
+        for (position, i) in touched.enumerated() {
+            if position.isMultiple(of: 16_384) { try Task.checkCancellation() }
             let current = Double(h[i])
             let target: Double
             switch kind {
@@ -98,7 +121,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
                 }
                 target = Double(total) / Double(count)
             }
-            let value = current + (target - current) * strength * Double(weight[i])
+            let value = current + (target - current) * strength * Double(weight[offset(i % n, i / n)])
             h[i] = UInt16(min(65535,max(0,value.rounded())))
         }
     }

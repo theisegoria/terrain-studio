@@ -8,7 +8,7 @@ extension ErosionNetwork: HeightPredictor {}
 extension TerrainUNet: HeightPredictor {}
 
 struct Landscape {
-    let gridReference: GridReference?
+    private(set) var gridReference: GridReference?
     let n: Int
     let height: [UInt16]
     let original: [UInt16]
@@ -16,7 +16,7 @@ struct Landscape {
     let sediment: [UInt16]
     let protected: [Bool]
     let water: Drainage
-    let threshold: UInt32
+    private(set) var threshold: UInt32
     let relief: Double
 
     static func noise(_ u: Double, _ v: Double, seed: Int) -> Double {
@@ -44,20 +44,140 @@ struct Landscape {
         return result
     }
 
+    /// Export, training and standalone previews always start from the source.
     init(_ p: Project, size n: Int, model: (any HeightPredictor)? = nil, cancellable: Bool = true) throws {
-        try p.validateHeightInput()
+        var surface = try TerrainSource(p, size: n).generate(cancellable: cancellable)
+        if let layers = p.brushes {
+            try BrushLayer.validate(layers)
+            for layer in layers { try surface.apply(layer) }
+        }
+        var area: [UInt32]?
+        try self.init(p, surface: surface, settings: ErosionSettings(p, learned: model != nil),
+                      model: model, runoff: &area, cancellable: cancellable)
+    }
+
+    /// Input runoff depends on the painted height field alone. Keep just the
+    /// area array when the editor changes transport or erosion parameters.
+    init(_ p: Project, surface: TerrainSurface, settings: ErosionSettings, model: (any HeightPredictor)?,
+         runoff: inout [UInt32]?, cancellable: Bool = true) throws {
+        func checkpoint() throws { if cancellable { try Task.checkCancellation() } }
+        try checkpoint()
+        let n = surface.n, count = n * n
+        let mask = surface.protected
+        var h = surface.height
+        var soil = h.map { min($0 / 7, 160) }
+        var sediment = [UInt16](repeating: 0, count: count)
+        if let model {
+            h = try model.predict(h, n: n, project: p, mask: mask)
+            soil = h.map { min($0 / 7, 160) }
+        } else if settings.passes >= 1 {
+            let areas: [UInt32]
+            if let runoff { areas = runoff }
+            else {
+                areas = try Drainage(h, size: n, checkpoint: checkpoint).area
+                runoff = areas
+            }
+            let cut = areas.map { area in
+                let channel = min(8,sqrt(Double(area)) * 0.31)
+                return settings.hydraulicFactor * (settings.rain * min(0.31,channel) + settings.power * max(0,channel - 0.31))
+            }
+            let cardinal = [1, -1, n, -n]
+            // Mutate pairs conservatively. Reverse scan order every pass to reduce directional bias.
+            for pass in 0..<Int(settings.passes) {
+                if cancellable { try Task.checkCancellation() }
+                for index in (n + 1)..<(count - n - 1) {
+                    if cancellable && index.isMultiple(of: 16_384) { try Task.checkCancellation() }
+                    let i = pass % 2 == 0 ? index : count - 1 - index
+                    if i % n == 0 || i % n == n - 1 || mask[i] { continue }
+                    var target = i
+                    for d in cardinal where h[i + d] < h[target] && !mask[i + d] { target = i + d }
+                    if target == i { continue }
+                    let drop = Int(h[i]) - Int(h[target])
+                    let thermal = max(0, Double(drop) - settings.talus * 100) * settings.thermalFactor
+                    let hardness = sediment[i] > 0 ? settings.sand : (soil[i] > 0 ? settings.earth : settings.bedrock)
+                    let hydraulic = cut[i] * sqrt(Double(drop)) * hardness * (2 - settings.deposition)
+                    let transfer = UInt16(min(drop / 2, Int((thermal + hydraulic).rounded())))
+                    if transfer == 0 { continue }
+                    let loose = min(transfer, sediment[i])
+                    sediment[i] -= loose
+                    soil[i] -= min(soil[i], transfer - loose)
+                    h[i] -= transfer
+                    h[target] += transfer
+                    sediment[target] += transfer
+                }
+            }
+        }
         gridReference = p.gridReference
-        let source = try p.input.map { try HeightMap(bytes: $0, name: p.inputName ?? "height.pgm") }
-        let seed = Int(p["seed"]), erosion = Int(p["iterations"])
-        let exact = p.usesCentimetres
-        let relief = exact ? max(5,Double(source?.samples.max() ?? 0)/100) : p["relief"]
-        let rain = p["rain"], talus = p["talus"], protection = p["plateau"]
+        self.n = n
+        self.height = h
+        self.original = surface.height
+        self.soil = soil
+        self.sediment = sediment
+        self.protected = mask
+        self.water = try Drainage(h, size: n, checkpoint: checkpoint)
+        self.threshold = UInt32(max(4, Double(count) * p["catchment"] / 100))
+        self.relief = surface.relief
+    }
+
+    func updatingMetadata(_ p: Project) -> Self {
+        var copy = self
+        copy.gridReference = p.gridReference
+        copy.threshold = UInt32(max(4, Double(height.count) * p["catchment"] / 100))
+        return copy
+    }
+
+    init(rebuilding source: Landscape, heights: [UInt16], soil: [UInt16], sediment: [UInt16]) {
+        gridReference = source.gridReference
+        n = source.n
+        height = heights
+        original = source.original
+        self.soil = soil
+        self.sediment = sediment
+        protected = source.protected
+        water = Drainage(heights,size:n)
+        threshold = source.threshold
+        relief = source.relief
+    }
+
+    func wetness(at i: Int) -> UInt8 {
+        if water.level[i] > height[i] { return 255 }
+        return UInt8(min(255, UInt64(water.area[i]) * 255 / UInt64(threshold)))
+    }
+
+    var wetness: [UInt8] { height.indices.map(wetness(at:)) }
+}
+
+/// The generator and its cache key are one value. Inputs are compared by
+/// content, so replacing a raster under the same file name invalidates it.
+struct TerrainSource: Equatable, Sendable {
+    let n: Int
+    let input: Data?
+    let inputName: String?
+    let exact: Bool
+    let generator: LandformGenerator
+    let relief, protection: Double
+
+    init(_ p: Project, size: Int) throws {
+        try p.validateHeightInput()
+        n = size
+        input = p.input
+        inputName = p.inputName
+        exact = p.usesCentimetres
+        generator = LandformGenerator(p)
+        relief = p["relief"]
+        protection = p["plateau"]
+    }
+
+    func generate(cancellable: Bool = true) throws -> TerrainSurface {
+        if cancellable { try Task.checkCancellation() }
+        let source = try input.map { try HeightMap(bytes: $0, name: inputName ?? "height.pgm") }
+        let seed = generator.seed
+        let relief = exact ? max(5,Double(source?.samples.max() ?? 0)/100) : self.relief
         let count = n * n
-        let generator = LandformGenerator(p)
         var h = [UInt16](repeating: 0, count: count)
         var mask = [Bool](repeating: false, count: count)
         for z in 0..<n {
-            if cancellable && z % 64 == 0 { try Task.checkCancellation() }
+            if cancellable && z % 16 == 0 { try Task.checkCancellation() }
             let v = Double(z) / Double(n - 1)
             let channel = 0.5 + 0.105 * sin(7.8 * v + Double(seed % 31) * 0.12) + 0.035 * sin(16 * v)
             for x in 0..<n {
@@ -85,82 +205,37 @@ struct Landscape {
                 h[i] = UInt16(min(65535, max(0, (f * relief * 100).rounded())))
             }
         }
-        if let layers = p.brushes {
-            try BrushLayer.validate(layers)
-            for layer in layers {
-                try layer.apply(to: &h, mask: &mask, size: n, relief: relief)
-            }
-        }
-        let original = h
-        var soil = h.map { min($0 / 7, 160) }
-        var sediment = [UInt16](repeating: 0, count: count)
-        if let model {
-            h = try model.predict(h, n: n, project: p, mask: mask)
-            soil = h.map { min($0 / 7, 160) }
-        } else if erosion > 0 {
-            let runoff = Drainage(h, size: n)
-            let power = p["flowEnabled"] > 0.5 ? rain : 0
-            let transport = p["transport"], pickup = p["pickup"], deposition = p["deposition"]
-            let thermalFactor = p["thermalEnabled"] > 0.5 ? 0.18 : 0
-            let hydraulicFactor = p["hydraulicEnabled"] > 0.5 ? pickup * transport : 0
-            let bedrock = 1 - p["bedrockHardness"], earth = 1 - p["soilHardness"], sand = 1 - p["sandHardness"]
-            let cut = runoff.area.map { area in
-                let channel = min(8,sqrt(Double(area)) * 0.31)
-                return hydraulicFactor * (rain * min(0.31,channel) + power * max(0,channel - 0.31))
-            }
-            let cardinal = [1, -1, n, -n]
-            // Mutate pairs conservatively. Reverse scan order every pass to reduce directional bias.
-            for pass in 0..<erosion {
-                if cancellable { try Task.checkCancellation() }
-                for index in (n + 1)..<(count - n - 1) {
-                    let i = pass % 2 == 0 ? index : count - 1 - index
-                    if i % n == 0 || i % n == n - 1 || mask[i] { continue }
-                    var target = i
-                    for d in cardinal where h[i + d] < h[target] && !mask[i + d] { target = i + d }
-                    if target == i { continue }
-                    let drop = Int(h[i]) - Int(h[target])
-                    let thermal = max(0, Double(drop) - talus * 100) * thermalFactor
-                    let hardness = sediment[i] > 0 ? sand : (soil[i] > 0 ? earth : bedrock)
-                    let hydraulic = cut[i] * sqrt(Double(drop)) * hardness * (2 - deposition)
-                    let transfer = UInt16(min(drop / 2, Int((thermal + hydraulic).rounded())))
-                    if transfer == 0 { continue }
-                    let loose = min(transfer, sediment[i])
-                    sediment[i] -= loose
-                    soil[i] -= min(soil[i], transfer - loose)
-                    h[i] -= transfer
-                    h[target] += transfer
-                    sediment[target] += transfer
-                }
-            }
-        }
-        self.n = n
-        self.height = h
-        self.original = original
-        self.soil = soil
-        self.sediment = sediment
-        self.protected = mask
-        self.water = Drainage(h, size: n)
-        self.threshold = UInt32(max(4, Double(count) * p["catchment"] / 100))
-        self.relief = relief
+        return TerrainSurface(n: n, relief: relief, height: h, protected: mask)
     }
+}
 
-    init(rebuilding source: Landscape, heights: [UInt16], soil: [UInt16], sediment: [UInt16]) {
-        gridReference = source.gridReference
-        n = source.n
-        height = heights
-        original = source.original
-        self.soil = soil
-        self.sediment = sediment
-        protected = source.protected
-        water = Drainage(heights,size:n)
-        threshold = source.threshold
-        relief = source.relief
+struct TerrainSurface: Sendable {
+    let n: Int
+    let relief: Double
+    var height: [UInt16]
+    var protected: [Bool]
+
+    mutating func apply(_ brush: BrushLayer) throws {
+        try brush.apply(to: &height, mask: &protected, size: n, relief: relief)
     }
+}
 
-    var wetness: [UInt8] {
-        height.indices.map { i in
-            if water.level[i] > height[i] { return 255 }
-            return UInt8(min(255, UInt64(water.area[i]) * 255 / UInt64(threshold)))
-        }
+struct ErosionSettings: Equatable, Sendable {
+    let learned: Bool
+    let passes, rain, talus, power, deposition: Double
+    let thermalFactor, hydraulicFactor, bedrock, earth, sand: Double
+
+    init(_ p: Project, learned: Bool) {
+        self.learned = learned
+        passes = p["iterations"]
+        rain = p["rain"]
+        talus = p["talus"]
+        power = p["flowEnabled"] > 0.5 ? rain : 0
+        deposition = p["deposition"]
+        thermalFactor = p["thermalEnabled"] > 0.5 ? 0.18 : 0
+        hydraulicFactor = p["hydraulicEnabled"] > 0.5 ? p["pickup"] * p["transport"] : 0
+        bedrock = 1 - p["bedrockHardness"]
+        earth = 1 - p["soilHardness"]
+        sand = 1 - p["sandHardness"]
     }
 }

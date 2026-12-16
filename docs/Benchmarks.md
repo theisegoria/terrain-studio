@@ -2,6 +2,8 @@
 
 The CPU gate measures 20 water ticks over a 257 × 257 landscape with one millimetre of rain per tick, volume-balance discrepancy and a digest of the integer depth raster. A separate dry scatter pass records generation time and relative deviation from integrated density.
 
+The edit fixture appends a Smooth stroke over a Raise stroke at the same grid size. It reports `terrain.edit.incremental` and `terrain.edit.cold` in milliseconds through the final drainage pass. It checks heights, directions and accumulation against a fresh solve and records the height digest as `terrain.edit.height`.
+
 Run a Release build on the same Mac as previous runs. Each command appends to `.bench/history.jsonl` in the working directory. This directory is ignored by Git. Choose an empty destination directory name for the report.
 
 ```sh
@@ -13,6 +15,26 @@ mkdir -p build
 ```
 
 Open `index.html` or `index.md` in the result directory. Both work offline. The HTML trend covers at most the last 30 values in each group. To combine tools, supply multiple JSONL paths or project directories after `bench report`. Use `--out other.jsonl` on a measurement to choose another history. Existing histories are validated before appending. Avoid putting personal or unrelated data in a history file.
+
+## Editor refresh
+
+These timings cover the CPU work to produce a full preview, including mesh vertices, plan colours and metrics. They exclude the editor's 65 ms delay to combine rapid edits, Metal drawing and screen presentation. The reference was the same Release engine starting from the source each time.
+
+| Edit to the 2049 × 2049 River valley | Fresh median | Reusing earlier work |
+| --- | ---: | ---: |
+| Append a Lower stroke | 805.8 ms | 671.9 ms |
+| Change hydraulic pickup to 1.4 | 907.0 ms | 549.4 ms |
+| Show wetness | 899.3 ms | 14.6 ms |
+
+Apple M5, Xcode 27.3, seed 19, eight erosion passes, four initial strokes. Each row uses five pairs in alternating order. The test compares every vertex position, normal and colour, the plan map, profile curves, labels and metrics. All 15 pairs matched. The four starting brush patches occupied 5,685,120 bytes. Other work was running on the Mac, so compare paired results on your own machine before drawing performance conclusions.
+
+~~~sh
+TERRAIN_TIMING_2049=1 swift test -c release -j 4 --filter TerrainPreviewTests/fullResolutionRefresh
+~~~
+
+The normal test run uses a 129 × 129 grid for this comparison. A separate test writes a bundle from the incremental result after a protected stroke is disabled. It compares every file with a fresh export, including water and scatter data.
+
+From a source checkout, run `./script/check_editor_latency.sh` to exercise the native document and Undo Manager on a procedural 2049 × 2049 valley with history enabled. It applies and undoes three strokes, checks the restored map and profile and samples the main actor every 2 ms while the previews run. A synchronous edit, undo or scheduling gap of 100 ms or more fails this check. Run on an idle machine. This headless measurement excludes the window, SwiftUI layout and Metal presentation.
 
 ## Confirm a timing alert
 

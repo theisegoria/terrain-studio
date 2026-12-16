@@ -1,0 +1,299 @@
+import Foundation
+import Metal
+import Testing
+@testable import StudioKit
+
+private func brush(_ kind: BrushKind, strength: Double = 0.64) -> BrushLayer {
+    BrushLayer(kind: kind, path: [[0.31, 0.37], [0.49, 0.4], [0.59, 0.59]], radius: 0.095, strength: strength)
+}
+
+private func compareFields(_ project: Project, _ cache: inout TerrainPreviewCache, size: Int = 65) throws {
+    let (a, water) = try cache.prepare(project, size: size)
+    let b = try Landscape(project, size: size)
+    #expect(a.n == b.n && a.relief == b.relief && a.gridReference == b.gridReference)
+    #expect(a.original == b.original && a.protected == b.protected)
+    #expect(a.height == b.height && a.soil == b.soil && a.sediment == b.sediment)
+    #expect(a.water.level == b.water.level && a.water.direction == b.water.direction)
+    #expect(a.water.area == b.water.area && a.threshold == b.threshold)
+    if project["waterEnabled"] == 1 {
+        let cold = try TransientWater(b, project: project)
+        #expect(water?.depth == cold.depth && water?.ticks == cold.ticks && water?.total == cold.total)
+        #expect(water?.initial == cold.initial && water?.added == cold.added)
+    } else {
+        #expect(water == nil)
+    }
+}
+
+private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
+    a.metrics.elementsEqual(b.metrics, by: ==) && a.curves == b.curves && a.labels == b.labels
+        && a.mapColors == b.mapColors && a.mesh.vertices.elementsEqual(b.mesh.vertices) {
+            $0.position == $1.position && $0.normal == $1.normal && $0.color == $1.color
+        }
+}
+
+@Suite struct TerrainPreviewTests {
+    /// Repeat the same edit against an immutable baseline. Alternate call
+    /// order and keep the pixel-data comparisons outside the timed interval.
+    @Test func fullResolutionRefresh() throws {
+        let large = ProcessInfo.processInfo.environment["TERRAIN_TIMING_2049"] == "1"
+        var p = Project(), baseline = TerrainPreviewCache()
+        p["power"] = large ? 11 : 7
+        p.brushes = [brush(.raise), brush(.smooth), brush(.ramp), brush(.protect)]
+        _ = try Engine.preview(p, mode: 5, time: 0, cache: &baseline)
+        var stroke = p, pickup = p, overlay = p
+        stroke.brushes?.append(BrushLayer(kind: .lower, path: [[0.72, 0.8], [0.75, 0.83]], radius: 0.03, strength: 0.65))
+        pickup["pickup"] = 1.4
+        overlay["overlay.wet"] = 1
+
+        func timed(_ solve: () throws -> Preview) throws -> (Preview, Double) {
+            let t = DispatchTime.now().uptimeNanoseconds
+            let result = try solve()
+            return (result, Double(DispatchTime.now().uptimeNanoseconds - t) / 1_000_000)
+        }
+        for (edit, project) in [("stroke", stroke), ("pickup", pickup), ("overlay", overlay)] {
+            var coldMS = [Double](), warmMS = [Double]()
+            for pass in 0..<(large ? 5 : 1) {
+                var copy = baseline
+                func incremental() throws -> Preview { try Engine.preview(project, mode: 5, time: 0, cache: &copy) }
+                func cold() throws -> Preview { try Engine.preview(project, mode: 5, time: 0) }
+                let a, b: (Preview, Double)
+                if pass.isMultiple(of: 2) { a = try timed(incremental); b = try timed(cold) }
+                else { b = try timed(cold); a = try timed(incremental) }
+                #expect(sameFrame(a.0, b.0))
+                #expect(copy.reused.strokes == 4 && copy.reused.base)
+                #expect(copy.reused.landscape == (edit == "overlay"))
+                #expect(copy.reused.runoff == (edit == "pickup"))
+                warmMS.append(a.1)
+                coldMS.append(b.1)
+            }
+            if large {
+                print("Terrain 2049 \(edit) coldMS=\(coldMS) cachedMS=\(warmMS) patchBytes=\(baseline.patchBytes)")
+            }
+        }
+    }
+
+    @Test func cachedGroundAndPlacementProduceByteIdenticalExport() throws {
+        var p = Project(), cache = TerrainPreviewCache()
+        p["power"] = 7
+        p["waterEnabled"] = 1
+        p["waterTicks"] = 3
+        p["waterRain"] = 1
+        p.brushes = [brush(.raise), brush(.protect), brush(.smooth), brush(.ramp)]
+        p.scatterLayers = [ScatterLayer()]
+        _ = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+        p.brushes?[1].enabled = false
+        let (map, water) = try cache.prepare(p, size: 129)
+        let scatter = try cache.placement(map, water: water, layers: p.activeScatter)
+        #expect(cache.reused.strokes == 1 && cache.reused.restored == 3)
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let a = root.appendingPathComponent("Cached.terrain"), b = root.appendingPathComponent("Cold.terrain")
+        try TerrainWriter.write(map, to: a, transient: water, scatter: scatter)
+        try Engine.export(p, to: b)
+        let names = try files.subpathsOfDirectory(atPath: a.path).sorted()
+        #expect(try names == files.subpathsOfDirectory(atPath: b.path).sorted())
+        #expect(names.contains("water_depth.u16") && names.contains { $0.hasSuffix(".instances.f32") })
+        for name in names {
+            let url = a.appendingPathComponent(name)
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+            #expect(try Data(contentsOf: url) == Data(contentsOf: b.appendingPathComponent(name)), "\(name) differs")
+        }
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "Requires Metal for the editor's learned preview"))
+    func learnedAndPhysicalSolversDoNotShareOutputsAtTheSameResolution() throws {
+        var p = Project(), cache = TerrainPreviewCache()
+        p["power"] = 6
+        p.brushes = [brush(.raise)]
+        let physical = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+        let learned = try Engine.preview(p, mode: 4, time: 0, cache: &cache)
+        #expect(cache.reused.strokes == 1 && !cache.reused.landscape)
+        #expect(learned.metrics.first?.0 == "U-Net")
+        #expect(try sameFrame(learned, Engine.preview(p, mode: 4, time: 0)))
+        _ = try Engine.preview(p, mode: 4, time: 0, cache: &cache)
+        #expect(cache.reused.landscape)
+        let back = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+        #expect(cache.reused.runoff && !cache.reused.landscape)
+        #expect(sameFrame(physical, back))
+    }
+
+    @Test func overlappingEditsUndoAndReorderRestoreOnlyTheInvalidatedSuffix() throws {
+        var cache = TerrainPreviewCache(), p = Project()
+        p["plateau"] = 0.07
+        var stack = [BrushLayer]()
+        for kind in [BrushKind.raise, .ramp, .smooth, .protect, .lower, .flatten] {
+            stack.append(brush(kind))
+            p.brushes = stack
+            try compareFields(p, &cache)
+            #expect(cache.reused.base == (stack.count > 1))
+            #expect(cache.reused.strokes == stack.count - 1 && cache.reused.restored == 0)
+        }
+        let original = p
+        p.brushes?[3].enabled = false
+        try compareFields(p, &cache)
+        #expect(cache.reused.strokes == 3 && cache.reused.restored == 3)
+        p.brushes?.swapAt(1, 4)
+        try compareFields(p, &cache)
+        #expect(cache.reused.strokes == 1 && cache.reused.restored == 5)
+        p.brushes?[2].path = [[0, 0], [0, 1], [1, 1], [1, 0]]
+        try compareFields(p, &cache)
+        #expect(cache.reused.strokes == 2)
+        try compareFields(original, &cache)
+        p = original
+        p.brushes?.removeLast()
+        try compareFields(p, &cache)
+        #expect(cache.reused.strokes == 5 && cache.reused.restored == 1)
+        try compareFields(original, &cache)
+        #expect(cache.reused.strokes == 5 && cache.reused.restored == 0)
+        p.brushes = nil
+        try compareFields(p, &cache)
+        #expect(cache.reused.restored == 6 && cache.patchBytes == 0)
+    }
+
+    @Test func boundedPatchesFallBackToUnpaintedSourceAndThenResume() throws {
+        let budget = 2_200
+        var cache = TerrainPreviewCache(patchBudget: budget), p = Project()
+        p.brushes = (0..<16).map { brush($0.isMultiple(of: 2) ? .raise : .smooth, strength: 0.1) }
+        try compareFields(p, &cache)
+        #expect(cache.patchBytes > 0 && cache.patchBytes <= budget)
+        p.brushes?[15].strength = 0.2
+        try compareFields(p, &cache)
+        #expect(cache.reused.strokes == 15 && cache.reused.restored == 1)
+        p.brushes?[2].kind = .protect
+        try compareFields(p, &cache)
+        #expect(cache.reused.base && cache.reused.strokes == 0 && cache.reused.restored == 0)
+        #expect(cache.patchBytes <= budget)
+        p.brushes?.append(brush(.flatten))
+        try compareFields(p, &cache)
+        #expect(cache.reused.strokes == 16 && cache.patchBytes <= budget)
+    }
+
+    @Test func sourceChangesInvalidateTheBaseAndTheBrushJournal() throws {
+        var p = Project(), cache = TerrainPreviewCache()
+        p.brushes = [brush(.smooth), brush(.protect)]
+        try compareFields(p, &cache)
+        for (key, value) in ["seed": 161.0, "ridges": 1.2, "warp": 0.5, "featureScale": 1.5, "relief": 135.0, "plateau": 0.15] {
+            p[key] = value
+            try compareFields(p, &cache)
+            #expect(!cache.reused.base && cache.reused.strokes == 0)
+        }
+        p.sourceLandform = .islands
+        try compareFields(p, &cache)
+        #expect(!cache.reused.base)
+        try compareFields(p, &cache, size: 129)
+        #expect(!cache.reused.base)
+        var bytes = Data(repeating: 0, count: 2 * 65 * 65)
+        p = try Engine.importing(bytes, named: "input.u16", into: p)
+        try compareFields(p, &cache)
+        bytes[4] = 234
+        p.input = bytes
+        try compareFields(p, &cache)
+        #expect(!cache.reused.base)
+        p.gridReference = GridReference(eastingM: 1500, northingM: 5000, datumM: 25)
+        try compareFields(p, &cache)
+        #expect(cache.reused.landscape)
+        p.gridReference = nil
+        p.inputName = "input.r16"
+        try compareFields(p, &cache)
+        #expect(!cache.reused.base)
+    }
+
+    @Test func erosionDrainageAndRainHaveSeparateReuseBoundaries() throws {
+        var p = Project(), cache = TerrainPreviewCache()
+        p.brushes = [brush(.lower)]
+        p["waterEnabled"] = 1
+        p["waterTicks"] = 2
+        try compareFields(p, &cache)
+        for (key, value) in [("iterations", 3.0), ("talus", 0.3), ("rain", 2.2), ("transport", 0.5),
+                             ("pickup", 0.7), ("deposition", 0.3), ("bedrockHardness", 0.5),
+                             ("soilHardness", 0.8), ("sandHardness", 0.9), ("thermalEnabled", 0.0),
+                             ("flowEnabled", 0.0), ("hydraulicEnabled", 0.0)] {
+            p[key] = value
+            try compareFields(p, &cache)
+            #expect(cache.reused.strokes == 1 && cache.reused.runoff)
+            #expect(!cache.reused.landscape && !cache.reused.water)
+        }
+        for (key, value) in [("catchment", 0.15), ("waterTicks", 5.0), ("waterRain", 2.0)] {
+            p[key] = value
+            try compareFields(p, &cache)
+            #expect(cache.reused.landscape && !cache.reused.water)
+        }
+        p["overlay.wet"] = 1
+        try compareFields(p, &cache)
+        #expect(cache.reused.water && cache.reused.landscape)
+        p["waterEnabled"] = 0
+        try compareFields(p, &cache)
+        #expect(!cache.reused.water && cache.reused.landscape)
+    }
+
+    @Test func editorFramesMatchColdViewAcrossScatterAndVolumeChanges() throws {
+        var p = Project(), cache = TerrainPreviewCache()
+        p["power"] = 7
+        p.scatterLayers = [ScatterLayer()]
+        p["waterEnabled"] = 1
+        p["waterTicks"] = 1
+        func check(_ mode: Int = 5) throws {
+            let a = try Engine.preview(p, mode: mode, time: 0, cache: &cache)
+            let b = try Engine.preview(p, mode: mode, time: 0)
+            #expect(sameFrame(a, b))
+        }
+        try check()
+        p["overlay.flow"] = 0
+        p["overlay.strata"] = 1
+        try check()
+        #expect(cache.reused.water && cache.scatter.regenerated.isEmpty)
+        p.scatterLayers?[0].seed = 33
+        try check()
+        #expect(cache.reused.water && !cache.scatter.regenerated.isEmpty)
+        p.brushes = [brush(.protect)]
+        try check()
+        #expect(cache.reused.base && !cache.reused.landscape)
+        try check(0)
+        #expect(!cache.reused.base)
+        p["power"] = 6
+        p.volume = VolumeStack(cellM: 1, layers: [
+            VolumeLayer(operation: .add, shape: .sphere, material: 2, points: [[30, 40, 30]], radius: 3)
+        ])
+        let volume = try Engine.volumePreview(p, cache: &cache)
+        #expect(cache.reused.landscape)
+        #expect(try sameFrame(volume, Engine.volumePreview(p)))
+        try check()
+        #expect(cache.reused.landscape && !cache.reused.water)
+    }
+
+    @Test func failedAndCancelledJobsKeepLastCompleteGeneration() async throws {
+        var cache = TerrainPreviewCache(), p = Project()
+        p["power"] = 6
+        p.brushes = [brush(.raise)]
+        let before = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+        var bad = p
+        bad.brushes?.append(brush(.smooth))
+        bad.scatterLayers = [ScatterLayer(id: "bad id")]
+        #expect(throws: StudioError.self) { try Engine.preview(bad, mode: 5, time: 0, cache: &cache) }
+        bad = p
+        bad.brushes?[0].radius = 0
+        #expect(throws: StudioError.self) { try Engine.preview(bad, mode: 5, time: 0, cache: &cache) }
+        let original = cache
+        let cancelled = Task.detached { [p] in
+            var copy = original
+            withUnsafeCurrentTask { $0?.cancel() }
+            do { _ = try Engine.preview(p, mode: 5, time: 0, cache: &copy) }
+            catch is CancellationError { return true }
+            return false
+        }
+        #expect(try await cancelled.value)
+        var checkpoints = 0
+        #expect(throws: CancellationError.self) {
+            try Drainage([UInt16](repeating: 1, count: 257 * 257), size: 257) {
+                checkpoints += 1
+                if checkpoints == 4 { throw CancellationError() }
+            }
+        }
+        #expect(checkpoints == 4)
+        let after = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+        #expect(cache.reused.landscape && cache.reused.restored == 0)
+        #expect(sameFrame(after, before))
+    }
+}

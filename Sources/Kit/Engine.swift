@@ -101,18 +101,38 @@ public enum Engine {
         return try preview(project,mode:mode,time:time,scatterCache:&cache)
     }
 
-    /// Retain this cache in the window that owns the preview. Export always runs a fresh solve.
+    /// Standalone callers can reuse only the scatter tiles.
     public static func preview(_ project: Project, mode: Int, time: Double, scatterCache: inout ScatterPreviewCache) throws -> Preview {
         let model = mode == 4 && supportsNeuralPreview(project) ? try TerrainUNet.cached.get() : nil
         let size = (1 << Int(project["power"])) + 1
         let width = mode == 5 ? size : (model == nil ? 65 : min(257,size))
+        let map = try Landscape(project, size: width, model: model)
+        let transient = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
+        let scatter = try Scatter.update(map, water: transient, layers: project.activeScatter, cache: &scatterCache)
+        return try render(project, mode: mode, learned: model != nil, map: map, transient: transient, scatter: scatter)
+    }
+
+    /// Publish an entire generation or leave the previous one untouched.
+    public static func preview(_ project: Project, mode: Int, time: Double, cache: inout TerrainPreviewCache) throws -> Preview {
+        let learned = mode == 4 && supportsNeuralPreview(project)
+        let size = (1 << Int(project["power"])) + 1
+        let width = mode == 5 ? size : (learned ? min(257, size) : 65)
+        var next = cache
+        let (map, transient) = try next.prepare(project, size: width, learned: learned)
+        let scatter = try next.placement(map, water: transient, layers: project.activeScatter)
+        let frame = try render(project, mode: mode, learned: learned, map: map, transient: transient, scatter: scatter)
+        try Task.checkCancellation()
+        cache = next
+        return frame
+    }
+
+    private static func render(_ project: Project, mode: Int, learned: Bool, map: Landscape,
+                               transient: TransientWater?, scatter: [ScatterResult]) throws -> Preview {
+        let size = (1 << Int(project["power"])) + 1
         let showFlow = project.values["overlay.flow"] != 0
         let showProtection = project.values["overlay.protection"] != 0
         let paint = project.values["overlay.strata"] == 1 ? 2 : (project.values["overlay.wet"] == 1 ? 1 : mode)
-        let map = try Landscape(project, size: width, model: model)
-        let transient = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
-        let scatter = try Scatter.update(map,water:transient,layers:project.activeScatter,cache:&scatterCache)
-        let n = map.n, wet = map.wetness
+        let n = map.n
         var mesh = Mesh()
         typealias V = SIMD3<Float>
         func point(_ i: Int) -> V {
@@ -123,7 +143,7 @@ public enum Engine {
         }
         func color(_ i: Int) -> V {
             let h = Float(map.height[i]) / (Float(map.relief) * 100)
-            let moisture = Float(wet[i]) / 255
+            let moisture = Float(map.wetness(at: i)) / 255
             if showProtection && map.protected[i] { return V(0.84,0.58,0.14) }
             switch paint {
             case 1: return V(0.21, 0.23, 0.28) + V(-0.14, 0.51, 0.65) * moisture
@@ -194,14 +214,14 @@ public enum Engine {
         }
         let profile = (0..<n).map { ($0 * n) + n / 2 }
         var metrics: [(String, String)] = [
-            (mode == 5 ? "Full" : (model == nil ? "Preview" : "U-Net"), "\(width) × \(width)"), ("Export", "\(size)²"),
+            (mode == 5 ? "Full" : (learned ? "U-Net" : "Preview"), "\(n) × \(n)"), ("Export", "\(size)²"),
             ("Peak", String(format: "%.1f m", Double(map.height.max() ?? 0) / 100)),
             ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
         ]
         if let transient { metrics.append(("Water", "\(transient.total) L")) }
         if !scatter.isEmpty { metrics.append(("Instances", String(instanceCount))) }
         var preview = Preview(mesh: mesh, metrics: metrics, curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
-           labels: ["Start · m", model == nil ? "Eroded · m" : "Estimate · m"])
+           labels: ["Start · m", learned ? "Estimate · m" : "Eroded · m"])
         let mapStep = max(1,(n-1)/128), mapSize = (n-1)/mapStep + 1
         preview.mapColors = (0..<(mapSize*mapSize)).map { position in
             let i = ((position / mapSize) * n + position % mapSize) * mapStep

@@ -10,6 +10,11 @@ struct Drainage {
     let area: [UInt32]
 
     init(_ heights: [UInt16], size n: Int) {
+        self.init(heights, size: n, checkpoint: {})
+    }
+
+    init(_ heights: [UInt16], size n: Int, checkpoint: () throws -> Void) rethrows {
+        try checkpoint()
         let count = heights.count
         let offsets = (0..<8).map { Self.dx[$0] + n * Self.dz[$0] }
         var level = heights
@@ -37,6 +42,7 @@ struct Drainage {
         }
         for h in 0..<65536 {
             while heads[h] >= 0 {
+                if order.count.isMultiple(of: 16_384) { try checkpoint() }
                 let i = Int(heads[h])
                 heads[h] = next[i]
                 order.append(Int32(i))
@@ -52,7 +58,8 @@ struct Drainage {
             }
         }
         var area = [UInt32](repeating: 1, count: count)
-        for raw in order.reversed() {
+        for (offset, raw) in order.reversed().enumerated() {
+            if offset.isMultiple(of: 16_384) { try checkpoint() }
             let i = Int(raw)
             if directions[i] == 255 { continue }
             // A strictly downhill neighbour was popped earlier. On flats retain
