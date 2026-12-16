@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Stroke stopped at the edge. Release to apply or press Esc to cancel.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Stroke stopped at the edge. Release to apply or press Esc to cancel."}},"ja":{"stringUnit":{"state":"translated","value":"境界で描画を止めました。ボタンを離すと適用、Escキーでキャンセルします。"}}}},
+    "3D": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"3D"}},"ja":{"stringUnit":{"state":"translated","value":"3D"}}}},
+    "Map": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Map"}},"ja":{"stringUnit":{"state":"translated","value":"マップ"}}}},
+    "Paint on": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Paint on"}},"ja":{"stringUnit":{"state":"translated","value":"描画先"}}}},
+    "Orbit camera": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Orbit camera"}},"ja":{"stringUnit":{"state":"translated","value":"カメラを回転"}}}},
+    "Terrain surface, %@ tool": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Terrain surface, %@ tool"}},"ja":{"stringUnit":{"state":"translated","value":"地形の表面、%@ツール"}}}},
+    "Paint on the visible terrain. Option-drag to orbit, or use Apply at coordinates.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Paint on the visible terrain. Option-drag to orbit, or use Apply at coordinates."}},"ja":{"stringUnit":{"state":"translated","value":"表示中の地形に描画します。Optionキーを押しながらドラッグするとカメラが回転します。座標を指定して適用することもできます。"}}}},
+    "256 strokes. Remove a stroke to paint again.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"256 strokes. Remove a stroke to paint again."}},"ja":{"stringUnit":{"state":"translated","value":"ストロークが256本に達しました。描画を続けるには1本削除してください。"}}}},
+    "Drag to paint · Option-drag to orbit · Esc to cancel": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Drag to paint · Option-drag to orbit · Esc to cancel"}},"ja":{"stringUnit":{"state":"translated","value":"ドラッグで描画 · ⌥ドラッグで回転 · Escでキャンセル"}}}},
+    "Drag to paint · Option-drag to orbit": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Drag to paint · Option-drag to orbit"}},"ja":{"stringUnit":{"state":"translated","value":"ドラッグで描画 · ⌥ドラッグで回転"}}}},
+    "Could not create the brush texture.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not create the brush texture."}},"ja":{"stringUnit":{"state":"translated","value":"ブラシのテクスチャを作成できませんでした。"}}}},
     "Landforms…": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Landforms…"}},"ja":{"stringUnit":{"state":"needs_review","value":"地形を選択…"}}}},
     "Landform": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Landform"}},"ja":{"stringUnit":{"state":"needs_review","value":"地形タイプ"}}}},
     "Change landform": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Change landform"}},"ja":{"stringUnit":{"state":"needs_review","value":"地形タイプを変更"}}}},

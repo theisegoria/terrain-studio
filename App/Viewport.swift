@@ -2,16 +2,67 @@ import MetalKit
 import SwiftUI
 import StudioKit
 
-struct Camera: Equatable {
-    var yaw = Studio.yaw
-    var pitch = Studio.pitch
-    var zoom = 1.0
+typealias Camera = TerrainCamera
+
+struct BrushFootprint: Equatable {
+    let vertexCount: Int
+    let center: SIMD2<Double>?
+    let radius: Double
+    let path: [SIMD2<Double>]
+}
+
+/// Append just the new capsules of the in-progress stroke. The small mask is
+/// feedback only. Documents and exports use the original, unquantized path.
+private struct BrushTrail {
+    static let width = 512
+    var pixels = [UInt8](repeating:0,count:width*width)
+    var path: [SIMD2<Double>] = []
+    var radius = 0.0
+
+    mutating func update(_ brush: BrushFootprint, device: MTLDevice) -> MTLTexture? {
+        if brush.radius != radius || !brush.path.starts(with:path) {
+            self = BrushTrail()
+        }
+        radius = brush.radius
+        let size = Self.width
+        let r = radius*Double(size)
+        for p in brush.path.dropFirst(path.count) {
+            let start = (path.last ?? p)*Double(size)
+            let end = p*Double(size), d = end-start
+            let norm = max(1e-12,simd_length_squared(d))
+            let x0 = max(0,Int(floor(min(start.x,end.x)-r)))
+            let x1 = min(size,Int(ceil(max(start.x,end.x)+r)))
+            let y0 = max(0,Int(floor(min(start.y,end.y)-r)))
+            let y1 = min(size,Int(ceil(max(start.y,end.y)+r)))
+            for y in y0..<y1 {
+                for x in x0..<x1 {
+                    let v = SIMD2(Double(x)+0.5,Double(y)+0.5)-start
+                    let nearest = d*min(1,max(0,simd_dot(v,d)/norm))
+                    let weight = max(0,1-simd_length(v-nearest)/r)
+                    let i = y*size+x
+                    pixels[i] = max(pixels[i],UInt8(255*weight*weight*(3-2*weight)))
+                }
+            }
+            path.append(p)
+        }
+        // An earlier texture can still be in flight on the GPU.
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:size,height:size,mipmapped:false)
+        desc.storageMode = .shared
+        desc.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor:desc) else { return nil }
+        pixels.withUnsafeBytes { data in
+            texture.replace(region:MTLRegionMake2D(0,0,size,size),mipmapLevel:0,
+                            withBytes:data.baseAddress!,bytesPerRow:size)
+        }
+        return texture
+    }
 }
 
 struct Viewport: NSViewRepresentable {
     let mesh: Mesh
     let revision: Int
     let camera: Camera
+    var footprint: BrushFootprint? = nil
     let onError: @MainActor (String) -> Void
 
     func makeCoordinator() -> Renderer { Renderer() }
@@ -37,6 +88,7 @@ struct Viewport: NSViewRepresentable {
             renderer.revision = revision
         }
         renderer.camera = camera
+        renderer.updateBrush(footprint)
         view.needsDisplay = true
     }
 }
@@ -49,11 +101,36 @@ struct Viewport: NSViewRepresentable {
     private var vertices: MTLBuffer?
     private var depthState: MTLDepthStencilState?
     private var count = 0
+    private var footprint: BrushFootprint?
+    private var trail: BrushTrail?
+    private var trailTexture: MTLTexture?
+    private var blank: MTLTexture?
+
+    func updateBrush(_ value: BrushFootprint?) {
+        guard value != footprint else { return }
+        if let value, !value.path.isEmpty, let device = queue?.device {
+            if trail == nil { trail = BrushTrail() }
+            if value.path != footprint?.path || value.radius != footprint?.radius {
+                trailTexture = trail?.update(value,device:device)
+            }
+        } else {
+            trailTexture = nil
+            trail = nil
+        }
+        footprint = value
+    }
 
     func prepare(_ view: MTKView, multisample: Bool = true) throws {
         guard let gpu = MTLCreateSystemDefaultDevice(), let queue = gpu.makeCommandQueue(),
               let library = gpu.makeDefaultLibrary() else { throw StudioError("Metal is unavailable on this Mac.") }
         self.queue = queue
+        let empty = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.r8Unorm,width:1,height:1,mipmapped:false)
+        empty.storageMode = .shared
+        empty.usage = .shaderRead
+        guard let pixel = gpu.makeTexture(descriptor:empty) else { throw StudioError("Could not create the brush texture.") }
+        var zero: UInt8 = 0
+        pixel.replace(region:MTLRegionMake2D(0,0,1,1),mipmapLevel:0,withBytes:&zero,bytesPerRow:1)
+        blank = pixel
         view.device = gpu
         view.sampleCount = multisample && gpu.supportsTextureSampleCount(4) ? 4 : 1
         let desc = MTLRenderPipelineDescriptor()
@@ -95,6 +172,13 @@ struct Viewport: NSViewRepresentable {
             encoder.setDepthStencilState(depthState)
             encoder.setVertexBuffer(vertices, offset: 0, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+            let center = footprint?.center ?? SIMD2(repeating:-10)
+            var grid = SIMD2<Float>(Float(footprint?.vertexCount ?? 0), 1/TerrainPickingGrid.span)
+            var brush = SIMD4<Float>(Float(center.x),Float(center.y),Float(footprint?.radius ?? 0),
+                                     trailTexture == nil ? 0 : 1)
+            encoder.setVertexBytes(&grid,length:MemoryLayout<SIMD2<Float>>.stride,index:2)
+            encoder.setFragmentBytes(&brush,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
+            encoder.setFragmentTexture(trailTexture ?? blank,index:0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count)
         }
         encoder.endEncoding()

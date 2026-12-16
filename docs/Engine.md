@@ -72,9 +72,21 @@ Select a stage in the layer stack to edit its settings. The inspector separates 
 
 Select **Full** to solve the document grid in the background. A new edit supersedes an in-progress solve. Cancel returns to the preview. To limit GPU memory, the viewport samples a regular mesh of at most 257 points per side from the resulting full field. The bundle retains every original grid point. Export verifies raster lengths, JSON structure and total outlet accumulation before installing the completed directory.
 
-Choose **Brushes** (Shift-Command-B) for the top-down map, or use **Apply at coordinates** (Option-Command-P) for keyboard entry. A drag records one undoable layer. Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Flatten uses the start elevation. Ramp interpolates between the elevations at each end. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the eye, arrow and trash buttons to toggle, reorder or remove layers. Choose **View in 3D** to return to the orbit camera.
+### Paint on the terrain
+
+Choose **Brushes** (Shift-Command-B). Select **3D** for the surface or **Map** for a top-down view. Choose **Apply at coordinates…** (Option-Command-P) to enter precise start and end points, radius and strength. The upper-left corner of the map is (0, 0). The brush radius is a fraction of the map width.
+
+In **3D**, hold Option before pressing the mouse button to orbit. Each drag keeps the mode it started in, even if you change the modifier key. Point at the slope and check the white radius ring. Click to dab or drag to trace a stroke. The gold trail previews its footprint. Release to add one undoable layer. Esc cancels an active 3D stroke. To prevent accidental edits across a gap, the path stops when the pointer leaves the terrain or jumps across a depth discontinuity. Wait for the new surface before starting another stroke. Switch to **Orbit camera** (Shift-Command-B) to navigate without the brush.
+
+Picking follows the visible triangles of the current preview, including the water surface. A stroke on water edits the land beneath the selected point. Flow lines and scatter markers do not intercept the brush. The footprint follows map coordinates, so a brush near a ridge can reach over its crest. The trail shows the input area before protection, erosion and drainage. Cave interiors use the separate volume tools.
+
+Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Flatten uses the start elevation. Ramp interpolates between the elevations at each end. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the checkbox, arrows and trash buttons to toggle, reorder or remove layers.
 
 Strokes are stored as normalized points in the document, so changing the export grid replays the same path. Each layer stores up to 256 points. There are at most 256 layers. The map first evaluates base heights and an optional protected plateau, then the ordered brush layers, erosion and drainage. The solver preview uses a 65 × 65 grid. The U-Net view uses up to 257 × 257 samples. Exports run the full configured resolution of 2 raised to the grid exponent, plus one sample on each axis. Exponents 6–11 span 65–2049 samples.
+
+Run `swift test -c release --filter TerrainSurfaceTests` for an independent screen-space comparison. On a Mac with Metal, `./script/check_surface_brush.sh` also checks the depth attachment, temporary brush feedback, project round-trip and undo/redo. Set `TERRAIN_BRUSH_RESULTS` to a new folder to retain three PNGs.
+
+The same script hosts the brush in a hidden window. It delivers synthetic AppKit mouse events directly to the view under the pointer and Escape to the first responder. It checks hover, a drag with a changing Option key, release, cancellation, busy and replaced previews, orbiting, sky clicks, undo/redo and a single dab. These checks do not measure physical input, window-server routing or display latency.
 
 ### Incremental previews
 

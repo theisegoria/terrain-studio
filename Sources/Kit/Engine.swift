@@ -139,7 +139,7 @@ public enum Engine {
             let x = Float(i % n) / Float(n - 1), z = Float(i / n) / Float(n - 1)
             let surface = transient.map { Float(map.height[i]) + Float($0.depth[i]) / 10 } ?? Float(map.water.level[i])
             let h = surface / (Float(map.relief) * 100)
-            return V((x - 0.5) * 2.15, h * 0.98 - 0.35, (z - 0.5) * 2.15)
+            return V((x - 0.5) * TerrainPickingGrid.span, h * 0.98 - 0.35, (z - 0.5) * TerrainPickingGrid.span)
         }
         func color(_ i: Int) -> V {
             let h = Float(map.height[i]) / (Float(map.relief) * 100)
@@ -176,12 +176,15 @@ public enum Engine {
         }
         let increment = max(1,(n - 1) / 192)
         let step = 1 << (Int.bitWidth - 1 - increment.leadingZeroBitCount)
-        for z in stride(from:0,to:n-1,by:step) {
+        let surface = TerrainPickingGrid(cells:(n-1)/step) { x,z in point((z*n+x)*step) }
+        let row = surface.cells + 1
+        let points = surface.points
+        for z in 0..<surface.cells {
             try Task.checkCancellation()
-            for x in stride(from:0,to:n-1,by:step) {
-                let i = z * n + x, c = color(i)
-                mesh.triangle(point(i), point(i + n * step), point(i + step), c)
-                mesh.triangle(point(i + step), point(i + n * step), point(i + n * step + step), c)
+            for x in 0..<surface.cells {
+                let i = z * row + x, c = color((z*n+x)*step)
+                mesh.triangle(points[i], points[i+row], points[i+1], c)
+                mesh.triangle(points[i+1], points[i+row], points[i+row+1], c)
             }
         }
         if showFlow {
@@ -222,6 +225,7 @@ public enum Engine {
         if !scatter.isEmpty { metrics.append(("Instances", String(instanceCount))) }
         var preview = Preview(mesh: mesh, metrics: metrics, curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
            labels: ["Start · m", learned ? "Estimate · m" : "Eroded · m"])
+        preview.surface = surface
         let mapStep = max(1,(n-1)/128), mapSize = (n-1)/mapStep + 1
         preview.mapColors = (0..<(mapSize*mapSize)).map { position in
             let i = ((position / mapSize) * n + position % mapSize) * mapStep

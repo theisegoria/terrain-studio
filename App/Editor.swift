@@ -23,6 +23,7 @@ struct Editor: View {
         return full ? 5 : (learned && Engine.supportsNeuralPreview(document.project) ? 4 : 0)
     }
     @State private var preview: StudioKit.Preview?
+    @State private var displayed: Request?
     @State private var previewCache = TerrainPreviewCache()
     @State private var revision = 0
     @State private var time = 0.25
@@ -30,6 +31,8 @@ struct Editor: View {
     @State private var camera = Camera()
     @State private var dragStart: Camera?
     @State private var painting = false
+    @SceneStorage("terrain.paintOnSurface") private var paintOnSurface = true
+    private var atStrokeLimit: Bool { (document.project.brushes?.count ?? 0) >= 256 }
     @State private var brush = BrushKind.raise
     @State private var radius = 0.055
     @State private var strength = 0.45
@@ -127,8 +130,9 @@ struct Editor: View {
     private var terrainWorkspace: some View {
         VStack(spacing:0) {
             toolbarRow
-            if painting, let preview {
+            if painting, !paintOnSurface, let preview {
                 TerrainPad(document:document, colors:preview.mapColors, brush:brush, radius:radius, strength:strength)
+                    .disabled(atStrokeLimit)
             } else {
                 stage.clipShape(RoundedRectangle(cornerRadius:Theme.Radius.viewportPanel)).padding(Theme.Spacing.content)
             }
@@ -145,10 +149,11 @@ struct Editor: View {
 
     private var toolbarRow: some View {
         HStack(spacing:8) {
-            Button(LocalizedStringKey(painting ? "View in 3D" : "Brushes"),systemImage:painting ? "cube" : "paintbrush") {
+            Button(LocalizedStringKey(painting ? "Orbit camera" : "Brushes"),systemImage:painting ? "rotate.3d" : "paintbrush") {
                 painting.toggle()
                 selected = painting ? .strokes : .hydraulic
             }.labelStyle(.iconOnly).keyboardShortcut("b",modifiers:[.command,.shift])
+                .help(LocalizedStringKey(painting ? "Orbit camera" : "Brushes"))
             if selected == .volume {
                 Label("Caves and overhangs",systemImage:"cube.transparent")
                 Spacer()
@@ -157,24 +162,41 @@ struct Editor: View {
                     Text("Volume surface").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(!hasVolume)
             } else {
-            Picker("Brush",selection:Binding(get:{brush},set:{kind in
-                brush = kind; painting = true; selected = .strokes; inspector = true
-            })) {
-                ForEach(BrushKind.allCases,id:\.self) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
-            }.pickerStyle(.segmented).labelsHidden()
-            Spacer(minLength:0)
-            Picker("Simulation",selection:$full) {
-                Text("Preview").tag(false)
-                Text("Full").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                if painting {
+                    Picker("Paint on",selection:$paintOnSurface) {
+                        Text("3D").tag(true)
+                        Text("Map").tag(false)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                ViewThatFits(in:.horizontal) {
+                    brushPicker.pickerStyle(.segmented).fixedSize()
+                    brushPicker.pickerStyle(.menu)
+                }
+                Spacer(minLength:0)
+                Picker("Simulation",selection:$full) {
+                    Text("Preview").tag(false)
+                    Text("Full").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
         }.padding(.horizontal,10).padding(.vertical,6).controlSize(.small)
+    }
+
+    private var brushPicker: some View {
+        Picker("Brush",selection:Binding(get:{brush},set:{kind in
+            brush = kind; painting = true; selected = .strokes; inspector = true
+        })) {
+            ForEach(BrushKind.allCases,id:\.self) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
+        }.labelsHidden()
     }
 
     private var stage: some View {
         ZStack {
             Theme.viewportBackground
-            if let preview {
+            if painting, paintOnSurface, let preview, let surface = preview.surface {
+                SurfacePad(document:document,preview:preview,grid:surface,revision:revision,
+                           ready:!busy && !atStrokeLimit && rendererFailure == nil && displayed == request,
+                           camera:$camera,brush:brush,radius:radius,strength:strength) { rendererFailure = $0 }
+            } else if let preview {
                 Viewport(mesh: preview.mesh, revision: revision, camera: camera) { rendererFailure = $0 }
                     .accessibilityLabel(document.project.name + ", " + NSLocalizedString(mode == 6 ? title : Engine.modes[mode],comment:"Display mode"))
                     .accessibilityValue(preview.metrics.map { NSLocalizedString($0.0,comment:"Terrain metric") + " " + $0.1 }.joined(separator:", ") + ", " + NSLocalizedString(title,comment:"Simulation mode"))
@@ -247,6 +269,14 @@ struct Editor: View {
                     volumeStats(preview,limit:3)
                     volumeStats(preview,limit:1)
                 }
+            } else if painting && atStrokeLimit {
+                Text("256 strokes. Remove a stroke to paint again.")
+            } else if painting && paintOnSurface {
+                ViewThatFits(in:.horizontal) {
+                    Text("Drag to paint · Option-drag to orbit · Esc to cancel")
+                    Text("Drag to paint · Option-drag to orbit")
+                    Text("Drag to add a stroke")
+                }.foregroundStyle(.secondary)
             } else if let preview, preview.metrics.count >= 4 {
                 ForEach(Array(preview.metrics.dropFirst(4)),id:\.0) { item in
                     HStack(spacing: 4) { Text(LocalizedStringKey(item.0)); Text(verbatim: item.1) }
@@ -254,8 +284,8 @@ struct Editor: View {
                 Text(String(format:NSLocalizedString("Peak %@  ·  %@ river reaches",comment:"Elevation and river count"),preview.metrics[2].1,preview.metrics[3].1))
             }
             Spacer()
-            if painting {
-                Text("Drag to add a stroke").foregroundStyle(.secondary)
+            if painting && !paintOnSurface {
+                if !atStrokeLimit { Text("Drag to add a stroke").foregroundStyle(.secondary) }
             } else {
                 Image(systemName:"magnifyingglass")
                 Slider(value:$camera.zoom,in:0.35...3) { Text("Zoom") }.frame(width:100)
@@ -288,6 +318,7 @@ struct Editor: View {
             try Task.checkCancellation()
             previewCache = next
             preview = result
+            displayed = input
             revision += 1
             failure = nil
         } catch {
@@ -392,12 +423,7 @@ private struct TerrainPad: View {
     }
 
     private func add(_ points: [SIMD2<Double>]) {
-        var project = document.project
-        var layers = project.brushes ?? []
-        guard layers.count < 256 else { return }
-        layers.append(BrushLayer(kind:brush,path:points,radius:radius,strength:strength))
-        project.brushes = layers
-        document.change(project,undo:undo,name:NSLocalizedString(brush.rawValue,comment:"Brush undo action"))
+        document.addBrush(BrushLayer(kind:brush,path:points,radius:radius,strength:strength),undo:undo)
     }
 }
 
@@ -433,12 +459,10 @@ private struct CoordinateBrush: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Apply") {
-                    var next = document.project
                     var points = [SIMD2(x,z)]
                     if brush == .ramp { points.append(SIMD2(endX,endZ)) }
                     let layer = BrushLayer(kind:brush,path:points,radius:radius,strength:strength)
-                    next.brushes = (next.brushes ?? []) + [layer]
-                    document.change(next,undo:undo,name:NSLocalizedString(brush.rawValue,comment:"Brush undo action"))
+                    document.addBrush(layer,undo:undo)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

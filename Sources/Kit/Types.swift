@@ -145,6 +145,7 @@ public struct Mesh: Sendable {
 
 public struct Preview: Sendable {
     public var mapColors: [SIMD3<Float>] = []
+    public internal(set) var surface: TerrainPickingGrid?
     public let mesh: Mesh
     public let metrics: [(String,String)]
     public let curves: [[Float]]
