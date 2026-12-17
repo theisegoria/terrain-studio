@@ -41,7 +41,7 @@ build_volume_probe() {
     xcrun --sdk macosx metal -o "$work/default.metallib" App/Scene.metal
     cat App/Viewport.swift Tests/Runtime/VolumePreview.swift > "$work/TestRenderer.swift"
     xcrun --sdk macosx swiftc -O -j 3 -target arm64-apple-macosx27.0 -swift-version 6 -parse-as-library \
-        -I Runtime -I "$products" -L "$products" -lStudioKit -lCompanionFormat -lc++ -lz \
+        -I Runtime -I "$products" "$products/StudioKit.o" "$products/CompanionFormat.o" -lc++ -lz \
         -o "$work/probe" "$work/TestRenderer.swift"
 }
 build_volume_probe 2>&1 | tee "$run/build.log"

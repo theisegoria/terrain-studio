@@ -72,6 +72,24 @@ Select a stage in the layer stack to edit its settings. The inspector separates 
 
 Select **Full** to solve the document grid in the background. A new edit supersedes an in-progress solve. Cancel returns to the preview. To limit GPU memory, the viewport samples a regular mesh of at most 257 points per side from the resulting full field. The bundle retains every original grid point. Export verifies raster lengths, JSON structure and total outlet accumulation before installing the completed directory.
 
+### Shaded relief
+
+Open **Overlays** in the inspector and enable **Shaded relief** (Shift-Command-R). Start with the [caldera](../Examples/Landforms/Caldera.terrainproject) in **Full** and orbit the shore. Toggle shading to compare the same terrain from the same camera. In **3D** brush mode, the white footprint stays on the same surface in both views. The setting starts off and belongs to the window. It leaves the saved project and export unchanged.
+
+The light comes from the north-west of the map and stays fixed as the camera turns. The preview blends soil, grass, rock and snow colours using height, slope and wetness. The colour variation stays attached to the ground and fades below pixel size. It adds no ridges or other collision geometry. The terrain mesh, water surface, picking grid and brush coordinates all come from the current simulation.
+
+**Flow**, **Protected regions** and the plant and rock markers retain their diagnostic colours. **Wetness** and **Strata** take precedence until you switch them off. The top-down map, traversal analysis and cave surface use their usual views.
+
+#### Water at the bank
+
+Thin films darken the ground. Deeper water shifts from teal to blue. Each visible triangle uses its own wet vertices to find where the water meets the bank. For example, a lake 30 cm deep next to a bank that rises 1 m ends 30% of the way up that edge. Two pools can meet the same dry corner at different levels. Each edge uses its own pool. On a downhill spill the water tapers to zero at the dry endpoint.
+
+Ground heights and static reservoir depths remain in integer centimetres. Transient water stays in integer millimetres. The two measurements travel separately to Metal, which converts them to millimetres before adding them. This preserves the full range, including 65,535 mm of water above 65,535 cm of ground. The resulting surface height is 720,885 mm.
+
+The displayed shoreline is an interpolation over the visible mesh. The visible grid can be coarser than the export, so narrow channels can fall between samples. Use the water tools or exported depth grid for measurements. Shading needs no external texture assets. Its two optional textures use 16 bytes per visible grid point, up to 1,056,784 bytes before device alignment. If either allocation fails the renderer draws the standard view.
+
+Run `swift test -c release --filter TerrainReliefTests` to check grid sampling, water units, edge normals and unchanged geometry. On a Mac with Metal, `TERRAIN_BRUSH_RESULTS="$PWD/build/ReliefExamples" ./script/check_surface_brush.sh` writes matched images to a new folder. The check compares colour and depth, omits each optional texture in turn and runs the same Metal shoreline function on the edges of the sample landscapes, including unequal pools.
+
 ### Paint on the terrain
 
 Choose **Brushes** (Shift-Command-B). Select **3D** for the surface or **Map** for a top-down view. Choose **Apply at coordinates…** (Option-Command-P) to enter precise start and end points, radius and strength. The upper-left corner of the map is (0, 0). The brush radius is a fraction of the map width.

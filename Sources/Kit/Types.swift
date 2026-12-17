@@ -90,6 +90,7 @@ public struct Vertex: Sendable {
 
 public struct Mesh: Sendable {
     public private(set) var vertices: [Vertex] = []
+    public internal(set) var relief: TerrainRelief?
     public init() {}
     public mutating func triangle(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ color: SIMD3<Float>) {
         let n = simd_cross(b-a, c-a)

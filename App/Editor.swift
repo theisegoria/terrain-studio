@@ -53,6 +53,7 @@ struct Editor: View {
         project.values["overlay.wet"] = overlays.wet ? 1 : 0
         project.values["overlay.strata"] = overlays.strata ? 1 : 0
         project.values["overlay.protection"] = overlays.protection ? 1 : 0
+        project.values["overlay.relief"] = overlays.relief && selected != .volume ? 1 : 0
         return Request(project:project,mode:mode,time:time)
     }
     private var grid: Int { (1 << Int(document.project["power"])) + 1 }

@@ -177,6 +177,9 @@ public enum Engine {
         let increment = max(1,(n - 1) / 192)
         let step = 1 << (Int.bitWidth - 1 - increment.leadingZeroBitCount)
         let surface = TerrainPickingGrid(cells:(n-1)/step) { x,z in point((z*n+x)*step) }
+        if project.values["overlay.relief"] == 1, ![1,2,3].contains(paint) {
+            mesh.relief = try TerrainRelief(surface,map:map,water:transient,protection:showProtection)
+        }
         let row = surface.cells + 1
         let points = surface.points
         for z in 0..<surface.cells {

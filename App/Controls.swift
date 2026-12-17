@@ -103,6 +103,7 @@ struct TerrainLayers: View {
 
 struct OverlayOptions: Equatable {
     var flow = true, wet = false, strata = false, protection = true
+    var relief = false
 }
 
 struct PlacementSummary: Equatable {
@@ -213,6 +214,13 @@ struct Controls: View {
                     parameters(["bedrockHardness","soilHardness","sandHardness"])
                 }
                 header("Overlays")
+                Toggle("Shaded relief",isOn:$overlays.relief)
+                    .keyboardShortcut("r",modifiers:[.command,.shift])
+                    .help("Shade the 3D terrain using slope, height, moisture and water depth. Wetness and Strata take precedence.")
+                if overlays.relief && (overlays.wet || overlays.strata) {
+                    Text("Shaded relief resumes when Wetness and Strata are off.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Flow",isOn:$overlays.flow)
                 Toggle("Wetness",isOn:$overlays.wet)
                 Toggle("Strata",isOn:$overlays.strata)

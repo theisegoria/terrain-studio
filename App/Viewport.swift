@@ -98,6 +98,13 @@ struct Viewport: NSViewRepresentable {
     var revision = -1
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
+    private var reliefPipeline: MTLRenderPipelineState?
+    private struct ReliefTextures {
+        let light, material: MTLTexture
+        let count: Int
+        let groundScale, depthUnit: Float
+    }
+    private var relief: ReliefTextures?
     private var vertices: MTLBuffer?
     private var depthState: MTLDepthStencilState?
     private var count = 0
@@ -140,6 +147,10 @@ struct Viewport: NSViewRepresentable {
         desc.depthAttachmentPixelFormat = view.depthStencilPixelFormat
         desc.rasterSampleCount = view.sampleCount
         pipeline = try gpu.makeRenderPipelineState(descriptor: desc)
+        if let fragment = library.makeFunction(name:"reliefFragment") {
+            desc.fragmentFunction = fragment
+            reliefPipeline = try? gpu.makeRenderPipelineState(descriptor:desc)
+        }
         let z = MTLDepthStencilDescriptor()
         z.depthCompareFunction = .less
         z.isDepthWriteEnabled = true
@@ -153,6 +164,30 @@ struct Viewport: NSViewRepresentable {
             guard let base = bytes.baseAddress, bytes.count > 0 else { return nil }
             return view.device?.makeBuffer(bytes: base, length: bytes.count, options: .storageModeShared)
         }
+        uploadRelief(mesh.relief) { view.device?.makeTexture(descriptor:$0) }
+    }
+
+    // Failure of either optional allocation must also discard any textures
+    // belonging to the last generation. The original mesh remains drawable.
+    private func uploadRelief(_ field: TerrainRelief?, allocate: (MTLTextureDescriptor) -> MTLTexture?) {
+        relief = nil
+        guard reliefPipeline != nil, let field,field.vertexCount <= count else { return }
+        let side = field.side
+        func make<T>(_ format: MTLPixelFormat, _ values: [SIMD4<T>]) -> MTLTexture? {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:format,width:side,height:side,mipmapped:false)
+            desc.storageMode = .shared
+            desc.usage = .shaderRead
+            guard let texture = allocate(desc), values.count == side*side else { return nil }
+            values.withUnsafeBytes { bytes in
+                texture.replace(region:MTLRegionMake2D(0,0,side,side),mipmapLevel:0,
+                                withBytes:bytes.baseAddress!,bytesPerRow:side*MemoryLayout<SIMD4<T>>.stride)
+            }
+            return texture
+        }
+        guard let light = make(.rgba16Float,field.normalLight),
+              let material = make(.rgba16Uint,field.material) else { return }
+        relief = ReliefTextures(light:light,material:material,count:field.vertexCount,
+                                groundScale:field.groundScale,depthUnit:field.millimetresPerDepthUnit)
     }
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { view.needsDisplay = true }
     func draw(in view: MTKView) {
@@ -168,7 +203,6 @@ struct Viewport: NSViewRepresentable {
     private func encode(_ encoder: MTLRenderCommandEncoder, aspect: Float) {
         if let vertices, let pipeline, count > 0 {
             var uniforms = SIMD4<Float>(Float(camera.yaw), Float(camera.pitch), Float(camera.zoom), aspect)
-            encoder.setRenderPipelineState(pipeline)
             encoder.setDepthStencilState(depthState)
             encoder.setVertexBuffer(vertices, offset: 0, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
@@ -179,7 +213,22 @@ struct Viewport: NSViewRepresentable {
             encoder.setVertexBytes(&grid,length:MemoryLayout<SIMD2<Float>>.stride,index:2)
             encoder.setFragmentBytes(&brush,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
             encoder.setFragmentTexture(trailTexture ?? blank,index:0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count)
+            var start = 0
+            if let relief,let reliefPipeline {
+                var units = SIMD3<Float>(sin(uniforms.y),relief.groundScale,relief.depthUnit)
+                encoder.setRenderPipelineState(reliefPipeline)
+                encoder.setFragmentTexture(relief.light,index:1)
+                encoder.setFragmentTexture(relief.material,index:2)
+                encoder.setFragmentBytes(&units,length:MemoryLayout<SIMD3<Float>>.stride,index:1)
+                encoder.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:relief.count)
+                start = relief.count
+            }
+            // River lines, scatter markers and the diagnostic views always
+            // use their original colours, normals and draw order.
+            if start < count {
+                encoder.setRenderPipelineState(pipeline)
+                encoder.drawPrimitives(type:.triangle,vertexStart:start,vertexCount:count-start)
+            }
         }
         encoder.endEncoding()
     }

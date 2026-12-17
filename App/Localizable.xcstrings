@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Shaded relief": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaded relief"}},"ja":{"stringUnit":{"state":"needs_review","value":"陰影付き地形"}}}},
+    "Shade the 3D terrain using slope, height, moisture and water depth. Wetness and Strata take precedence.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shade the 3D terrain using slope, height, moisture and water depth. Wetness and Strata take precedence."}},"ja":{"stringUnit":{"state":"needs_review","value":"傾斜、高さ、湿り具合、水深に応じて3D地形に陰影をつけます。「湿り具合」と「地層」の表示が優先されます。"}}}},
+    "Shaded relief resumes when Wetness and Strata are off.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaded relief resumes when Wetness and Strata are off."}},"ja":{"stringUnit":{"state":"needs_review","value":"「湿り具合」と「地層」をオフにすると地形の陰影表示に戻ります。"}}}},
     "Stroke stopped at the edge. Release to apply or press Esc to cancel.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Stroke stopped at the edge. Release to apply or press Esc to cancel."}},"ja":{"stringUnit":{"state":"translated","value":"境界で描画を止めました。ボタンを離すと適用、Escキーでキャンセルします。"}}}},
     "3D": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"3D"}},"ja":{"stringUnit":{"state":"translated","value":"3D"}}}},
     "Map": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Map"}},"ja":{"stringUnit":{"state":"translated","value":"マップ"}}}},
