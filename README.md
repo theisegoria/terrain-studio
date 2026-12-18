@@ -14,7 +14,7 @@ Choose **Landforms…** (⌥⌘G) to compare all five shapes with the same seed 
 
 In **fBm base**, adjust the [feature scale and domain warp](docs/Engine.md#procedural-landforms). Adjust relief and erosion passes, then switch to the flow view. Change the grid exponent to export a larger map.
 
-Open the [caldera](Examples/Landforms/Caldera.terrainproject), choose **Full** and turn on **Overlays → Shaded relief** (⇧⌘R). Orbit the rim and follow the lake edge. Turn off **Flow** for a clearer view of the banks. The [shading guide](docs/Engine.md#shaded-relief) explains which details come from the simulation and which belong to the preview.
+Open the [caldera](Examples/Landforms/Caldera.terrainproject), choose **Full** and turn on **Overlays → Shaded relief** (⇧⌘R). Orbit the rim and turn off **Flow** for a clearer view. Enable **Inspect water depth** (⇧⌘D) and move the pointer across the shore to compare the [estimated water depth and nearest grid sample](docs/Engine.md#water-at-the-bank).
 
 Press **⇧⌘B** and choose **Raise**. In **3D**, Option-drag to turn the hill towards you. Drag on the slope to [paint a ridge](docs/Engine.md#paint-on-the-terrain). The white outline follows the terrain. Release to apply the stroke or press Esc to cancel. Switch to **Map** for an overhead view or press **⌥⌘P** for precise coordinates.
 

@@ -13,6 +13,50 @@ public struct TerrainRelief: Sendable {
     public let groundScale: Float
     public let millimetresPerDepthUnit: Float
 
+    /// An estimate across a visible triangle and a separate, unmodified
+    /// depth at the nearest visible vertex. Both depths are in millimetres.
+    public struct Reading: Equatable, Sendable {
+        public let depthMM: Double
+        public let nearestDepthMM: Int
+        /// Coordinates on this preview's visible grid, including the last row and column.
+        public let nearestVertex: SIMD2<Int>
+    }
+
+    /// Uses the same b–c diagonal as the rasterizer. The grid may have
+    /// fewer points than the solver, so the nearest sample is kept distinct
+    /// from the interpolated depth and from full-resolution export data.
+    public func reading(at point: SIMD2<Double>) -> Reading? {
+        guard (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
+        let p = point * Double(side-1)
+        let x = min(Int(p.x),side-2), z = min(Int(p.y),side-2)
+        let u = p.x-Double(x), v = p.y-Double(z)
+        let i = z*side+x
+        let unit = Double(millimetresPerDepthUnit)
+        let diagonal = u+v
+        let second = diagonal > 1
+        let a = material[second ? i+side+1 : i], b = material[i+1], c = material[i+side]
+        let weights = second ? SIMD3(diagonal-1,1-v,1-u) : SIMD3(1-diagonal,u,v)
+        let ground = SIMD3(Double(a.x),Double(b.x),Double(c.x)) * 10
+        let depth = SIMD3(Double(a.z),Double(b.z),Double(c.z)) * unit
+        var wet = 0.0, level = 0.0
+        for j in 0..<3 where depth[j] > 0 {
+            wet += weights[j]
+            level += weights[j] * (ground[j] + depth[j])
+        }
+        var amount = simd_dot(weights,depth)
+        if wet > 0 {
+            // Only a bank rising above the local pool cuts the interpolated
+            // column short. At a downhill spill the column tapers to zero.
+            let surface = level / wet
+            for j in 0..<3 where depth[j] == 0 {
+                amount -= weights[j] * max(0,ground[j]-surface)
+            }
+        }
+        let nearest = SIMD2(Int(p.x.rounded()),Int(p.y.rounded()))
+        let column = material[nearest.y*side+nearest.x]
+        return Reading(depthMM:max(0,amount),nearestDepthMM:Int(column.z) * Int(unit),nearestVertex:nearest)
+    }
+
     init(_ grid: TerrainPickingGrid, map: Landscape, water: TransientWater?, protection: Bool) throws {
         let cells = grid.cells, side = cells+1, stride = (map.n-1)/cells
         let spacing = TerrainPickingGrid.span / Float(cells)

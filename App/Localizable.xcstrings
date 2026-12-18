@@ -1,6 +1,15 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Inspect water depth": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Inspect water depth"}},"ja":{"stringUnit":{"state":"translated","value":"水深を調べる"}}}},
+    "Compare the estimated depth under the pointer with the nearest visible grid sample.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Compare the estimated depth under the pointer with the nearest visible grid sample."}},"ja":{"stringUnit":{"state":"translated","value":"ポインタ位置の推定水深と、表示グリッドの最も近い点の水深を比較します。"}}}},
+    "Move over the terrain or orbit to inspect the centre. Depths use the visible grid.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Move over the terrain or orbit to inspect the centre. Depths use the visible grid."}},"ja":{"stringUnit":{"state":"translated","value":"地形にポインタを合わせるか、カメラを回して中央の水深を確認します。表示グリッドを使用します。"}}}},
+    "Shallow water": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shallow water"}},"ja":{"stringUnit":{"state":"translated","value":"浅瀬"}}}},
+    "Deep water": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Deep water"}},"ja":{"stringUnit":{"state":"translated","value":"深い水域"}}}},
+    "Centre depth": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Centre depth"}},"ja":{"stringUnit":{"state":"translated","value":"中央の水深"}}}},
+    "Pointer depth": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Pointer depth"}},"ja":{"stringUnit":{"state":"translated","value":"ポインタ位置の水深"}}}},
+    "Nearest sample": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Nearest sample"}},"ja":{"stringUnit":{"state":"translated","value":"最寄りの点の水深"}}}},
+    "Visible grid": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Visible grid"}},"ja":{"stringUnit":{"state":"translated","value":"表示グリッド"}}}},
     "Shaded relief": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaded relief"}},"ja":{"stringUnit":{"state":"needs_review","value":"陰影付き地形"}}}},
     "Shade the 3D terrain using slope, height, moisture and water depth. Wetness and Strata take precedence.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shade the 3D terrain using slope, height, moisture and water depth. Wetness and Strata take precedence."}},"ja":{"stringUnit":{"state":"needs_review","value":"傾斜、高さ、湿り具合、水深に応じて3D地形に陰影をつけます。「湿り具合」と「地層」の表示が優先されます。"}}}},
     "Shaded relief resumes when Wetness and Strata are off.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaded relief resumes when Wetness and Strata are off."}},"ja":{"stringUnit":{"state":"needs_review","value":"「湿り具合」と「地層」をオフにすると地形の陰影表示に戻ります。"}}}},

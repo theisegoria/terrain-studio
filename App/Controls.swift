@@ -103,7 +103,7 @@ struct TerrainLayers: View {
 
 struct OverlayOptions: Equatable {
     var flow = true, wet = false, strata = false, protection = true
-    var relief = false
+    var relief = false, inspectDepth = false
 }
 
 struct PlacementSummary: Equatable {
@@ -220,6 +220,14 @@ struct Controls: View {
                 if overlays.relief && (overlays.wet || overlays.strata) {
                     Text("Shaded relief resumes when Wetness and Strata are off.")
                         .font(.caption).foregroundStyle(.secondary)
+                } else if overlays.relief && !painting {
+                    Toggle("Inspect water depth",isOn:$overlays.inspectDepth)
+                        .keyboardShortcut("d",modifiers:[.command,.shift])
+                        .help("Compare the estimated depth under the pointer with the nearest visible grid sample.")
+                    if overlays.inspectDepth {
+                        Text("Move over the terrain or orbit to inspect the centre. Depths use the visible grid.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Toggle("Flow",isOn:$overlays.flow)
                 Toggle("Wetness",isOn:$overlays.wet)

@@ -19,6 +19,7 @@ extension Renderer {
             try requireBrush((relief != nil) == (output.mesh.relief != nil),"Missing relief attributes.")
             if let field = output.mesh.relief, name.hasSuffix("-relief") {
                 try banks.verify(name,field.material,side:field.side,unit:field.millimetresPerDepthUnit)
+                try banks.verifyProbe(name,field)
             }
             let pixels = try renderBrush(view,brush)
             if !name.isEmpty { try pixels.save(name) }
@@ -74,13 +75,23 @@ extension Renderer {
         let mark = try frame(plain,0,true,"Valley-brush-relief",brush)
         try requireBrush(mark.depth == b.depth && legacyMark.depth == a.depth && mark.bgra != b.bgra,
                          "The surface brush did not preserve depth.")
-        var rim = 0, mismatches = 0
-        for i in legacyMark.bgra.indices where legacyMark.bgra[i] == UInt32.max && a.bgra[i] != UInt32.max {
-            rim += 1
-            if mark.bgra[i] != UInt32.max { mismatches += 1 }
+        // The white antialiased edge blends over two different ground colours.
+        // An edge pixel can therefore round to 255 on one and 254 on the other.
+        // Test both directions at the same pixel, with no spatial tolerance.
+        func compareRim(_ name: String, _ source: Pixels, _ bare: Pixels, _ target: Pixels) throws {
+            var rim = 0, rounded = 0, mismatches = 0
+            for i in source.bgra.indices where source.bgra[i] == UInt32.max && bare.bgra[i] != UInt32.max {
+                rim += 1
+                let pixel = target.bgra[i]
+                if pixel == UInt32.max { continue }
+                if pixel & 0xFFFEFEFE == 0xFFFEFEFE { rounded += 1 }
+                else { mismatches += 1 }
+            }
+            print("Brush rim",name,rim,"white pixels, rounded",rounded,"errors",mismatches)
+            try requireBrush(rim > 50 && mismatches == 0,"The brush outline moved.")
         }
-        print("Brush rim",rim,"white pixels, errors",mismatches)
-        try requireBrush(rim > 50 && mismatches == 0,"The brush outline moved.")
+        try compareRim("base to relief",legacyMark,a,mark)
+        try compareRim("relief to base",mark,b,legacyMark)
         var flow = plain
         flow["overlay.flow"] = 1
         let (lines,shadedLines) = try matched(flow,0,"Flow")

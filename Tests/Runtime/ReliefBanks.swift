@@ -72,6 +72,53 @@
             }
         }
         guard !samples.isEmpty else { return }
+        let values = try evaluate(samples)
+        var worst = 0.0, crossing = 0.0
+        for i in expected.indices {
+            let error = abs(Double(values[i])-expected[i])
+            guard error.isFinite else { throw StudioError("Nonfinite terrain water depth.") }
+            worst = max(worst,error)
+            if i%5 == 4 { crossing = max(crossing,error) }
+        }
+        print("Bank",label,"edges",samples.count/5,"unequal",mixed,"peak mm",worst,"crossing mm",crossing)
+        try requireBrush(worst < 0.13,"Water depth disagrees with solved bank heights.")
+    }
+
+    /// Verify the CPU readout at points inside both triangles and on their
+    /// shared diagonal. Include dry cells and the outermost grid corner.
+    func verifyProbe(_ label: String,_ field: TerrainRelief) throws {
+        let points: [SIMD2<Float>] = [[0.125,0.25],[0.25,0.75],[0.75,0.875],[1,1]]
+        let cells = field.side-1, records = field.material
+        var worst = 0.0, count = 0, wet = 0
+        // Bound the working set even for a large landscape.
+        for row in stride(from:0,to:cells,by:32) {
+            var samples = [Sample](), expected = [Double]()
+            for z in row..<min(row+32,cells) {
+                for x in 0..<cells {
+                    let i = z*field.side+x
+                    for p in points {
+                        let uv = SIMD2(Double(x)+Double(p.x),Double(z)+Double(p.y))/Double(cells)
+                        guard let reading = field.reading(at:uv) else { throw StudioError("Missing water reading.") }
+                        samples.append(Sample(a:records[i],b:records[i+1],c:records[i+field.side],
+                                              d:records[i+field.side+1],
+                                              point:SIMD4(p.x,p.y,p.x+p.y > 1 ? 1 : 0,field.millimetresPerDepthUnit)))
+                        expected.append(reading.depthMM)
+                    }
+                }
+            }
+            let values = try evaluate(samples)
+            for i in expected.indices {
+                guard values[i].isFinite, expected[i].isFinite else { throw StudioError("Nonfinite water reading.") }
+                worst = max(worst,abs(max(0,Double(values[i]))-expected[i]))
+                if expected[i] > 0 { wet += 1 }
+            }
+            count += values.count
+        }
+        print("Depth probe",label,"samples",count,"wet",wet,"peak mm",worst)
+        try requireBrush(count == cells*cells*points.count && worst < 0.13,"Depth probe disagrees with the Metal shader.")
+    }
+
+    private func evaluate(_ samples: [Sample]) throws -> [Float] {
         let input = samples.withUnsafeBytes { bytes in
             gpu.makeBuffer(bytes:bytes.baseAddress!,length:bytes.count,options:.storageModeShared)
         }
@@ -89,14 +136,6 @@
         cmd.waitUntilCompleted()
         try requireBrush(cmd.status == .completed,"Shoreline compute pass failed.")
         let values = output.contents().bindMemory(to:Float.self,capacity:samples.count)
-        var worst = 0.0, crossing = 0.0
-        for i in expected.indices {
-            let error = abs(Double(values[i])-expected[i])
-            guard error.isFinite else { throw StudioError("Nonfinite terrain water depth.") }
-            worst = max(worst,error)
-            if i%5 == 4 { crossing = max(crossing,error) }
-        }
-        print("Bank",label,"edges",samples.count/5,"unequal",mixed,"peak mm",worst,"crossing mm",crossing)
-        try requireBrush(worst < 0.13,"Water depth disagrees with solved bank heights.")
+        return Array(UnsafeBufferPointer(start:values,count:samples.count))
     }
 }

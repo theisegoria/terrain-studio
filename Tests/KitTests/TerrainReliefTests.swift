@@ -143,5 +143,65 @@ import Testing
             return Float(point.x)*10 + Float(point.z)*transient.millimetresPerDepthUnit
         }
         #expect(surfaceMM(0) == 720885 && surfaceMM(1) == 655351)
+        #expect(transient.reading(at:.zero)?.depthMM == 65535)
+        #expect(transient.reading(at:[1.0/64,0])?.depthMM == 1)
+        #expect(still.reading(at:[1.0/64,1.0/64])?.depthMM == 655350)
+        #expect(still.reading(at:[1.0/64,1.0/64])?.nearestDepthMM == 655350)
+    }
+
+    /// One pair of triangles in a valid grid, indexed in row order.
+    private func quad(_ height: [UInt16], _ water: [UInt16]) throws -> TerrainRelief {
+        let source = try Landscape(Project(),size:65)
+        var heights = [UInt16](repeating:0,count:65*65)
+        var depths = heights
+        for (i,index) in [0,1,65,66].enumerated() {
+            heights[index] = height[i]
+            depths[index] = water[i]
+        }
+        let map = Landscape(rebuilding:source,heights:heights,soil:source.soil,sediment:source.sediment)
+        let amount = water.reduce(0) { $0 + UInt64($1) }
+        let transient = TransientWater(depth:depths,ticks:0,initial:amount,total:amount,added:0)
+        let grid = TerrainPickingGrid(cells:64) { x,z in SIMD3(Float(x),0,Float(z)) }
+        return try TerrainRelief(grid,map:map,water:transient,protection:false)
+    }
+
+    @Test func disconnectedPoolsEndAtDifferentBanksOnOneQuad() throws {
+        let field = try quad([100,200,200,150],[300,0,0,200])
+        func at(_ x: Double,_ z: Double) throws -> TerrainRelief.Reading {
+            try #require(field.reading(at:SIMD2(x,z)/64))
+        }
+        let slope = try at(0.125,0)
+        #expect(slope.depthMM == 175 && slope.nearestDepthMM == 300)
+        #expect(slope.nearestVertex == [0,0])
+        #expect(try at(0.3,0).depthMM < 1e-8)
+        #expect(try at(0.4,0).nearestDepthMM == 300)
+        #expect(try at(0.4,0).depthMM == 0)
+        #expect(try at(0.5,0.5).depthMM == 0)
+        let opposite = try at(0.875,0.875)
+        #expect(opposite.depthMM == 75 && opposite.nearestDepthMM == 200)
+        #expect(opposite.nearestVertex == [1,1])
+        #expect(try at(0.6,1).depthMM < 1e-8)
+        #expect(try at(0.5,1).depthMM == 0)
+    }
+
+    @Test func bankReadsBothWetLevelsAndTapersAtADownhillSpill() throws {
+        let field = try quad([149,100,120,80],[0,100,300,0])
+        // Upper triangle, level (2×1100 + 1500)/3 mm at the dry vertex.
+        let bank = try #require(field.reading(at:SIMD2(0.5,0.25)/64))
+        #expect(abs(bank.depthMM - (125 - (1490 - 3700.0/3)/4)) < 1e-8)
+        // Across the diagonal both wet vertices are above the dry corner.
+        let spill = try #require(field.reading(at:SIMD2(0.75,0.75)/64))
+        #expect(spill.depthMM == 100 && spill.nearestDepthMM == 0)
+        let diagonal = try #require(field.reading(at:SIMD2(0.75,0.25)/64))
+        #expect(diagonal.depthMM == 150)
+    }
+
+    @Test func probeHonoursTheLastRowAndRejectsPointsOutsideTheMap() throws {
+        let field = try quad([100,100,100,100],[0,0,0,0])
+        let corner = try #require(field.reading(at:[1,1]))
+        #expect(corner.nearestVertex == [64,64] && corner.depthMM == 0)
+        for p: SIMD2<Double> in [[1.1,0],[-0.01,1],[0,.nan],[.infinity,0],[1,-0.1],[0,1.1]] {
+            #expect(field.reading(at:p) == nil)
+        }
     }
 }

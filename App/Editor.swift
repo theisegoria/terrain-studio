@@ -57,6 +57,10 @@ struct Editor: View {
         return Request(project:project,mode:mode,time:time)
     }
     private var grid: Int { (1 << Int(document.project["power"])) + 1 }
+    private var depthInspection: Bool {
+        overlays.inspectDepth && !painting && !busy && failure == nil && rendererFailure == nil &&
+        preview?.mesh.relief != nil && displayed == request
+    }
     private var title: String {
         if mode == 6 { return "Volume surface" }
         if selected == .volume { return "Ground only" }
@@ -208,6 +212,8 @@ struct Editor: View {
                         camera.pitch = max(-1.55, min(1.55, start.pitch + value.translation.height * 0.008))
                     }.onEnded { _ in dragStart = nil })
                     .onTapGesture(count: 2) { camera = Camera() }
+                    .modifier(WaterProbe(relief:depthInspection ? preview.mesh.relief : nil,
+                                         grid:preview.surface,camera:camera))
             }
             if let issue = rendererFailure ?? failure {
                 ContentUnavailableView("Preview unavailable", systemImage: "exclamationmark.triangle", description: Text(LocalizedStringKey(issue)))
@@ -227,7 +233,7 @@ struct Editor: View {
             }
         }
         .overlay(alignment:.bottomLeading) {
-            if showMetrics, mode != 6, preview != nil {
+            if showMetrics, mode != 6, preview != nil, !depthInspection {
                 StudioHUD(text:String(format:NSLocalizedString("%ld × %ld · 1 m spacing",comment:"Terrain dimensions"),grid,grid)).padding(12).allowsHitTesting(false)
             }
         }
@@ -239,7 +245,14 @@ struct Editor: View {
                         key("Plants",0x12663D)
                         key("Rocks",0xC2A387)
                     }
-                    key("Lake (filled)",0x2789B8)
+                    if preview?.mesh.relief != nil {
+                        key("Shallow water",0x2E8E87)
+                        key("Deep water",0x274765)
+                    } else if displayed?.project["waterEnabled"] == 1 {
+                        key("Transient water",0x2789B8)
+                    } else {
+                        key("Lake (filled)",0x2789B8)
+                    }
                     key("Steep rock",0x9D9285)
                     key("Soil",0x7EA551)
                 }.font(.caption).foregroundStyle(Theme.hudText).padding(10)
@@ -358,6 +371,69 @@ struct Editor: View {
                 if source == document.project { output = url }
             } catch { NSAlert(error: error).runModal() }
         }
+    }
+}
+
+/// A local readout on the existing viewport. Moving the pointer never changes
+/// the document, submits a simulation request or reads a texture from Metal.
+private struct WaterProbe: ViewModifier {
+    let relief: TerrainRelief?
+    let grid: TerrainPickingGrid?
+    let camera: TerrainCamera
+    @State private var pointer: CGPoint?
+
+    func body(content: Content) -> some View {
+        content
+            .onContinuousHover { phase in
+                if relief != nil, case .active(let p) = phase { pointer = p }
+                else { pointer = nil }
+            }
+            .overlay {
+                if let relief, let grid {
+                    GeometryReader { proxy in
+                        let size = proxy.size
+                        let p = pointer ?? CGPoint(x:size.width/2,y:size.height/2)
+                        if size.width > 0, size.height > 0,
+                           let hit = grid.hit(at:SIMD2(p.x/size.width,p.y/size.height),
+                                              aspect:size.width/size.height,camera:camera),
+                           let reading = relief.reading(at:hit) {
+                            if pointer == nil {
+                                Image(systemName:"scope").foregroundStyle(Theme.hudText)
+                                    .shadow(color:.black,radius:1).position(p).accessibilityHidden(true)
+                            }
+                            WaterDepthHUD(reading:reading,side:relief.side,centre:pointer == nil)
+                                .padding(12)
+                                .frame(width:size.width,height:size.height,alignment:.bottomLeading)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .onChange(of:relief == nil) { pointer = nil }
+    }
+}
+
+struct WaterDepthHUD: View {
+    let reading: TerrainRelief.Reading
+    let side: Int
+    let centre: Bool
+
+    var body: some View {
+        let nearest = reading.nearestVertex
+        let estimate = reading.depthMM > 0 && reading.depthMM < 0.1 ? "<0.1" :
+            "≈ " + reading.depthMM.formatted(.number.precision(.fractionLength(0...1)))
+        VStack(alignment:.leading,spacing:4) {
+            LabeledContent(centre ? LocalizedStringKey("Centre depth") : LocalizedStringKey("Pointer depth"),
+                           value:"\(estimate) mm").bold()
+            LabeledContent("Nearest sample",value:"\(reading.nearestDepthMM) mm")
+            LabeledContent("Visible grid",value:"[\(nearest.x), \(nearest.y)] · \(side) × \(side)")
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(Theme.hudText)
+        .fixedSize()
+        .padding(10)
+        .background(Theme.hudFill.opacity(0.94),in:RoundedRectangle(cornerRadius:10))
+        .accessibilityElement(children:.combine)
     }
 }
 

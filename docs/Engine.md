@@ -86,9 +86,14 @@ Thin films darken the ground. Deeper water shifts from teal to blue. Each visibl
 
 Ground heights and static reservoir depths remain in integer centimetres. Transient water stays in integer millimetres. The two measurements travel separately to Metal, which converts them to millimetres before adding them. This preserves the full range, including 65,535 mm of water above 65,535 cm of ground. The resulting surface height is 720,885 mm.
 
-The displayed shoreline is an interpolation over the visible mesh. The visible grid can be coarser than the export, so narrow channels can fall between samples. Use the water tools or exported depth grid for measurements. Shading needs no external texture assets. Its two optional textures use 16 bytes per visible grid point, up to 1,056,784 bytes before device alignment. If either allocation fails the renderer draws the standard view.
+With **Shaded relief** active, leave painting mode and turn on **Inspect water depth** (Shift-Command-D) in **Overlays**. Move the pointer across the bank. When the pointer leaves the viewport, a crosshair marks the centre while you orbit. The readout reports both depths in millimetres.
 
-Run `swift test -c release --filter TerrainReliefTests` to check grid sampling, water units, edge normals and unchanged geometry. On a Mac with Metal, `TERRAIN_BRUSH_RESULTS="$PWD/build/ReliefExamples" ./script/check_surface_brush.sh` writes matched images to a new folder. The check compares colour and depth, omits each optional texture in turn and runs the same Metal shoreline function on the edges of the sample landscapes, including unequal pools.
+- **Pointer depth** or **Centre depth** estimates the water column at the indicated point using the same triangle and bank calculation as the shader.
+- **Nearest sample** reports the depth stored at the closest visible grid point. **Visible grid** gives its zero-based [x, z] coordinates and the number of samples per side. A dry point can sit next to a wet sample.
+
+The visible grid can be coarser than the export, so narrow channels can fall between samples. Use the water tools or exported depth grid for full-resolution measurements. Moving the pointer leaves the simulation and saved project unchanged. Shading needs no external texture assets. Its two optional textures use 16 bytes per visible grid point, up to 1,056,784 bytes before device alignment. If either allocation fails the renderer draws the standard view.
+
+Run `swift test -c release --filter TerrainReliefTests` to check grid sampling, water units, bank interpolation, edge normals and unchanged geometry. On a Mac with Metal, `TERRAIN_BRUSH_RESULTS="$PWD/build/ReliefExamples" ./script/check_surface_brush.sh` writes matched images to a new folder. The check compares colour and depth, omits each optional texture in turn and runs the Metal shoreline function on the edges of the sample landscapes, including unequal pools. It compares the depth readout with Metal inside both triangles of every visible grid cell and along their shared diagonal.
 
 ### Paint on the terrain
 
