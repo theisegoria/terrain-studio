@@ -67,6 +67,9 @@ private enum WaterAction: Sendable {
     case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates, levelPools, settle
 }
 
+/// What the person asked for when unsaved work was in the way.
+private enum WaterExit { case close, open }
+
 /// All edits, reads and exports are serialized on the same owner of the C state.
 private actor WaterWorker {
     private var session: WaterSession?
@@ -121,6 +124,9 @@ struct WaterSheet: View {
     @State private var message: String?
     @State private var saved = false
     @State private var savedSession = false
+    @State private var unsaved = false
+    @State private var asking = false
+    @State private var exit = WaterExit.close
     @State private var editingRates: WaterCellRates?
 
     init(project: Project) {
@@ -147,13 +153,13 @@ struct WaterSheet: View {
                 HStack {
                     Button("Reset") { Task { await apply(.restart) } }.disabled(busy || running)
                     if busy && !running { ProgressView().controlSize(.small) }
-                    Button("Open session…",action:openSession).disabled(busy || running)
-                    Button("Save session…",action:saveSession).disabled(busy || running)
+                    Button("Open session…") { leave(.open) }.disabled(busy || running)
+                    Button("Save session…") { saveSession() }.disabled(busy || running)
                     if saved { Text("Snapshot saved").foregroundStyle(.secondary) }
                     if savedSession { Text("Session saved").foregroundStyle(.secondary) }
                     Spacer()
                     Button("Export snapshot…",action:export).disabled(busy || running)
-                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                    Button("Done") { leave(.close) }.keyboardShortcut(.cancelAction).disabled(busy)
                 }
             } else if busy {
                 ProgressView().frame(maxWidth:.infinity,minHeight:180)
@@ -163,7 +169,14 @@ struct WaterSheet: View {
             if let message { Text(message).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
         }
         .padding(24).frame(width:724)
-        .interactiveDismissDisabled(busy)
+        .interactiveDismissDisabled(busy || unsaved)
+        .confirmationDialog("Save this session first?",isPresented:$asking) {
+            Button("Save…") { saveSession { finish() } }
+            Button("Discard",role:.destructive) { finish() }
+            Button("Cancel",role:.cancel) {}
+        } message: {
+            Text("Your digs, water and local rates will be lost if you don’t save them.")
+        }
         .task { await apply(.restart) }
         .task(id:running) {
             while running && !Task.isCancelled {
@@ -343,6 +356,13 @@ struct WaterSheet: View {
             frame = next
             if let column, let row { x = column; z = row } else { saved = false; savedSession = false }
             if case .resume = action { rain = next.ledger.rainMM }
+            switch action {
+            case .select: break
+            case .resume: unsaved = false
+            // Reset keeps local rates, so rates that were never saved still count.
+            case .restart: unsaved = unsaved && next.ledger.cellRates != nil
+            default: unsaved = true
+            }
             if next.ledger.ticks >= 120 { running = false }
             var bytes = [UInt8]()
             bytes.reserveCapacity(next.colors.count*4)
@@ -366,6 +386,19 @@ struct WaterSheet: View {
         }
     }
 
+    private func leave(_ request:WaterExit) {
+        running = false
+        exit = request
+        if unsaved { asking = true } else { finish() }
+    }
+
+    private func finish() {
+        switch exit {
+        case .close: dismiss()
+        case .open: openSession()
+        }
+    }
+
     private func openSession() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension:WaterSession.sessionExtension) ?? .data]
@@ -374,7 +407,7 @@ struct WaterSheet: View {
         Task { await apply(.resume(url)) }
     }
 
-    private func saveSession() {
+    private func saveSession(then next: @escaping () -> Void = {}) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = project.name + "." + WaterSession.sessionExtension
         panel.canCreateDirectories = true
@@ -386,6 +419,8 @@ struct WaterSheet: View {
             do {
                 try await worker.saveSession(to:url)
                 savedSession = true
+                unsaved = false
+                next()
             } catch { message = error.localizedDescription }
         }
     }
@@ -402,6 +437,7 @@ struct WaterSheet: View {
             do {
                 try await worker.save(to:url)
                 saved = true
+                unsaved = false
             } catch { message = error.localizedDescription }
         }
     }

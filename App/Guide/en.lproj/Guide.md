@@ -21,7 +21,7 @@ Choose **File → Open Example**. Each one opens as an untitled copy, so you can
 ## Follow the water
 
 - Under **Overlays** in the inspector, turn flow, wetness and shaded relief (⇧⌘R) on or off.
-- In **Hydrology solve**, open **Dig and flow** to dig a hole and run water through it. Choose **Save session…** to keep the result, because closing the sheet discards it.
+- In **Hydrology solve**, open **Dig and flow** to dig a hole and run water through it. Choose **Save session…** to continue later, or **Export snapshot…** to use the result in a game.
 - In **Traversal**, look for crossings and narrow places a player has to pass.
 
 ## Export
