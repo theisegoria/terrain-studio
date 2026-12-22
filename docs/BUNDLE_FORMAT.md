@@ -67,7 +67,7 @@ value = Double(a) × (2 / 4294967295) − 1
 
 ### Reading the field
 
-An active stack selects `versionMinor: 3`. The existing centimetre raster, drainage, strata, water and scatter files keep their original meaning. The root `meshStep` is now the volume spacing in metres, which can be fractional. The `volume` object contains `schemaVersion` 1, `cellM`, `brickSide` 8, `brickCount`, `denseBrickCount`, `vertices`, `triangles`, `heightCRC32` over `height.u16`, `meshBytes` and `meshCRC32` over `scene.gltf`, and an ordered `members` array. Each member gives `path`, `bytes` and unsigned IEEE `crc32` over the file bytes.
+An active stack selects `versionMinor: 3`. The existing centimetre raster, drainage, strata, water and scatter files keep their original meaning. The root `meshStep` is now the volume spacing in metres, which can be fractional. The `--mesh` option does not apply to this mesh. The `volume` object contains `schemaVersion` 1, `cellM`, `brickSide` 8, `brickCount`, `denseBrickCount`, `vertices`, `triangles`, `heightCRC32` over `height.u16`, `meshBytes` and `meshCRC32` over `scene.gltf`, and an ordered `members` array. Each member gives `path`, `bytes` and unsigned IEEE `crc32` over the file bytes.
 
 | Member in order | Contents |
 |---|---|

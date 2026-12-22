@@ -27,6 +27,7 @@ The first version meant for download. Everything below was built since December 
 - Folder export with a manifest, checksums, a sampled mesh and C99 readers.
 - Exporting to a name you have used before now replaces that export. Files the export didn't write, such as an engine's sidecar files, stay. An unrelated folder is never replaced.
 - Heightmap and weight maps as plain images: a 16-bit PNG and `.r16` with the scale written out, and masks for cliffs, channels, wet ground, sediment and high ground.
+- A choice of mesh density from 65 to 1025 vertices per side, and `scene.glb` as one binary file.
 - Commands refuse to write over a file they are reading, including through a link.
 - `--version` for the command-line tool.
 - Undo history saved with the project, if you ask for it.

@@ -27,7 +27,7 @@ An export is a folder ending in `.terrain`. It holds:
 - `manifest.json`, which describes every other file, with sizes and checksums
 - the height of the ground in centimetres, one sample per metre, as unsigned 16-bit values
 - drainage and, if you turn them on, water depth, plant and rock positions, and caves
-- `scene.gltf`, a mesh for a quick look in any glTF viewer
+- `scene.gltf`, a mesh for a quick look in any glTF viewer. Choose its density in the Export panel, and add a binary `scene.glb` if you want one file
 
 The Export panel can also write a **heightmap and weight maps** instead: a 16-bit PNG, the same samples as `.r16`, and 8-bit masks for cliffs, channels, wet ground, sediment, high ground and the rest. A manifest gives the scale in metres.
 
@@ -36,7 +36,7 @@ The [format is documented](docs/BUNDLE_FORMAT.md), and [Runtime](Runtime) has C9
 ## Known limits
 
 - Erosion and water are estimates made for games, not for engineering or flood planning. [Engine.md](docs/Engine.md) lists the methods and measurements.
-- The mesh is a 65 × 65 sample of the ground, or the combined surface when there are caves. Build a denser mesh from the height file.
+- The mesh is a sample of the ground, 65 × 65 unless you choose more, up to 1025 × 1025. With caves it is the combined surface, and the cave cell size sets its density.
 - The heightmap and weight maps leave out caves, plants, rocks and water.
 - Plants and rocks are exported as positions and classes. You supply the models.
 - The exports are plain files. They have not been tested inside a game engine.

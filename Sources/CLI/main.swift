@@ -8,7 +8,6 @@ let usage = """
   \(Studio.cli) demo --out sample.\(Studio.projectExtension)
   \(Studio.cli) inspect <project>
   \(Studio.cli) preview <project>
-  \(Studio.cli) export <project> --out <file-or-folder>
 \(Engine.help)
 \(Engine.scanHelp)
 \(StudioBench.usage)
@@ -48,9 +47,8 @@ func execute() throws -> String {
         let view = try Engine.preview(read(args[1]), mode: 0, time: 0.25)
         return (view.metrics + [("Triangles", String(view.mesh.vertices.count / 3))])
             .map { "\($0.0)\t\($0.1)" }.joined(separator: "\n")
-    case "export" where args.count == 4 && args[2] == "--out":
-        try Engine.export(read(args[1]), to: URL(fileURLWithPath: args[3]))
-        return args[3]
+    case "export":
+        return try Engine.exportCommand(args)
     default:
         return try Engine.run(args)
     }

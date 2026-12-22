@@ -45,6 +45,8 @@ public enum Engine {
         Inflow requires an edge. Resume restores all rates and cannot override them.
         Choose --level-pools to hold the shoreline or --settle-water to allow spreading before saving.
         Both require zero rain and no local rates. Neither advances the clock.
+    export <project> --out <new.terrain> [--mesh 65|129|257|513|1025] [--glb]
+        Set the vertices per side of scene.gltf, and also write it as scene.glb.
     \(EngineExport.usage)
         Write height.png and height.r16 (16 bits), one 8-bit weight map per layer and the scale. No caves, scatter or water.
     build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
@@ -242,14 +244,28 @@ public enum Engine {
     }
 
     /// `replacing` lets a save panel that has asked swap an earlier export. The command line never sets it.
-    public static func export(_ project: Project, to url: URL, replacing: Bool = false) throws {
+    public static func export(_ project: Project, to url: URL, mesh: TerrainMesh = TerrainMesh(), replacing: Bool = false) throws {
         try project.validateVolume()
         let size = (1 << Int(project["power"])) + 1
         let terrain = try Landscape(project, size: size)
         let water = project["waterEnabled"] == 1 ? try TransientWater(terrain, project: project) : nil
         let scatter = try Scatter.generate(terrain,water:water,layers:project.activeScatter)
         try TerrainWriter.write(terrain, to: url, transient: water, scatter: scatter, volume: project.volume,
-                                replacing: replacing)
+                                mesh: mesh, replacing: replacing)
+    }
+
+    /// `export` with the mesh options after the output, in either order.
+    public static func exportCommand(_ arguments: [String]) throws -> String {
+        guard arguments.count >= 4, arguments[2] == "--out" else { throw StudioError(verbatim:help) }
+        var mesh = TerrainMesh(), rest = arguments.dropFirst(4)
+        while let flag = rest.popFirst() {
+            if flag == "--glb", !mesh.binary { mesh.binary = true }
+            else if flag == "--mesh", mesh.side == 65, let side = rest.popFirst().flatMap(Int.init), TerrainMesh.sides.contains(side) { mesh.side = side }
+            else { throw StudioError(verbatim:help) }
+        }
+        let project = try Project.read(Data(contentsOf:URL(fileURLWithPath:arguments[1])))
+        try export(project,to:URL(fileURLWithPath:arguments[3]),mesh:mesh)
+        return arguments[3]
     }
 
     public static func run(_ arguments: [String]) throws -> String {

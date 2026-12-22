@@ -86,6 +86,7 @@
 		980AC6011EC39BE62A6D7C3A /* StudioDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7809EB741A808A24E2EC650B /* StudioDocument.swift */; };
 		99223BB750D0A174B7BEE421 /* HistoryCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360A025D4D77D169BFF8D098 /* HistoryCommand.swift */; };
 		99C2FF1F7E7F27A8E3CD7AC1 /* ScatterControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BB3673066D09F7FCFFE743 /* ScatterControls.swift */; };
+		9DD2DF0EB97ABDDB194EEB27 /* TerrainMeshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 271F5465B547E9B3251EEF35 /* TerrainMeshTests.swift */; };
 		A787A355947E8A3DDAA4690B /* StudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A3204A5733AD60ECD7BC42A /* StudioApp.swift */; };
 		A795614B35EA645F8E06D04D /* UNetGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5986078C3A58A43C6B1AD6BC /* UNetGraph.swift */; };
 		A7D92A732514A0BDAE8BC3C5 /* OutputSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E322284A91894444BCAB8875 /* OutputSafetyTests.swift */; };
@@ -280,6 +281,7 @@
 		1E73FFCCB857FDFDB12B20B6 /* BUNDLE_FORMAT.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = BUNDLE_FORMAT.md; sourceTree = "<group>"; };
 		1F4AB5C5E7009D65D81A6454 /* TraversalWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraversalWorkspace.swift; sourceTree = "<group>"; };
 		2317B3D307C308C673D97007 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		271F5465B547E9B3251EEF35 /* TerrainMeshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerrainMeshTests.swift; sourceTree = "<group>"; };
 		2739178A827562489896D818 /* NOTICE */ = {isa = PBXFileReference; path = NOTICE; sourceTree = "<group>"; };
 		29C748A281CAC901418B039C /* check_strings.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = check_strings.sh; sourceTree = "<group>"; };
 		2C717E1DD5FA4F7978405D8C /* test_volume_preview.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_volume_preview.sh; sourceTree = "<group>"; };
@@ -767,6 +769,7 @@
 				951AD332C13152FF151D79A2 /* ReferenceTests.swift */,
 				8CBA9CD707C73710A8448882 /* ScatterTests.swift */,
 				D82A990A0D4DD787AA362C77 /* ShortcutTests.swift */,
+				271F5465B547E9B3251EEF35 /* TerrainMeshTests.swift */,
 				C0C72016C8BC6662E3694627 /* TerrainPreviewTests.swift */,
 				9DF082E5849ABD4C909674C7 /* TerrainReliefTests.swift */,
 				A03DF6DA9BEE8C7D7D56A0DC /* TerrainSurfaceTests.swift */,
@@ -1115,6 +1118,7 @@
 				8E7438C934F397992DA5D480 /* ScanImportTests.swift in Sources */,
 				5D13A517159BB1A8C021B137 /* ScatterTests.swift in Sources */,
 				20A765A55754504C4180373B /* ShortcutTests.swift in Sources */,
+				9DD2DF0EB97ABDDB194EEB27 /* TerrainMeshTests.swift in Sources */,
 				DEEF90AE40F430F29FC10F68 /* TerrainPreviewTests.swift in Sources */,
 				C340FBEDE2E8DE7B1E308F17 /* TerrainReliefTests.swift in Sources */,
 				5C462CF576F0B89CC7333BDA /* TerrainSurfaceTests.swift in Sources */,

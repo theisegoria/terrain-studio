@@ -362,14 +362,14 @@ struct Editor: View {
         let panel = NSSavePanel()
         exportChoice.configure(panel,for:document.project)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let source = document.project, kind = exportChoice.kind
+        let source = document.project, kind = exportChoice.kind, mesh = exportChoice.mesh
         exporting = true
         Task {
             defer { exporting = false }
             do {
                 try await Task.detached(priority: .userInitiated) {
                     switch kind {
-                    case .folder: try Engine.export(source, to: url, replacing: true)
+                    case .folder: try Engine.export(source, to: url, mesh: mesh, replacing: true)
                     case .maps: try EngineExport.export(source, to: url, replacing: true)
                     }
                 }.value

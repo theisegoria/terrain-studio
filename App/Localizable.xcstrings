@@ -1,6 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Mesh": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Mesh"}},"ja":{"stringUnit":{"state":"needs_review","value":"メッシュ"}}}},
+    "Also write scene.glb": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Also write scene.glb"}},"ja":{"stringUnit":{"state":"needs_review","value":"scene.glb も書き出す"}}}},
+    "Heights, ground layers, rivers and a mesh. The cell size of the caves sets the mesh density.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Heights, ground layers, rivers and a mesh. The cell size of the caves sets the mesh density."}},"ja":{"stringUnit":{"state":"needs_review","value":"高さ、地層、川、メッシュを書き出します。メッシュの密度は洞窟のセルの大きさで決まります。"}}}},
+    "The mesh cannot have more samples than the terrain.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The mesh cannot have more samples than the terrain."}},"ja":{"stringUnit":{"state":"needs_review","value":"メッシュの頂点数は、地形のサンプル数を超えられません。"}}}},
+    "Caves and overhangs set the density of this mesh through their cell size.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Caves and overhangs set the density of this mesh through their cell size."}},"ja":{"stringUnit":{"state":"needs_review","value":"洞窟やオーバーハングがある場合、メッシュの密度はセルの大きさで決まります。"}}}},
+    "Could not convert the mesh to scene.glb.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not convert the mesh to scene.glb."}},"ja":{"stringUnit":{"state":"needs_review","value":"メッシュを scene.glb に変換できませんでした。"}}}},
     "Format": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Format"}},"ja":{"stringUnit":{"state":"needs_review","value":"形式"}}}},
     "Terrain folder": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Terrain folder"}},"ja":{"stringUnit":{"state":"needs_review","value":"地形フォルダ"}}}},
     "Heightmap and weight maps": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Heightmap and weight maps"}},"ja":{"stringUnit":{"state":"needs_review","value":"ハイトマップとウェイトマップ"}}}},
