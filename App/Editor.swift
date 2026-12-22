@@ -43,6 +43,7 @@ struct Editor: View {
     @State private var rendererFailure: String?
     @State private var output: URL?
     @State private var exporting = false
+    @State private var exportChoice = ExportChoice()
     @State private var busy = false
     @AppStorage("metrics") private var showMetrics = true
     @AppStorage("hints") private var hints = true
@@ -359,16 +360,18 @@ struct Editor: View {
 
     private func save() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = document.project.name + "." + Engine.outputExtension
-        panel.canCreateDirectories = true
+        exportChoice.configure(panel,for:document.project)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let source = document.project
+        let source = document.project, kind = exportChoice.kind
         exporting = true
         Task {
             defer { exporting = false }
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    try Engine.export(source, to: url, replacing: true)
+                    switch kind {
+                    case .folder: try Engine.export(source, to: url, replacing: true)
+                    case .maps: try EngineExport.export(source, to: url, replacing: true)
+                    }
                 }.value
                 if source == document.project { output = url }
             } catch { NSAlert(error: error).runModal() }

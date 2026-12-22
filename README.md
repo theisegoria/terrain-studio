@@ -29,14 +29,17 @@ An export is a folder ending in `.terrain`. It holds:
 - drainage and, if you turn them on, water depth, plant and rock positions, and caves
 - `scene.gltf`, a mesh for a quick look in any glTF viewer
 
+The Export panel can also write a **heightmap and weight maps** instead: a 16-bit PNG, the same samples as `.r16`, and 8-bit masks for cliffs, channels, wet ground, sediment, high ground and the rest. A manifest gives the scale in metres.
+
 The [format is documented](docs/BUNDLE_FORMAT.md), and [Runtime](Runtime) has C99 readers with no dependencies. Exporting to the same name again replaces that export and keeps any files your engine added beside it.
 
 ## Known limits
 
 - Erosion and water are estimates made for games, not for engineering or flood planning. [Engine.md](docs/Engine.md) lists the methods and measurements.
 - The mesh is a 65 × 65 sample of the ground, or the combined surface when there are caves. Build a denser mesh from the height file.
+- The heightmap and weight maps leave out caves, plants, rocks and water.
 - Plants and rocks are exported as positions and classes. You supply the models.
-- There is no exporter for a particular game engine yet, and the files have not been tested inside one.
+- The exports are plain files. They have not been tested inside a game engine.
 - The Japanese interface has not been reviewed by a native reader.
 
 ## Build from source
@@ -59,6 +62,7 @@ cli="$(swift build --show-bin-path)/terrain-studio"
 mkdir -p build
 "$cli" inspect Examples/Sample.terrainproject
 "$cli" export Examples/Sample.terrainproject --out build/Example.terrain
+"$cli" export-maps Examples/Sample.terrainproject --out build/ExampleMaps
 "$cli" --help
 ```
 

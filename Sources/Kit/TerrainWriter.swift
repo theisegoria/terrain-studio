@@ -1,5 +1,9 @@
 import Foundation
 
+public extension Project {
+    var samplesPerSide: Int { (1 << Int(self["power"])) + 1 }
+}
+
 enum TerrainWriter {
     /// Every path a terrain folder or a traversal folder can contain.
     static func owns(_ path: String) -> Bool {

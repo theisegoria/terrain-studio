@@ -189,6 +189,35 @@ clang++ -std=c++23 -O2 Tests/Runtime/parity.cpp -o /tmp/terrain-parity
 
 The parity program reads `height.u16` through `Runtime/terrain_hydro.hpp`, recomputes the drainage and compares every direction, filled level and accumulation value.
 
+## Heightmap and weight maps
+
+`export-maps` writes the ground as ordinary images, for tools that import a heightmap. In the app, choose **Heightmap and weight maps** in the Export panel.
+
+```sh
+"$cli" export-maps Examples/Sample.terrainproject --out build/SampleMaps
+```
+
+| File | Meaning |
+|---|---|
+| height.png, height.r16 | The same 16-bit samples, as a grey PNG and as raw little-endian values |
+| weight_cliff.png, weight_channel.png, weight_wet.png, weight_sediment.png, weight_high.png, weight_ground.png | 8-bit weights that add up to 255 at every sample |
+| manifest.json | Size, spacing, the height scale and the rule behind each weight |
+
+The height samples cover this terrain's own range, so 0 is its lowest point and 65535 its highest. Read `minimumMeters`, `maximumMeters` and `metersPerStep` from the manifest to restore metres. A terrain with less than one metre of relief keeps a range of one metre. The first row is minimum Z, and the images have no colour profile.
+
+Each weight rises from none to full between two measured values, and takes its share of what the layers before it left:
+
+| Layer | Measured from | None | Full |
+|---|---|---|---|
+| cliff | Slope | 32° | 42° |
+| channel | Upstream area, as a multiple of the river threshold | 0.5 | 1 |
+| wet | `wetness.u8` | 25 | 128 |
+| sediment | Loose sediment | 0.1 m | 0.5 m |
+| high | Position in the height range | 0.7 | 0.85 |
+| ground | Whatever is left | | |
+
+These maps leave out caves, scatter and water. `notIncluded` in the manifest names the ones the project has. Use the terrain bundle for those.
+
 ## Plants and rocks
 
 Choose **Plants and rocks → Add scatter layer**. Seed, density in instances per hectare, clustering, maximum slope and depth, river setback, protected-region access, ground-change tolerance and class radii are editable. Undo works on layer changes. **Full** evaluates the actual export grid. The small preview evaluates a 65 × 65 grid, so placement and counts can differ. Both use the physical solver. Green upright and tan low markers stand in for plant and rock prototypes. The viewport samples at most 12,000 markers and reports the full count. Actual meshes belong to the host game.

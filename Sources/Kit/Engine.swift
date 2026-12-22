@@ -45,6 +45,8 @@ public enum Engine {
         Inflow requires an edge. Resume restores all rates and cannot override them.
         Choose --level-pools to hold the shoreline or --settle-water to allow spreading before saving.
         Both require zero rain and no local rates. Neither advances the clock.
+    \(EngineExport.usage)
+        Write height.png and height.r16 (16 bits), one 8-bit weight map per layer and the scale. No caves, scatter or water.
     build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
     generate --landform valley|highlands|canyon|caldera|islands [--size N] [--seed 0...999]
         [--scale 0.5...2] [--warp 0...1] [--relief-m 5...500] [--erosion 0...40]
@@ -251,6 +253,7 @@ public enum Engine {
     }
 
     public static func run(_ arguments: [String]) throws -> String {
+        if arguments.first == "export-maps" { return try EngineExport.command(arguments) }
         if arguments.first == "gameplay" { return try GameplayMaps.command(arguments) }
         if arguments.first == "import-height" { return try heightCommand(arguments) }
         if arguments.first == "locate" { return try locateCommand(arguments) }
