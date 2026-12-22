@@ -1,6 +1,5 @@
 terrain-studio $Format:%H$
 README.md TerrainStudio.xcodeproj
-THIRD_PARTY_NOTICES.md Resources/IconArtwork/README.md
 docs/BUNDLE_FORMAT.md Sources/Kit/VolumeNoise.swift
 docs/BUNDLE_FORMAT.md Tests/KitTests/MarchingCubesReference.swift
 docs/Benchmarks.md Sources/Kit/BenchMeasurements.swift

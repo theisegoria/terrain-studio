@@ -129,6 +129,8 @@ stage_release_files "$stage"
 verify_bundled_runtime "$app" "$stage"
 verify_bundled_notices "$app" "$stage"
 pin_release_links "$stage" "$revision"
+# The app and the download must still carry the same licenses after that.
+verify_bundled_notices "$app" "$stage"
 ln -s /Applications "$stage/Applications"
 cat > "$stage/Read Me.txt" <<GUIDE
 $name $version
