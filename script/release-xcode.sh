@@ -53,9 +53,10 @@ done
 if [[ "$mode" = --signed || "$mode" = --notarize ]]; then
     [[ "${DEVELOPMENT_TEAM:-}" =~ ^[A-Z0-9]{10}$ ]] || fail "Set DEVELOPMENT_TEAM to the existing Xcode team ID."
 fi
+if [[ "$mode" != --resume ]]; then require_tests "$revision"; fi
 stem="$scheme-$version-macOS-arm64"
-if [[ "$mode" = --local ]]; then stem="$stem-xcode-local"; fi
-if [[ "$mode" = --signed ]]; then stem="$stem-xcode-signed-only"; fi
+if [[ "$mode" = --local ]]; then stem="$stem-xcode-local-not-notarized"; fi
+if [[ "$mode" = --signed ]]; then stem="$stem-xcode-signed-not-notarized"; fi
 if [[ "$mode" = --resume ]]; then
     [[ -f "$run/submitted" && -d "$run/$scheme.xcarchive" ]] || fail "This is not a submitted run for $scheme."
     out="$(dirname "$run")"
@@ -80,6 +81,7 @@ printf 'Archive run: %s\n' "$run"
 archive="$run/$scheme.xcarchive"
 work="$(mktemp -d "$run/.work.XXXXXXXX")"
 cleanup() {
+    detach_download || { printf 'release: %s is still mounted.\n' "$download_volume" >&2; return; }
     if [[ "$work" == "$run"/.work.???????? && -d "$work" ]]; then rm -rf -- "$work"; fi
 }
 trap cleanup EXIT
@@ -194,6 +196,7 @@ mkdir "$work/cli-check"
 [[ -z "$(ls -A "$work/cli-check")" ]] || fail "Unexpected files created by the installed CLI."
 diskutil image create from --format UDZO --volumeName "$name $version" "$stage" "$work/$stem.dmg"
 hdiutil verify -quiet "$work/$stem.dmg"
+check_download "$work/$stem.dmg" "$name.app/Contents/MacOS/$cli"
 (cd "$work" && shasum -a 256 "$stem.dmg" > "$stem.dmg.sha256")
 mv -n "$work/$stem.dmg" "$work/$stem.dmg.sha256" "$out/"
 [[ ! -e "$work/$stem.dmg" && ! -e "$work/$stem.dmg.sha256" ]] || fail "Output collision during packaging."

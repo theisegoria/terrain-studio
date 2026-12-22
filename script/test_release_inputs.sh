@@ -3,6 +3,7 @@
 set -euo pipefail
 fail() { printf 'release test: %s\n' "$*" >&2; exit 1; }
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
+source_root="$root"
 source "$root/script/release-payload.sh"
 sample="$(grep '^Examples/Sample[.]' "$root/script/release-files.txt")"
 work="$(mktemp -d "${TMPDIR:-/tmp}/release-inputs.XXXXXXXX")"
@@ -62,4 +63,45 @@ mv "$root/$sample" "$work/original"
 if (read_release_files) >/dev/null 2>&1; then fail "Accepted missing sample."; fi
 ln -s "$work/original" "$root/$sample"
 if (read_release_files) >/dev/null 2>&1; then fail "Accepted linked sample."; fi
+
+# One missing license or one changed version must stop a release before it builds.
+root="$source_root"
+copy="$work/copy"
+stage_release_files "$copy"
+mkdir -p "$copy/App" "$copy/Sources/Kit" "$copy/script" "$copy/$(basename "$root"/*.xcodeproj)"
+cp "$root"/script/release* "$copy/script/"
+cp "$root/App/Info.plist" "$copy/App/"
+cp "$root/Sources/Kit/Studio.swift" "$copy/Sources/Kit/"
+cp "$root/Package.swift" "$root/project.yml" "$copy/"
+cp "$root"/*.xcodeproj/project.pbxproj "$copy"/*.xcodeproj/
+"$copy/script/release.sh" --check >/dev/null
+for entry in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
+    mv "$copy/$entry" "$work/held"
+    if "$copy/script/release.sh" --check >/dev/null 2>&1; then fail "Accepted a release without $entry."; fi
+    mv "$work/held" "$copy/$entry"
+done
+for entry in Sources/Kit/Studio.swift project.yml "$(cd "$copy" && ls -d *.xcodeproj)/project.pbxproj"; do
+    cp "$copy/$entry" "$work/held"
+    # Change the first version only, so a file that disagrees with itself counts too.
+    awk '!done && /static let version = |MARKETING_VERSION/ && sub(/[0-9]+\.[0-9]+\.[0-9]+/,"9.9.9") {done=1} {print}' "$work/held" > "$copy/$entry"
+    if cmp -s "$work/held" "$copy/$entry"; then fail "No version to change in $entry."; fi
+    if "$copy/script/release.sh" --check >/dev/null 2>&1; then fail "Accepted another version in $entry."; fi
+    mv "$work/held" "$copy/$entry"
+done
+"$copy/script/release.sh" --check >/dev/null
+
+# Only a commit that passed test.sh, with no later changes, may be packaged.
+root="$work/tested"
+mkdir -p "$root/build"
+git init -q "$root"
+printf 'build/\n' > "$root/.gitignore"
+git -C "$root" add .gitignore
+git -C "$root" -c user.name=test -c user.email=test@example.invalid commit -qm test
+commit="$(git -C "$root" rev-parse HEAD)"
+mode=--local
+if (require_tests "$commit") >/dev/null 2>&1; then fail "Accepted an untested commit."; fi
+printf '%s\n' "$commit" > "$root/build/tests-passed"
+require_tests "$commit"
+printf 'changed\n' > "$root/later.txt"
+if (require_tests "$commit") >/dev/null 2>&1; then fail "Accepted changes made after the tests."; fi
 printf 'Validated %d public files and rejected unexpected release inputs.\n' "${#release_files[@]}"

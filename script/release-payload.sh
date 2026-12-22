@@ -57,6 +57,87 @@ verify_bundled_notices() {
     done
 }
 
+# test.sh leaves the commit it passed at. A changed tree has no tested commit.
+require_tests() {
+    local revision="$1" passed="$root/build/tests-passed"
+    if [[ ! -e "$root/.git" && "$mode" = --local ]]; then
+        printf 'No Git checkout. Run ./script/test.sh yourself before using this local build.\n' >&2
+        return 0
+    fi
+    [[ -n "$revision" && -s "$passed" && "$(cat "$passed")" = "$revision" ]] ||
+        fail "The tests have not passed at this commit. Run ./script/test.sh first."
+    [[ -z "$(git -C "$root" status --porcelain)" ]] || fail "Commit or put aside local changes first."
+}
+
+# Use the finished image as a visitor does. Mount it, compare the licenses, export
+# with its own command-line tool, then copy the app out and let it open the sample,
+# finish one Metal frame and quit. The caller provides work, stage, name, cli and version.
+download_volume=""
+export_sample() { "$1" export "$2" --out "$3"; }
+check_download() {
+    local image="$1" command="$2" check="$work/download" volume tool app file pid
+    volume="$check/volume"
+    mkdir -p "$volume" "$check/empty" "$check/installed"
+    download_volume="$volume"
+    hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$volume" "$image"
+    tool="$volume/$command"
+    app="$volume/$name.app"
+    [[ "$(head -n 1 "$volume/Read Me.txt")" = "$name $version" ]] || fail "The download's Read Me names another version."
+    [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ]] ||
+        fail "The app in the download has another version."
+    # Guides in the download point at this commit, so compare them with the staged copies.
+    for file in "${release_files[@]}"; do
+        [[ -f "$volume/$file" && ! -L "$volume/$file" ]] && cmp -s "$stage/$file" "$volume/$file" ||
+            fail "$file is missing from the download or differs from the reviewed copy."
+    done
+    verify_bundled_notices "$app" "$root"
+    (
+        cd "$check/empty"
+        [[ "$("$tool" --version)" = "$cli $version" ]] || fail "The downloaded command-line tool reports another version."
+        export_sample "$tool" "$volume/$sample" "$check/export" >/dev/null
+    )
+    [[ -z "$(ls -A "$check/empty")" ]] || fail "The downloaded command-line tool left files behind."
+    [[ -n "$(find "$check/export" -type f -size +0c -print -quit)" ]] || fail "The downloaded command-line tool exported nothing."
+    ditto "$app" "$check/installed/$name.app"
+    cp "$volume/$sample" "$check/$(basename "$sample")"
+    detach_download || fail "Cannot unmount the finished image."
+
+    app="$check/installed/$name.app"
+    codesign --verify --deep --strict "$app"
+    if [[ "$mode" = --notarize || "$mode" = --resume ]]; then
+        xcrun stapler validate "$app"
+        spctl --assess --type execute --verbose=2 "$app"
+    fi
+    # Ignore windows saved by a copy the person already uses.
+    open -n -g -a "$app" --env "STUDIO_SMOKE_RESULT=$check/launch.txt" "$check/$(basename "$sample")" \
+        --args -ApplePersistenceIgnoreState YES
+    for ((attempt=0;attempt<180;attempt++)); do
+        if [[ -s "$check/launch.txt" && -s "$check/launch.txt.pid" ]]; then
+            pid="$(cat "$check/launch.txt.pid")"
+            if ! kill -0 "$pid" 2>/dev/null; then
+                cat "$check/launch.txt"
+                grep -q 'Sample: Metal frame completed' "$check/launch.txt" || fail "The released app could not draw the sample."
+                printf 'Checked the download: licenses, one export and one launch.\n'
+                return 0
+            fi
+        fi
+        sleep 0.5
+    done
+    pkill -f "$app/Contents/MacOS/" || true
+    fail "The released app did not open the sample and quit."
+}
+detach_download() {
+    local delay
+    if [[ -z "$download_volume" ]]; then return 0; fi
+    for delay in 0 1 2 4; do
+        sleep "$delay"
+        if ! /sbin/mount | grep -Fq " on $download_volume ("; then download_volume=""; return 0; fi
+        hdiutil detach -quiet "$download_volume" || true
+    done
+    ! /sbin/mount | grep -Fq " on $download_volume (" || return 1
+    download_volume=""
+}
+
 # Studio.swift holds the only typed version. The app takes its version from the
 # Xcode project, so all of them must agree before anything is built.
 release_version() {

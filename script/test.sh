@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
+# release.sh packages only a commit that passed here without local changes.
+rm -f build/tests-passed
+tested=""
+if test -e .git && test -z "$(git status --porcelain)"; then tested="$(git rev-parse HEAD)"; fi
 swift test -j 3
 swift build -j 3
 cli="$(swift build --show-bin-path)/terrain-studio"
@@ -31,6 +35,9 @@ for ((i=0;i<180;i++)); do
             cat "$work/render.txt"
             grep -q 'Sample: Metal frame completed' "$work/render.txt"
             echo 'Verified test application exit.'
+            if test -n "$tested" && test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$tested"; then
+                echo "$tested" > build/tests-passed
+            fi
             exit 0
         fi
     fi

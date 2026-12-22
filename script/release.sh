@@ -72,19 +72,22 @@ for input in Package.swift "$sample" LICENSE NOTICE THIRD_PARTY_NOTICES.md READM
 done
 printf '%s %s · %s · %s · %s\n' "$name" "$version" "$identifier" "$cli" "$sample"
 if [[ "$mode" = --check ]]; then exit 0; fi
+require_tests "$revision"
 
 mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
 suffix=""
 case "$mode" in
-    --local) suffix="-local" ;;
-    --signed) suffix="-signed-only" ;;
+    --local) suffix="-local-not-notarized" ;;
+    --signed) suffix="-signed-not-notarized" ;;
 esac
 file="$scheme-$version-macOS-arm64$suffix.dmg"
 [[ ! -e "$out/$file" && ! -e "$out/$file.sha256" ]] || fail "Choose an empty output directory or bump the app version."
 work="$(mktemp -d "$out/.release.XXXXXXXX")"
 cleanup() {
-    # Limit cleanup to this invocation's new, private staging directory.
+    # Never delete through a mounted image. Limit cleanup to this invocation's
+    # new, private staging directory.
+    detach_download || { printf 'release: %s is still mounted.\n' "$download_volume" >&2; return; }
     if [[ "$work" == "$out"/.release.???????? && -d "$work" ]]; then
         rm -rf -- "$work"
     fi
@@ -193,6 +196,7 @@ if [[ "$mode" = --notarize ]]; then
 fi
 codesign --verify --strict --verbose=2 "$image"
 hdiutil verify -quiet "$image"
+check_download "$image" "Command Line/$cli"
 (cd "$work" && shasum -a 256 "$file" > "$file.sha256")
 mv -n "$image" "$work/$file.sha256" "$out/"
 [[ ! -e "$image" && ! -e "$work/$file.sha256" ]] || fail "Output collision during packaging."

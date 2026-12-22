@@ -1,6 +1,6 @@
 # Packaging for macOS
 
-Run the script from a clean checkout on an Apple silicon Mac with Xcode 27. Complete the package tests and the graphical smoke check before distribution. The script builds the Release application and the matching command-line tool in a temporary directory. Outputs default to `dist/`. Use `--output DIR` to select another directory.
+Run `./script/test.sh` first, from a clean checkout on an Apple silicon Mac with Xcode 27. It records the commit it passed at, and the packaging scripts refuse any other commit or a checkout with local changes. The script builds the Release application and the matching command-line tool in a temporary directory. Outputs default to `dist/`. Use `--output DIR` to select another directory.
 
 | Command | Result |
 |---|---|
@@ -11,7 +11,9 @@ Run the script from a clean checkout on an Apple silicon Mac with Xcode 27. Comp
 
 The last two modes require an installed Developer ID Application identity. The final mode also needs a previously configured notarytool keychain profile. Pass only the profile name. Keep credentials outside the repository. The script never publishes a release.
 
-Each image contains the app, an Applications shortcut, an identical standalone copy of its embedded CLI, examples, portable runtime sources, documentation and license notices. The script checks the app and CLI signatures and runs the CLI against the bundled sample. It verifies the disk image and writes a SHA-256 file alongside it. Local builds and signed-only builds have explicit filename suffixes. The script refuses to replace existing output.
+Each image contains the app, an Applications shortcut, an identical standalone copy of its embedded CLI, examples, portable runtime sources, documentation and license notices. The script checks the versions, licenses, hardened runtime and signatures. Then it mounts the finished image, compares its licenses, exports the sample with the command-line tool inside, copies the app out and lets it open the sample, draw one Metal frame and quit. Only an image that passes reaches the output folder, with a SHA-256 file beside it.
+
+A build that Apple has not notarized says so in its name: `-local-not-notarized` or `-signed-not-notarized`. The script refuses to replace existing output.
 
 Before publishing a notarized image, mount it on a separate Mac, drag the app into Applications, open the sample and verify a runtime export. Copy the sample to a writable location to test document saves. Test the command-line tool separately. The [Apple distribution guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) and [notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) describe the platform checks.
 
@@ -34,4 +36,4 @@ Both workflows use [the release file list](../script/release-files.txt) for exam
 
 The installed CLI can [measure and report results](Benchmarks.md) from a writable folder. Outside a matching checkout it records an unknown revision and excludes that run from clean baselines. To build a baseline, run the matching release binary from the clean root of its source revision.
 
-Run `./script/test_release_inputs.sh` to check the staged files, permissions and failure cases in a temporary checkout without signing.
+Run `./script/test_release_inputs.sh` to check the staged files, permissions and failure cases in a temporary checkout without signing. It removes each license and changes each version in turn, and expects the packaging script to stop.
