@@ -13,7 +13,7 @@ Choose **File → Open Example**. Each one opens as an untitled copy, so you can
 
 ## Shape the ground
 
-- Choose **Landforms…** (⌥⌘G) to compare five shapes. **Shuffle** tries another seed.
+- A new document starts with five shapes to compare. Choose **Landforms…** (⌥⌘G) to see them again. **Shuffle** tries another seed.
 - Press ⇧⌘B, choose a brush, then drag on the terrain. Hold Option and drag to turn the view.
 - Press Esc to cancel a stroke, or ⌘Z to undo it.
 - Choose **Full** to see the terrain at the size you will export.

@@ -8,7 +8,7 @@ The first version meant for download. Everything below was built since December 
 
 ### Make terrain
 
-- Five landforms from one seed: river valley, highlands, terraced canyon, caldera and island chain. A gallery compares them before you choose.
+- Five landforms from one seed: river valley, highlands, terraced canyon, caldera and island chain. A new document opens a gallery that compares them before you choose.
 - Brush strokes painted on the 3D surface or on a map, with layers you can reorder, protect and switch off.
 - Hydraulic, thermal and fluvial erosion, with strata of different hardness.
 - Caves and overhangs from spheres, boxes and tunnels.

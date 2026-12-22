@@ -85,6 +85,11 @@ struct Editor: View {
             if value == .volume { showVolume = true }
             if value != nil { inspector = true }
         }
+        .onAppear {
+            // New has a configuration without a file. Open Demo and Open Example have no configuration.
+            choosingLandform = document.configuration != nil && document.configuration?.fileURL == nil && document.restoreGeneration == 0
+        }
+        .onChange(of:document.restoreGeneration) { choosingLandform = false }
         .onChange(of:document.restoreGeneration,initial:true) {
             if hasVolume { selected = .volume; showVolume = true; inspector = true }
         }

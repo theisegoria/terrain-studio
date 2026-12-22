@@ -14,7 +14,7 @@ You need a Mac with Apple silicon and macOS 27. The app works offline and has no
 
 ## A two-minute first example
 
-1. Open the app and choose **Landforms…** (⌥⌘G). Compare five shapes made from one seed, press **Shuffle** for a new seed, then choose **Use Landform**.
+1. Choose **File → New**. Compare five shapes made from one seed, press **Shuffle** for a new seed, then choose **Use Landform**. **Landforms…** (⌥⌘G) opens the gallery again later.
 2. Press ⇧⌘B, choose **Raise** and drag on the slope to paint a ridge. Erosion and drainage are worked out again in the background.
 3. Choose **Export** (⇧⌘E) and pick a name.
 
