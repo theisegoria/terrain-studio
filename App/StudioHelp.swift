@@ -24,6 +24,7 @@ extension KeyboardShortcut {
 struct StudioCommands: Commands {
     @Environment(\.newDocument) private var makeDocument
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
 
     var body: some Commands {
         CommandGroup(after:.newItem) {
@@ -41,6 +42,7 @@ struct StudioCommands: Commands {
         CommandGroup(replacing:.help) {
             Button("\(Studio.name) Help") { openWindow(id:StudioArticle.guide) }
                 .keyboardShortcut("?",modifiers:.command)
+            Button("Check for Updates…") { if let page = URL(string:Studio.releases) { openURL(page) } }
         }
     }
 

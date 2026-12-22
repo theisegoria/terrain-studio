@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Check for Updates…": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check for Updates…"}},"ja":{"stringUnit":{"state":"needs_review","value":"アップデートを確認…"}}}},
     "Acknowledgements": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Acknowledgements"}},"ja":{"stringUnit":{"state":"needs_review","value":"謝辞とライセンス"}}}},
     "Open Example": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Example"}},"ja":{"stringUnit":{"state":"needs_review","value":"サンプルを開く"}}}},
     "%@ Help": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"%@ Help"}},"ja":{"stringUnit":{"state":"needs_review","value":"%@ヘルプ"}}}},
