@@ -1,16 +1,18 @@
 import Foundation
 
 enum TerrainWriter {
-    static func stage(_ destination: URL, body: (URL) throws -> Void) throws {
-        let files = FileManager.default
-        guard !files.fileExists(atPath: destination.path) else {
-            throw StudioError("Choose a new folder for this export. The destination already exists.")
-        }
-        let folder = destination.deletingLastPathComponent().appendingPathComponent(".terrain-" + UUID().uuidString)
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? files.removeItem(at: folder) }
-        try body(folder)
-        try files.moveItem(at: folder, to: destination)
+    /// Every path a terrain folder or a traversal folder can contain.
+    static func owns(_ path: String) -> Bool {
+        files.contains(path) || VolumeBundle.paths.contains(path) || ScatterBundle.owns(path)
+    }
+    private static let files: Set<String> = [
+        "manifest.json","scene.gltf","rivers.json","lakes.json","height.u16","bedrock.u16","soil.u16","sediment.u16",
+        "wetness.u8","protected.u8","flow_direction.u8","flow_accumulation.u32","filled.u16","water_depth.u16",
+        "passability.u8","fords.u8","chokepoints.u8","height_advantage.i32"
+    ]
+
+    static func stage(_ destination: URL, replacing: Bool = false, body: (URL) throws -> Void) throws {
+        try OutputSafety.write(to: destination, replacing: replacing, owns: owns, body: body)
     }
 
     static func binary<T: FixedWidthInteger>(_ elements: [T]) -> Data {
@@ -29,8 +31,9 @@ enum TerrainWriter {
     }
 
     static func write(_ landscape: Landscape, to url: URL, transient: TransientWater? = nil,
-                      scatter: [ScatterResult] = [], volume: VolumeStack? = nil, simulation: WaterLedger? = nil) throws {
-        try stage(url) { folder in
+                      scatter: [ScatterResult] = [], volume: VolumeStack? = nil, simulation: WaterLedger? = nil,
+                      replacing: Bool = false) throws {
+        try stage(url, replacing: replacing) { folder in
             func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
             let t = landscape
             let bedrock = t.height.indices.map { t.height[$0] - t.soil[$0] - t.sediment[$0] }

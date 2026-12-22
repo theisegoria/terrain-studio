@@ -322,9 +322,9 @@ public struct GameplayMaps: Sendable {
     }
 
     /// Publish the exact inspected masks without rerunning terrain or water.
-    public func export(to output: URL) throws {
+    public func export(to output: URL, replacing: Bool = false) throws {
         let n = snapshot.size
-        try TerrainWriter.stage(output) { folder in
+        try TerrainWriter.stage(output, replacing: replacing) { folder in
             let layers = [("passability.u8", Data(passability)), ("fords.u8", Data(fords)),
                           ("chokepoints.u8", Data(chokepoints)),
                           ("height_advantage.i32", TerrainWriter.binary(advantageCM))]

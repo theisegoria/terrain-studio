@@ -21,6 +21,7 @@ func read(_ path: String) throws -> Project {
 }
 
 func execute() throws -> String {
+    try OutputSafety.check(args)
     if args.first == "history" {
         return try HistoryCommand.run(Array(args.dropFirst()),tool:Studio.cli,
                                       extensions:[Studio.projectExtension]) { bytes,_ in

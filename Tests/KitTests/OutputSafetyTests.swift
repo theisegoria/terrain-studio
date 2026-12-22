@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+@testable import StudioKit
+
+private struct Sandbox {
+    let folder: URL
+    init() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("output-safety-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    func item(_ name: String) -> URL { folder.appendingPathComponent(name) }
+    func remove() { try? FileManager.default.removeItem(at: folder) }
+}
+
+private func small(_ seed: Double = 1) -> Project {
+    var p = Project()
+    p["power"] = 6
+    p["seed"] = seed
+    return p
+}
+
+private func contents(_ folder: URL) throws -> [String: Data] {
+    var files = [String: Data]()
+    for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path) {
+        files[path] = try? Data(contentsOf: folder.appendingPathComponent(path))
+    }
+    return files
+}
+
+@Test func commandsRefuseTheirInputAsOutput() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let fm = FileManager.default
+    let project = box.item("Hill.terrainproject"), link = box.item("Link.terrainproject")
+    let hard = box.item("Hard.terrainproject"), indirect = box.item("Folder")
+    try small().encoded().write(to: project)
+    try fm.createSymbolicLink(at: link, withDestinationURL: project)
+    try fm.linkItem(at: project, to: hard)
+    try fm.createSymbolicLink(at: indirect, withDestinationURL: box.folder)
+    let same = [project.path, link.path, hard.path, box.folder.path + "/./Hill.terrainproject",
+                indirect.appendingPathComponent("Hill.terrainproject").path]
+    for path in same {
+        for flag in ["--out", "--save-session", "--bench"] {
+            #expect(throws: StudioError.self) { try OutputSafety.check(["export", project.path, flag, path]) }
+        }
+        #expect(throws: StudioError.self) { try OutputSafety.check(["volume", "Other", "--rules", project.path, "--out", path]) }
+    }
+    try OutputSafety.check(["export", project.path, "--out", box.item("New.terrain").path])
+    try OutputSafety.check(["train", "--out", project.path])
+    try OutputSafety.check(["export", project.path, "--out"])
+}
+
+@Test func confirmedReplaceSwapsAnEarlierExport() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain"), fresh = box.item("Fresh.terrain")
+    try Engine.export(small(1), to: target)
+    let first = try contents(target)
+    #expect(throws: StudioError.self) { try Engine.export(small(2), to: target) }
+    #expect(try contents(target) == first)
+    try Engine.export(small(2), to: target, replacing: true)
+    try Engine.export(small(2), to: fresh)
+    #expect(try contents(target) == contents(fresh))
+    #expect(try contents(target) != first)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: box.folder.path).sorted() == ["Fresh.terrain", "Hill.terrain"])
+}
+
+@Test func replaceKeepsFilesTheExportDidNotWriteAndDropsStaleOnes() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain")
+    var watered = small()
+    watered["waterEnabled"] = 1
+    watered["waterTicks"] = 1
+    try Engine.export(watered, to: target)
+    let sidecars = ["height.u16.meta", "notes.txt", "scatter/pines.json.meta"]
+    try FileManager.default.createDirectory(at: target.appendingPathComponent("scatter"), withIntermediateDirectories: true)
+    for path in sidecars { try Data(path.utf8).write(to: target.appendingPathComponent(path)) }
+    #expect(FileManager.default.fileExists(atPath: target.appendingPathComponent("water_depth.u16").path))
+    try Engine.export(small(), to: target, replacing: true)
+    for path in sidecars { #expect(try Data(contentsOf: target.appendingPathComponent(path)) == Data(path.utf8)) }
+    #expect(!FileManager.default.fileExists(atPath: target.appendingPathComponent("water_depth.u16").path))
+}
+
+@Test func failedReplaceLeavesTheOldExport() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain")
+    try Engine.export(small(), to: target)
+    let before = try contents(target)
+    #expect(throws: CancellationError.self) {
+        try TerrainWriter.stage(target, replacing: true) { folder in
+            try Data("partial".utf8).write(to: folder.appendingPathComponent("height.u16"))
+            throw CancellationError()
+        }
+    }
+    #expect(try contents(target) == before)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: box.folder.path) == ["Hill.terrain"])
+}
+
+@Test func replaceNeverTouchesAnUnrelatedFolder() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let fm = FileManager.default
+    let photos = box.item("Photos"), other = box.item("Other"), file = box.item("File"), maps = box.item("Maps")
+    for folder in [photos, other] { try fm.createDirectory(at: folder, withIntermediateDirectories: false) }
+    try Data("picture".utf8).write(to: photos.appendingPathComponent("a.jpg"))
+    try Data(#"{"format":"another-tool"}"#.utf8).write(to: other.appendingPathComponent("manifest.json"))
+    try Data("text".utf8).write(to: file)
+    try GameplayMaps(snapshot: TraversalSnapshot(project: small()), grade: 35, depth: 450).export(to: maps)
+    let before = try [photos, other, maps].map(contents)
+    for target in [photos, other, file, maps] {
+        #expect(throws: StudioError.self) { try Engine.export(small(), to: target, replacing: true) }
+    }
+    #expect(try [photos, other, maps].map(contents) == before)
+    #expect(try Data(contentsOf: file) == Data("text".utf8))
+}
+
+@Test func replaceWritesThroughALinkedFolder() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain"), link = box.item("Link.terrain")
+    try Engine.export(small(1), to: target)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+    let before = try contents(target)
+    try Engine.export(small(2), to: link, replacing: true)
+    #expect(try contents(target) != before)
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path)
+}
+
+/// A new export file must join `TerrainWriter.owns`, or a replaced folder would keep a stale copy.
+@Test func everyExportedFileIsOwned() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let box = try Sandbox()
+    defer { box.remove() }
+    var p = try Project.read(Data(contentsOf: root.appendingPathComponent("Examples/Glade.terrainproject")))
+    p["power"] = 6
+    p["waterEnabled"] = 1
+    p["waterTicks"] = 1
+    let cave = #"{"cellM":1,"layers":[{"operation":"add","shape":"sphere","material":1,"points":[[32,34,32]],"radius":6}]}"#
+    p.volume = try JSONDecoder().decode(VolumeStack.self, from: Data(cave.utf8))
+    let target = box.item("Full.terrain")
+    try Engine.export(p, to: target)
+    let files = try contents(target).keys
+    #expect(files.contains("water_depth.u16") && files.contains("scene.gltf"))
+    #expect(files.contains { $0.hasPrefix("scatter/") } && files.contains { $0.hasPrefix("volume/") })
+    #expect(files.filter { !TerrainWriter.owns($0) }.isEmpty)
+}

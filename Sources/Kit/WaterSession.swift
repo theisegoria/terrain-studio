@@ -499,7 +499,7 @@ public final class WaterSession {
             place:source.gridReference?.place(x:Double(x),z:Double(z)),colors:colors)
     }
 
-    public func export(to folder: URL) throws {
+    public func export(to folder: URL, replacing: Bool = false) throws {
         let totals = try ledger()
         let map = Landscape(rebuilding:source,heights:ground,soil:soil,sediment:sediment)
         let depth = Array(UnsafeBufferPointer(start:state.depth,count:ground.count))
@@ -517,7 +517,8 @@ public final class WaterSession {
         guard surviving.reduce(0,{ $0+$1.points.count }) == initialCount-displaced else {
             throw StudioError("The support count changed during export.")
         }
-        try TerrainWriter.write(map,to:folder,transient:water,scatter:surviving,volume:stack,simulation:totals)
+        try TerrainWriter.write(map,to:folder,transient:water,scatter:surviving,volume:stack,simulation:totals,
+                                replacing:replacing)
     }
 
     private struct SurfaceReceipt: Encodable {

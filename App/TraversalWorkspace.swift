@@ -210,7 +210,7 @@ struct TraversalWorkspace: View {
         Task {
             defer { exporting = false }
             do {
-                try await Task.detached(priority:.userInitiated) { try result.maps.export(to:url) }.value
+                try await Task.detached(priority:.userInitiated) { try result.maps.export(to:url,replacing:true) }.value
                 if result.request == request { output = url }
             } catch { NSAlert(error:error).runModal() }
         }

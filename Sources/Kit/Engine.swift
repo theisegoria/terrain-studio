@@ -239,13 +239,15 @@ public enum Engine {
         return preview
     }
 
-    public static func export(_ project: Project, to url: URL) throws {
+    /// `replacing` lets a save panel that has asked swap an earlier export. The command line never sets it.
+    public static func export(_ project: Project, to url: URL, replacing: Bool = false) throws {
         try project.validateVolume()
         let size = (1 << Int(project["power"])) + 1
         let terrain = try Landscape(project, size: size)
         let water = project["waterEnabled"] == 1 ? try TransientWater(terrain, project: project) : nil
         let scatter = try Scatter.generate(terrain,water:water,layers:project.activeScatter)
-        try TerrainWriter.write(terrain, to: url, transient: water, scatter: scatter, volume: project.volume)
+        try TerrainWriter.write(terrain, to: url, transient: water, scatter: scatter, volume: project.volume,
+                                replacing: replacing)
     }
 
     public static func run(_ arguments: [String]) throws -> String {

@@ -97,7 +97,7 @@ private actor WaterWorker {
 
     func save(to url:URL) throws {
         guard let session else { throw StudioError("Reset to start the water simulation.") }
-        try session.export(to:url)
+        try session.export(to:url,replacing:true)
     }
 
     func saveSession(to url:URL) throws {

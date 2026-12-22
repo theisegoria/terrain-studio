@@ -367,7 +367,9 @@ struct Editor: View {
         Task {
             defer { exporting = false }
             do {
-                try await Task.detached(priority: .userInitiated) { try Engine.export(source, to: url) }.value
+                try await Task.detached(priority: .userInitiated) {
+                    try Engine.export(source, to: url, replacing: true)
+                }.value
                 if source == document.project { output = url }
             } catch { NSAlert(error: error).runModal() }
         }

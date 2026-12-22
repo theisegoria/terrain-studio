@@ -52,6 +52,7 @@
 		60A40F0C835FD531011DFB67 /* HermiteCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660A1B50C15CD697F37D5CBE /* HermiteCell.swift */; };
 		61B73DD331B1A2416236208E /* Caves.json in Resources */ = {isa = PBXBuildFile; fileRef = 75901070F281E893023A1182 /* Caves.json */; };
 		64D3C74685F57E925AD9B2F8 /* Hydrology.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04ED92E7E7D6985A11DC43AD /* Hydrology.swift */; };
+		64D6FF0E681D5971B51A4C66 /* OutputSafety.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6834CFFC5F150F817024CBF /* OutputSafety.swift */; };
 		663E71349C117D81D0CDBE4B /* CaptureBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2AD8992684690088910EEA /* CaptureBundle.swift */; };
 		67ED309EA3ED7A300BCF28DF /* UNetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA96FE341FF65FD11D6312D6 /* UNetTests.swift */; };
 		6BD12348D2456AAE75100EB8 /* StudioLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1FEBD5CE58C7326B583E062 /* StudioLink.swift */; };
@@ -77,6 +78,7 @@
 		99C2FF1F7E7F27A8E3CD7AC1 /* ScatterControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BB3673066D09F7FCFFE743 /* ScatterControls.swift */; };
 		A787A355947E8A3DDAA4690B /* StudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A3204A5733AD60ECD7BC42A /* StudioApp.swift */; };
 		A795614B35EA645F8E06D04D /* UNetGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5986078C3A58A43C6B1AD6BC /* UNetGraph.swift */; };
+		A7D92A732514A0BDAE8BC3C5 /* OutputSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E322284A91894444BCAB8875 /* OutputSafetyTests.swift */; };
 		AE25A6EFE0585B3973EB25B0 /* VolumeNoise.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147C0AC5007DB3BBECC9A1EC /* VolumeNoise.swift */; };
 		AF96C081B48201420D508C99 /* ErosionNetwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32AC700C90CEF54F8AAAF329 /* ErosionNetwork.swift */; };
 		AFA9B42E570B0C940301FD38 /* ScanStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6878604D2E01C8BBE6428E0D /* ScanStatistics.swift */; };
@@ -397,6 +399,7 @@
 		DFF47C37BC6C0A56715167B6 /* TerrainStudioTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TerrainStudioTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E23B32F146670A901D0ABE73 /* check.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = check.cpp; sourceTree = "<group>"; };
 		E23C48DF8084419B6B318A5E /* Types.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Types.swift; sourceTree = "<group>"; };
+		E322284A91894444BCAB8875 /* OutputSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputSafetyTests.swift; sourceTree = "<group>"; };
 		E38211C4FCB9EF58A371EDF8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E53D3843FE0458C8FBF9A9C0 /* TerrainPreviewCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerrainPreviewCache.swift; sourceTree = "<group>"; };
 		E611B5279D7D56FA36449008 /* LandformTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LandformTests.swift; sourceTree = "<group>"; };
@@ -411,6 +414,7 @@
 		F29106D6AA8947F217F002D5 /* parity.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = parity.cpp; sourceTree = "<group>"; };
 		F3BB21942D51445B3AE50FD6 /* VolumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeTests.swift; sourceTree = "<group>"; };
 		F6562B2771F07C0EBB4272EE /* companion-link-1.0.sha256 */ = {isa = PBXFileReference; path = "companion-link-1.0.sha256"; sourceTree = "<group>"; };
+		F6834CFFC5F150F817024CBF /* OutputSafety.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputSafety.swift; sourceTree = "<group>"; };
 		F972B8BA777BE9743A285AB5 /* Caldera.terrainproject */ = {isa = PBXFileReference; path = Caldera.terrainproject; sourceTree = "<group>"; };
 		FAE0DBEE131A695F066220E7 /* BundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -598,6 +602,7 @@
 				04ED92E7E7D6985A11DC43AD /* Hydrology.swift */,
 				13B91853B756F1A5D03EE6A5 /* Landform.swift */,
 				08FD4FEC1C7825B4481939DC /* Landscape.swift */,
+				F6834CFFC5F150F817024CBF /* OutputSafety.swift */,
 				154BB8174037F130B9FD80DD /* ScanImport.swift */,
 				4361120EDDB69FBD42AEC095 /* Scatter.swift */,
 				06E6F07164ADEB0E2704A88A /* ScatterBundle.swift */,
@@ -718,6 +723,7 @@
 				E611B5279D7D56FA36449008 /* LandformTests.swift */,
 				8FB751EFB60C042C2994AA0D /* LinkTests.swift */,
 				E6E319997EB0A7492F76B2C3 /* MarchingCubesReference.swift */,
+				E322284A91894444BCAB8875 /* OutputSafetyTests.swift */,
 				B0EC728F6EB9B543AD665482 /* ProjectHistoryTests.swift */,
 				8EEA4C2DCB557FF3B3FFDF14 /* ProjectTests.swift */,
 				951AD332C13152FF151D79A2 /* ReferenceTests.swift */,
@@ -1042,6 +1048,7 @@
 				203B97257C2764B82E2B42E5 /* LandformTests.swift in Sources */,
 				777FC013AF58C0F65BB5A914 /* LinkTests.swift in Sources */,
 				FBE478FF281B9C798206954B /* MarchingCubesReference.swift in Sources */,
+				A7D92A732514A0BDAE8BC3C5 /* OutputSafetyTests.swift in Sources */,
 				E6DE018F518E937CAD22F272 /* ProjectHistoryTests.swift in Sources */,
 				90AB1E96520DD48C02597FA0 /* ProjectTests.swift in Sources */,
 				55A26F52D6A943D494717EF2 /* ReferenceTests.swift in Sources */,
@@ -1085,6 +1092,7 @@
 				64D3C74685F57E925AD9B2F8 /* Hydrology.swift in Sources */,
 				F45B11557B3D36C9E4902842 /* Landform.swift in Sources */,
 				0CBD96505C0C81D59A448CDE /* Landscape.swift in Sources */,
+				64D6FF0E681D5971B51A4C66 /* OutputSafety.swift in Sources */,
 				B8EFF963089D6828B4945201 /* ScanImport.swift in Sources */,
 				853622E97CD6FB9574229BD0 /* Scatter.swift in Sources */,
 				1AC8D30B768AC713CFC24B4D /* ScatterBundle.swift in Sources */,

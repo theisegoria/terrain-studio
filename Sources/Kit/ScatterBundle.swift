@@ -42,6 +42,10 @@ enum ScatterBundle {
                      TerrainWriter.binary(layer.points.map { UInt32($0.cell) })]
     }
 
+    static func owns(_ path: String) -> Bool {
+        path.hasPrefix("scatter/") && suffixes.contains { path.hasSuffix($0) }
+    }
+
     static func write(_ scatter: [ScatterResult], in folder: URL) throws -> Any {
         let base = folder.appendingPathComponent("scatter",isDirectory:true)
         try FileManager.default.createDirectory(at:base,withIntermediateDirectories:false)
