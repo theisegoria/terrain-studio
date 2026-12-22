@@ -14,6 +14,11 @@ import StudioKit
         Window("Pair iPhone", id: "pair-iphone") { PairPhoneWindow() }
             .windowResizability(.contentSize)
             .restorationBehavior(.disabled)
+        Window("\(Studio.name) Help", id: StudioGuide.window) { StudioGuide() }
+            .windowResizability(.contentMinSize)
+            .defaultSize(width: 620, height: 640)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
         Settings {
             Form {
                 Toggle("Show viewport metrics", isOn: $showMetrics)

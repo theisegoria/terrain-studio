@@ -181,7 +181,7 @@ struct TraversalWorkspace: View {
             Button("Export maps…",systemImage:"square.and.arrow.up") {
                 if let current { save(current) }
             }
-            .primaryStudioAction().keyboardShortcut("e",modifiers:[.shift,.command])
+            .primaryStudioAction().keyboardShortcut(.studioExport)
             .disabled(current == nil || exporting)
         }
         .onChange(of:project) { selected = nil }

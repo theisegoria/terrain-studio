@@ -45,17 +45,6 @@ enum Theme {
     }
 }
 
-struct StudioCommands: Commands {
-    @Environment(\.newDocument) private var makeDocument
-    var body: some Commands {
-        CommandGroup(after: .newItem) {
-            Button("Open Demo") { makeDocument(StudioDocument()) }
-                .keyboardShortcut("d", modifiers: [.option,.command])
-        }
-
-    }
-}
-
 extension View {
     func primaryStudioAction() -> some View {
         self.buttonStyle(.borderedProminent).tint(Theme.actionFill).foregroundStyle(Theme.actionLabel)

@@ -106,7 +106,7 @@ struct Editor: View {
             Button("Inspector",systemImage:"sidebar.right") { inspector.toggle() }
             if selected != .traversal {
                 Button("Export",systemImage:"square.and.arrow.up",action:save)
-                    .primaryStudioAction().keyboardShortcut("e",modifiers:[.command,.shift])
+                    .primaryStudioAction().keyboardShortcut(.studioExport)
                     .disabled(exporting || failure != nil || preview == nil)
             }
         }

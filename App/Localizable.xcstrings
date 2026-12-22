@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Open Example": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Example"}},"ja":{"stringUnit":{"state":"needs_review","value":"サンプルを開く"}}}},
+    "%@ Help": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"%@ Help"}},"ja":{"stringUnit":{"state":"needs_review","value":"%@ヘルプ"}}}},
+    "Protected glade": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Protected glade"}},"ja":{"stringUnit":{"state":"needs_review","value":"保護された空き地"}}}},
+    "Still pool": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Still pool"}},"ja":{"stringUnit":{"state":"needs_review","value":"静かな池"}}}},
     "Inspect water depth": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Inspect water depth"}},"ja":{"stringUnit":{"state":"translated","value":"水深を調べる"}}}},
     "Compare the estimated depth under the pointer with the nearest visible grid sample.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Compare the estimated depth under the pointer with the nearest visible grid sample."}},"ja":{"stringUnit":{"state":"translated","value":"ポインタ位置の推定水深と、表示グリッドの最も近い点の水深を比較します。"}}}},
     "Move over the terrain or orbit to inspect the centre. Depths use the visible grid.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Move over the terrain or orbit to inspect the centre. Depths use the visible grid."}},"ja":{"stringUnit":{"state":"translated","value":"地形にポインタを合わせるか、カメラを回して中央の水深を確認します。表示グリッドを使用します。"}}}},

@@ -43,6 +43,14 @@ targets:
         buildPhase: resources
       - path: Examples/Caves.json
         buildPhase: resources
+      - path: Examples/Landforms/Caldera.terrainproject
+        buildPhase: resources
+      - path: Examples/Landforms/Canyon.terrainproject
+        buildPhase: resources
+      - path: Examples/Glade.terrainproject
+        buildPhase: resources
+      - path: Examples/Water/StillPool.terrainproject
+        buildPhase: resources
       - path: Resources/TerrainStudio.icon
         type: file
         buildPhase: resources
