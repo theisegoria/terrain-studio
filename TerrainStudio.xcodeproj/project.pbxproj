@@ -31,6 +31,7 @@
 		2FB15D6ED3136FDA03972EFF /* VolumeMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 471AA8E9F6ACEF573BF2D2EE /* VolumeMesh.swift */; };
 		30C055E79774961BF3AE84E5 /* Scene.metal in Sources */ = {isa = PBXBuildFile; fileRef = 060692A197A319C402B7D969 /* Scene.metal */; };
 		32AE5D082AC464FE13B59FE8 /* ThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80C0185D46B687E45B63643 /* ThemeTests.swift */; };
+		3629708B4FCF985ACBCE954B /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 29055FA220B669C9F117B627 /* InfoPlist.xcstrings */; };
 		38E0605AC074DFB79AC2E229 /* LinkTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 965D72D027E673932A9ACC3F /* LinkTransport.swift */; };
 		3AD8C97F3CE6FE876D41879D /* Runtime in Resources */ = {isa = PBXBuildFile; fileRef = 85FFD6F84F3813FAD56AF977 /* Runtime */; };
 		3B9643A00FC7159647FF1E72 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CB7268A1136AAE366AB4F05 /* main.swift */; };
@@ -283,6 +284,7 @@
 		2317B3D307C308C673D97007 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		271F5465B547E9B3251EEF35 /* TerrainMeshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerrainMeshTests.swift; sourceTree = "<group>"; };
 		2739178A827562489896D818 /* NOTICE */ = {isa = PBXFileReference; path = NOTICE; sourceTree = "<group>"; };
+		29055FA220B669C9F117B627 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		29C748A281CAC901418B039C /* check_strings.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = check_strings.sh; sourceTree = "<group>"; };
 		2C717E1DD5FA4F7978405D8C /* test_volume_preview.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = test_volume_preview.sh; sourceTree = "<group>"; };
 		2C97192F5C2455D5B0731111 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
@@ -555,6 +557,7 @@
 				43FBF8D88C088CB3DC51799A /* ExportChoice.swift */,
 				CF3639B8F33C2B55E5630088 /* GameLinkButton.swift */,
 				54D0917F7D59A8FFBDF8ED3E /* Info.plist */,
+				29055FA220B669C9F117B627 /* InfoPlist.xcstrings */,
 				6A5076033264A8577AD068E7 /* LandformGallery.swift */,
 				2317B3D307C308C673D97007 /* Localizable.xcstrings */,
 				9E3439872E14B5AB884EBF3C /* ScanComparisonSheet.swift */,
@@ -1078,6 +1081,7 @@
 				61B73DD331B1A2416236208E /* Caves.json in Resources */,
 				75D3959E5B9BD55DF61F0301 /* Glade.terrainproject in Resources */,
 				467B52D2C1D5B746901113C6 /* Guide.md in Resources */,
+				3629708B4FCF985ACBCE954B /* InfoPlist.xcstrings in Resources */,
 				5D89AEDD1B203BC2BEAB5BE8 /* LICENSE in Resources */,
 				BCF63F780A20CDA7BDEDCB18 /* Localizable.xcstrings in Resources */,
 				EEC65026F8FA23E16953B0DC /* NOTICE in Resources */,

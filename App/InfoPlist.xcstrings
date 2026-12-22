@@ -1,0 +1,57 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terrain Studio receives approved captures from Ground Scan while Pair iPhone is open."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "「iPhoneとペアリング」を開いている間、Ground Scanで承認したキャプチャを受信します。"
+          }
+        }
+      }
+    },
+    "Terrain Studio Project": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terrain Studio Project"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Terrain Studioプロジェクト"
+          }
+        }
+      }
+    },
+    "Ground Scan Capture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ground Scan Capture"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ground Scanキャプチャ"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
