@@ -32,7 +32,7 @@ The first version meant for download. Everything below was built since December 
 - `--version` for the command-line tool.
 - Undo history saved with the project, if you ask for it.
 - Studio Link sends an export to a running game on the same Mac.
-- Ground Scan captures from an iPhone can be imported or compared. The iPhone app is not part of this download.
+- Ground Scan captures from an iPhone can be imported or compared. Importing shows its progress and can be cancelled without leaving anything behind. The iPhone app is not part of this download.
 
 ### Find your way around
 

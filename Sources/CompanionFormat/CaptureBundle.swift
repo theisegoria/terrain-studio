@@ -100,6 +100,9 @@ public enum CaptureBundle {
     public static let maximumBytes = 1 << 30
     static let maximumManifestBytes = 1 << 20
 
+    /// Called with the bytes handled so far and in all. Throwing stops the work and leaves nothing half made.
+    public typealias Progress = (_ done: Int, _ total: Int) throws -> Void
+
     public static func timestamp(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
@@ -112,13 +115,14 @@ public enum CaptureBundle {
     }
 
     /// Hash a file in pieces so a large payload never has to fit in memory.
-    public static func sha256(of url: URL) throws -> (digest: String, bytes: Int) {
+    public static func sha256(of url: URL, each: (Int) throws -> Void = { _ in }) throws -> (digest: String, bytes: Int) {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hash = SHA256(), total = 0
         while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
             hash.update(data: chunk)
             total += chunk.count
+            try each(total)
         }
         return (hash.finalize().map { String(format: "%02x", $0) }.joined(), total)
     }
@@ -148,7 +152,8 @@ public enum CaptureBundle {
     /// Decode the manifest and check every listed file's size and hash.
     /// A capture with a wrong, missing or oversized file is rejected whole.
     public static func open<Studio>(_ bundle: URL, format: String, maximumVersion: Int,
-                                    studio: Studio.Type = Studio.self) throws -> CaptureManifest<Studio> {
+                                    studio: Studio.Type = Studio.self,
+                                    progress: Progress = { _, _ in }) throws -> CaptureManifest<Studio> {
         func checkDirectory(_ url: URL) throws {
             let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values.isDirectory == true, values.isSymbolicLink == false else {
@@ -179,6 +184,8 @@ public enum CaptureBundle {
             throw CaptureError("The capture identifier is not a UUID.")
         }
         var seen = Set<String>(), total = size
+        let listed = manifest.files.reduce(0) { min(maximumBytes, $0 + max(0, min(maximumBytes, $1.bytes))) }
+        var checked = 0
         for file in manifest.files {
             guard safe(file.path), seen.insert(file.path.lowercased()).inserted, file.bytes >= 0 else {
                 throw CaptureError("The capture lists an unsafe or repeated file path.")
@@ -197,9 +204,10 @@ public enum CaptureBundle {
             guard actual == file.bytes else {
                 throw CaptureError("\(file.path) has \(actual) bytes. The manifest lists \(file.bytes).")
             }
-            guard try sha256(of: url).digest == file.sha256 else {
+            guard try sha256(of: url, each: { try progress(checked + $0, listed) }).digest == file.sha256 else {
                 throw CaptureError("\(file.path) does not match its SHA-256 in the manifest.")
             }
+            checked += file.bytes
         }
         return manifest
     }
@@ -250,7 +258,9 @@ public enum CaptureBundle {
 
     /// Copy a checked bundle: the manifest bytes as they are, so unknown fields
     /// survive, and only the files the manifest lists.
-    public static func copy(_ bundle: URL, files: [String], to destination: URL) throws {
+    /// `progress` counts files here, because the system copies each one in a single step.
+    public static func copy(_ bundle: URL, files: [String], to destination: URL,
+                            progress: Progress = { _, _ in }) throws {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: destination.path) else {
             throw CaptureError("\(destination.lastPathComponent) already exists. Existing captures are kept.")
@@ -259,11 +269,13 @@ public enum CaptureBundle {
             .appendingPathComponent(".capture-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         do {
-            for path in [manifestName] + files {
+            for (done, path) in ([manifestName] + files).enumerated() {
+                try progress(done, files.count + 1)
                 let target = staging.appendingPathComponent(path)
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try fm.copyItem(at: bundle.appendingPathComponent(path), to: target)
             }
+            try progress(files.count + 1, files.count + 1)
             try fm.moveItem(at: staging, to: destination)
         } catch {
             try? fm.removeItem(at: staging)

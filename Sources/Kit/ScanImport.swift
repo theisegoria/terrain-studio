@@ -22,12 +22,15 @@ extension Engine {
 
     /// Import a field scan into a new project file. The bundle is copied to
     /// `captures/` beside the project and pinned in the project's suite block.
+    /// `progress` runs from 0 to 1. Throwing from it stops the import and removes what it had copied.
     @discardableResult
-    public static func importScan(_ bundle: URL, to project: URL) throws -> String {
+    public static func importScan(_ bundle: URL, to project: URL,
+                                  progress: (Double) throws -> Void = { _ in }) throws -> String {
         let bundle = bundle.absoluteURL.standardizedFileURL, project = project.absoluteURL.standardizedFileURL
         guard project.pathExtension.lowercased() == Studio.projectExtension else { throw StudioError(verbatim:scanHelp) }
         let capture: GroundScan.Capture
-        do { capture = try GroundScan.read(bundle) } catch let error as CaptureError { throw StudioError(verbatim:error.message) }
+        do { capture = try GroundScan.read(bundle) { try progress(0.7 * Double($0) / Double(max(1, $1))) } }
+        catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         guard capture.manifest.studio.mode == .field, let heights = capture.heightCM else {
             throw StudioError("A patch scan is a reference, not terrain. Use compare-scan to read it against a project.")
         }
@@ -36,10 +39,17 @@ extension Engine {
             throw StudioError("Choose a new project path. Existing files are preserved.")
         }
         let folder = project.deletingLastPathComponent().appendingPathComponent(captureFolder, isDirectory: true)
+        let hadFolder = fm.fileExists(atPath: folder.path)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        var finished = false
+        // rmdir only takes a folder away while it is empty.
+        defer { if !finished && !hadFolder { rmdir(folder.path) } }
         let copy = folder.appendingPathComponent(bundle.lastPathComponent, isDirectory: true)
-        do { try CaptureBundle.copy(bundle, files: capture.manifest.files.map(\.path), to: copy) }
-        catch let error as CaptureError { throw StudioError(verbatim:error.message) }
+        do {
+            try CaptureBundle.copy(bundle, files: capture.manifest.files.map(\.path), to: copy) {
+                try progress(0.7 + 0.25 * Double($0) / Double(max(1, $1)))
+            }
+        } catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         do {
             var next = try importing(heights, named: "height.u16", into: Project())
             next.name = bundle.deletingPathExtension().lastPathComponent
@@ -47,7 +57,10 @@ extension Engine {
             history.enable()
             try history.link(HistoryReference.make(file: copy, relativeTo: project, kind: scanReferenceKind,
                                                    role: scanReferenceRole))
-            try history.encoded().write(to: project, options: .withoutOverwriting)
+            let encoded = try history.encoded()
+            try progress(0.98)
+            try encoded.write(to: project, options: .withoutOverwriting)
+            finished = true
         } catch {
             try? fm.removeItem(at: copy)
             throw error

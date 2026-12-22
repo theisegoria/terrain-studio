@@ -14,6 +14,10 @@ import StudioKit
         Window("Pair iPhone", id: "pair-iphone") { PairPhoneWindow() }
             .windowResizability(.contentSize)
             .restorationBehavior(.disabled)
+        Window("Import Capture", id: CaptureImport.window) { CaptureImportWindow() }
+            .windowResizability(.contentSize)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
         Window("\(Studio.name) Help", id: StudioArticle.guide) { StudioArticle(StudioArticle.guide) }
             .windowResizability(.contentMinSize)
             .defaultSize(width: 620, height: 640)

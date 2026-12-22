@@ -208,8 +208,9 @@ public enum GroundScan {
     }
 
     /// Check a bundle's manifest and hashes, then decode its rasters.
-    public static func read(_ url: URL) throws -> Capture {
-        let manifest: Manifest = try CaptureBundle.open(url, format: format, maximumVersion: formatVersion)
+    public static func read(_ url: URL, progress: CaptureBundle.Progress = { _, _ in }) throws -> Capture {
+        let manifest: Manifest = try CaptureBundle.open(url, format: format, maximumVersion: formatVersion,
+                                                        progress: progress)
         let studio = manifest.studio
         guard (3...2049).contains(studio.side), studio.cellM > 0, studio.cellM.isFinite, studio.baseM.isFinite,
               studio.north == "scan" else {

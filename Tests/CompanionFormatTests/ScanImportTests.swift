@@ -84,6 +84,39 @@ private func centimetres(_ data: Data) -> [UInt16] {
     #expect(throws: StudioError.self) { try Engine.run(["import-scan", url.path]) }
 }
 
+@Test func largeCaptureReportsProgressAndStopsWithoutLeavingAnything() throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let (url, _) = try bundle(.field, in: folder)
+    try CaptureBundle.update(url, payload: .init(path: "large.bin", role: "test-large", data: Data(count: 64 << 20)))
+    let work = folder.appendingPathComponent("Work", isDirectory: true)
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    let project = work.appendingPathComponent("Paddock.terrainproject")
+
+    // Stop while the files are being checked, and again after they are copied.
+    for limit in [0.3, 0.96] {
+        #expect(throws: CancellationError.self) {
+            try Engine.importScan(url, to: project) { if $0 >= limit { throw CancellationError() } }
+        }
+        #expect(try fm.contentsOfDirectory(atPath: work.path).isEmpty)
+    }
+    #expect(try GroundScan.read(url).manifest.files.contains { $0.path == "large.bin" })
+
+    var seen = [Double]()
+    try Engine.importScan(url, to: project) { seen.append($0) }
+    #expect(seen.count > 50 && seen == seen.sorted() && seen.allSatisfy { (0...1).contains($0) })
+    #expect(try GroundScan.read(work.appendingPathComponent("captures/Paddock.groundscan")).manifest.files.count
+        == GroundScan.read(url).manifest.files.count)
+    // A folder that was there before stays, even when the import is stopped.
+    let other = work.appendingPathComponent("Other.terrainproject")
+    try fm.moveItem(at: work.appendingPathComponent("captures/Paddock.groundscan"), to: work.appendingPathComponent("captures/Kept.groundscan"))
+    #expect(throws: CancellationError.self) {
+        try Engine.importScan(url, to: other) { if $0 >= 0.96 { throw CancellationError() } }
+    }
+    #expect(try fm.contentsOfDirectory(atPath: work.appendingPathComponent("captures").path) == ["Kept.groundscan"])
+}
+
 @Test func importScanRejectsTamperedAndPatchBundles() throws {
     let folder = try ScanFixture.temporary()
     let fm = FileManager.default
