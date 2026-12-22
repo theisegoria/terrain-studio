@@ -2,8 +2,8 @@ import Foundation
 
 /// Keeps commands and exports from destroying files the user did not offer up.
 public enum OutputSafety {
-    /// Flags whose value is a path the command writes.
-    private static let outputs: Set<String> = ["--out","--save-session","--bench"]
+    /// Flags whose value is a path that a command of any studio writes.
+    private static let outputs: Set<String> = ["--out","--patch-out","--capsule-out","--save-session","--bench","--library"]
 
     private static func identity(_ path: String) -> [UInt64]? {
         var info = stat()
