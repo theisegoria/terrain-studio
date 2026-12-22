@@ -1,3 +1,4 @@
+CHANGELOG.md
 CONTRIBUTING.md
 Examples/Caves.json
 Examples/Forest.json

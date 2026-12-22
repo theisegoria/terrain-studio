@@ -1,6 +1,6 @@
 # Terrain Studio architecture and roadmap
 
-See the [0.2 plan](Version-0.2.md) for proposed features, migration and acceptance tests.
+See [0.2 targets and what was built](Version-0.2.md) for the state of each feature, its original target and the measurements.
 
 The document window and `terrain-studio` share StudioKit. The front end owns selection, camera and playback. The kit owns project decoding, the processing pipeline, preview geometry and export. The game-facing reader lives in `Runtime`. The app does not need a game checkout.
 
