@@ -305,3 +305,7 @@ private func centimetres(_ data: Data) -> [UInt16] {
     #expect(!FileManager.default.fileExists(atPath: history.path))
 }
 #endif
+
+@Test func captureErrorsKeepNumbersPlain() {
+    #expect(CaptureError("\(12345) points.").message == "12345 points.")
+}

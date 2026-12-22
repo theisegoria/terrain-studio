@@ -44,3 +44,7 @@ private struct Catalog: Decodable {
         #expect(placeholders(key) == placeholders(japanese),"\(key)")
     }
 }
+
+@Test func errorsKeepNumbersPlain() {
+    #expect(StudioError("Row \(12345) of \(UInt64(9876543)).").message == "Row 12345 of 9876543.")
+}
