@@ -13,9 +13,6 @@ fileGroups:
   - script
   - Package.swift
   - project.yml
-  - LICENSE
-  - NOTICE
-  - THIRD_PARTY_NOTICES.md
   - App/Info.plist
   - Resources/IconArtwork/README.md
   - Tests/Runtime
@@ -50,6 +47,12 @@ targets:
       - path: Examples/Glade.terrainproject
         buildPhase: resources
       - path: Examples/Water/StillPool.terrainproject
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
+      - path: NOTICE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
       - path: Resources/TerrainStudio.icon
         type: file

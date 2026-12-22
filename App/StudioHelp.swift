@@ -35,8 +35,11 @@ struct StudioCommands: Commands {
                 }
             }
         }
+        CommandGroup(after:.appInfo) {
+            Button("Acknowledgements") { openWindow(id:StudioArticle.credits) }
+        }
         CommandGroup(replacing:.help) {
-            Button("\(Studio.name) Help") { openWindow(id:StudioGuide.window) }
+            Button("\(Studio.name) Help") { openWindow(id:StudioArticle.guide) }
                 .keyboardShortcut("?",modifiers:.command)
         }
     }
@@ -50,20 +53,35 @@ struct StudioCommands: Commands {
     }
 }
 
-/// The short offline guide, Guide.md, in the language the app is using.
-struct StudioGuide: View {
-    static let window = "guide"
+/// Shows text files from inside the app: the offline guide in the app's language, or the licenses and credits.
+struct StudioArticle: View {
+    static let guide = "guide", credits = "acknowledgements"
 
     private enum Block {
         case title(AttributedString), heading(AttributedString), item(AttributedString), text(AttributedString)
+        case license(String)
     }
-    private static let blocks: [Block] = {
-        guard let url = Bundle.main.url(forResource:"Guide",withExtension:"md"),
-              let source = try? String(contentsOf:url,encoding:.utf8) else { return [] }
-        return source.split(separator:"\n").compactMap { line in
+    private let blocks: [Block]
+
+    init(_ window: String) {
+        blocks = window == Self.guide ? Self.read(Self.file("Guide.md"))
+            : Self.read(Self.file("NOTICE")) + Self.read(Self.file("THIRD_PARTY_NOTICES.md")) + [.license(Self.file("LICENSE"))]
+    }
+
+    private static func file(_ name: String) -> String {
+        guard let url = Bundle.main.url(forResource:name,withExtension:nil),
+              let words = try? String(contentsOf:url,encoding:.utf8) else { return "" }
+        return words
+    }
+
+    private static func read(_ source: String) -> [Block] {
+        source.split(separator:"\n").compactMap { line in
             func rich(_ dropped: Int) -> AttributedString {
                 let words = String(line.dropFirst(dropped))
-                return (try? AttributedString(markdown:words)) ?? AttributedString(words)
+                guard var text = try? AttributedString(markdown:words) else { return AttributedString(words) }
+                // A path in the repository leads nowhere from inside the app.
+                for run in text.runs where run.link != nil && run.link?.scheme == nil { text[run.range].link = nil }
+                return text
             }
             if line.hasPrefix("<!--") { return nil }
             if line.hasPrefix("## ") { return .heading(rich(3)) }
@@ -71,12 +89,12 @@ struct StudioGuide: View {
             if line.hasPrefix("- ") { return .item(rich(2)) }
             return .text(rich(0))
         }
-    }()
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
-                ForEach(Array(Self.blocks.enumerated()),id:\.offset) { _,block in
+                ForEach(Array(blocks.enumerated()),id:\.offset) { _,block in
                     switch block {
                     case .title(let words): Text(words).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     case .heading(let words):
@@ -87,6 +105,7 @@ struct StudioGuide: View {
                             Text(words)
                         }
                     case .text(let words): Text(words)
+                    case .license(let words): Text(verbatim:words).font(.caption.monospaced()).padding(.top,12)
                     }
                 }
             }

@@ -52,6 +52,7 @@
 		5C462CF576F0B89CC7333BDA /* TerrainSurfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A03DF6DA9BEE8C7D7D56A0DC /* TerrainSurfaceTests.swift */; };
 		5D13A517159BB1A8C021B137 /* ScatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CBA9CD707C73710A8448882 /* ScatterTests.swift */; };
 		5D5621272AAF107FE156AE56 /* CompanionLinkUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 616615C5731D7FB077906AB0 /* CompanionLinkUI.swift */; };
+		5D89AEDD1B203BC2BEAB5BE8 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = A42F24A379BBF687150D7712 /* LICENSE */; };
 		6000B7F7578E0884C2E6403C /* BenchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F395E5BA94E0C3C3DAD2D2 /* BenchTests.swift */; };
 		60A40F0C835FD531011DFB67 /* HermiteCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660A1B50C15CD697F37D5CBE /* HermiteCell.swift */; };
 		61B73DD331B1A2416236208E /* Caves.json in Resources */ = {isa = PBXBuildFile; fileRef = 75901070F281E893023A1182 /* Caves.json */; };
@@ -97,6 +98,7 @@
 		C1BEF6EF7E59A4BCD74D2E10 /* Canyon.terrainproject in Resources */ = {isa = PBXBuildFile; fileRef = 340AC2EDD7DFE9F84D20296D /* Canyon.terrainproject */; };
 		C2AB1F23B3E71FD286510C78 /* BundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0DBEE131A695F066220E7 /* BundleTests.swift */; };
 		C340FBEDE2E8DE7B1E308F17 /* TerrainReliefTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DF082E5849ABD4C909674C7 /* TerrainReliefTests.swift */; };
+		C428A1843B00C0DD7D57CF74 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 5D47112978671CEF9E1C011D /* THIRD_PARTY_NOTICES.md */; };
 		C7CD0E0EA7D48C878B7C153F /* TransientWater.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA07A26516566FD58EEE7008 /* TransientWater.swift */; };
 		C81A97B850F38CC8BE57DE67 /* StudioBench.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4AE7DFC9A63F8550E8651A4 /* StudioBench.swift */; };
 		C826282105CEDBE57BE8C0E0 /* HistoryReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3505559B3DDAB699DC0E10C /* HistoryReference.swift */; };
@@ -119,6 +121,7 @@
 		E5702F2F5429907103C3866A /* libTerrainStudioCompanionFormat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 475D9036921B178F0BF59457 /* libTerrainStudioCompanionFormat.a */; };
 		E6DE018F518E937CAD22F272 /* ProjectHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0EC728F6EB9B543AD665482 /* ProjectHistoryTests.swift */; };
 		E8F50F73BBD194F2939D8B5D /* VolumeControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1613ACD27E1931A1846F4D3 /* VolumeControls.swift */; };
+		EEC65026F8FA23E16953B0DC /* NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = 2739178A827562489896D818 /* NOTICE */; };
 		F00E9320F0EBB51E00BEAAD6 /* StudioHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DCAFB74895A0C53B6002875 /* StudioHelp.swift */; };
 		F2AEDF4D40DF289970221DB1 /* CommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C685E53240A08F7BC2AEF4A0 /* CommandTests.swift */; };
 		F3E273171BB33F6C0D4D7647 /* LinkProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 317F54FD2EF6A3DB328E9D4C /* LinkProtocol.swift */; };
@@ -1053,9 +1056,12 @@
 				61B73DD331B1A2416236208E /* Caves.json in Resources */,
 				75D3959E5B9BD55DF61F0301 /* Glade.terrainproject in Resources */,
 				467B52D2C1D5B746901113C6 /* Guide.md in Resources */,
+				5D89AEDD1B203BC2BEAB5BE8 /* LICENSE in Resources */,
 				BCF63F780A20CDA7BDEDCB18 /* Localizable.xcstrings in Resources */,
+				EEC65026F8FA23E16953B0DC /* NOTICE in Resources */,
 				3AD8C97F3CE6FE876D41879D /* Runtime in Resources */,
 				5AE2EF2511CA808A3AF1DD14 /* StillPool.terrainproject in Resources */,
+				C428A1843B00C0DD7D57CF74 /* THIRD_PARTY_NOTICES.md in Resources */,
 				0D2D6D3466F5654241A6E893 /* TerrainStudio.icon in Resources */,
 				B66E1C1B38680F5E187E2171 /* ThreeCaves.json in Resources */,
 			);

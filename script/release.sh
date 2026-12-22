@@ -124,6 +124,7 @@ done
 
 stage_release_files "$stage"
 verify_bundled_runtime "$app" "$stage"
+verify_bundled_notices "$app" "$stage"
 pin_release_links "$stage" "$revision"
 ln -s /Applications "$stage/Applications"
 cat > "$stage/Read Me.txt" <<GUIDE

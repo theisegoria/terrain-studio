@@ -46,6 +46,13 @@ done
 mkdir -p "$work/app/Contents/Resources"
 cp -R "$work/disk/Runtime" "$work/app/Contents/Resources/"
 verify_bundled_runtime "$work/app" "$work/disk"
+cp "$work/disk/LICENSE" "$work/disk/NOTICE" "$work/disk/THIRD_PARTY_NOTICES.md" "$work/app/Contents/Resources/"
+verify_bundled_notices "$work/app" "$work/disk"
+for entry in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
+    mv "$work/app/Contents/Resources/$entry" "$work/held"
+    if (verify_bundled_notices "$work/app" "$work/disk") >/dev/null 2>&1; then fail "Accepted an app without $entry."; fi
+    mv "$work/held" "$work/app/Contents/Resources/$entry"
+done
 printf 'different\n' > "$work/app/Contents/Resources/Runtime/other.h"
 if (verify_bundled_runtime "$work/app" "$work/disk") >/dev/null 2>&1; then fail "Accepted modified bundled Runtime."; fi
 printf 'private\n' > "$root/Runtime/.hidden"

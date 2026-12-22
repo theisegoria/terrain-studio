@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Acknowledgements": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Acknowledgements"}},"ja":{"stringUnit":{"state":"needs_review","value":"謝辞とライセンス"}}}},
     "Open Example": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Example"}},"ja":{"stringUnit":{"state":"needs_review","value":"サンプルを開く"}}}},
     "%@ Help": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"%@ Help"}},"ja":{"stringUnit":{"state":"needs_review","value":"%@ヘルプ"}}}},
     "Protected glade": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Protected glade"}},"ja":{"stringUnit":{"state":"needs_review","value":"保護された空き地"}}}},

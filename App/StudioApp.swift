@@ -14,7 +14,12 @@ import StudioKit
         Window("Pair iPhone", id: "pair-iphone") { PairPhoneWindow() }
             .windowResizability(.contentSize)
             .restorationBehavior(.disabled)
-        Window("\(Studio.name) Help", id: StudioGuide.window) { StudioGuide() }
+        Window("\(Studio.name) Help", id: StudioArticle.guide) { StudioArticle(StudioArticle.guide) }
+            .windowResizability(.contentMinSize)
+            .defaultSize(width: 620, height: 640)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
+        Window("Acknowledgements", id: StudioArticle.credits) { StudioArticle(StudioArticle.credits) }
             .windowResizability(.contentMinSize)
             .defaultSize(width: 620, height: 640)
             .restorationBehavior(.disabled)

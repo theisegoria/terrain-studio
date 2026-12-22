@@ -49,6 +49,14 @@ verify_bundled_runtime() {
     diff -qr "$target/Runtime" "$embedded" || fail "Bundled Runtime differs from published sources."
 }
 
+verify_bundled_notices() {
+    local app_path="$1" target="$2" file
+    for file in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
+        [[ -s "$target/$file" ]] && cmp -s "$target/$file" "$app_path/Contents/Resources/$file" ||
+            fail "$file is missing from the app or the download, or the two differ."
+    done
+}
+
 # Studio.swift holds the only typed version. The app takes its version from the
 # Xcode project, so all of them must agree before anything is built.
 release_version() {
