@@ -66,6 +66,7 @@
 		807704163B3EB53B78BA8C2F /* HeightReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F700038FFE08F96F73A64D /* HeightReference.swift */; };
 		80F95E72E55023A235C0A79C /* TerrainRelief.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316DD3D5097BC6C64401B921 /* TerrainRelief.swift */; };
 		853622E97CD6FB9574229BD0 /* Scatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4361120EDDB69FBD42AEC095 /* Scatter.swift */; };
+		88497EC85FBF5C16905B1D25 /* VersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E2775A2294D02D386088785 /* VersionTests.swift */; };
 		8B61F530EE9A4A266A6A8B19 /* TerrainPickingGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = C37EA3C5D886481C15608452 /* TerrainPickingGrid.swift */; };
 		8E7438C934F397992DA5D480 /* ScanImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4D67F5F20792E74870B49F0 /* ScanImportTests.swift */; };
 		90AB1E96520DD48C02597FA0 /* ProjectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EEA4C2DCB557FF3B3FFDF14 /* ProjectTests.swift */; };
@@ -247,6 +248,7 @@
 		0B48B845FB23DA56BCEAD723 /* ReliefBanks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReliefBanks.swift; sourceTree = "<group>"; };
 		0C5FA09AE2E3435528EB4229 /* release.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = release.sh; sourceTree = "<group>"; };
 		0D68956DAE41469FE1E91999 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		0E2775A2294D02D386088785 /* VersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionTests.swift; sourceTree = "<group>"; };
 		0EA1A8FC7E2F132BB8E6EF9C /* cell_rates.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cell_rates.c; sourceTree = "<group>"; };
 		12BA4DF0A379A972469CBA63 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		136E07CD831EF8D30124DF06 /* ReliefBanks.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = ReliefBanks.metal; sourceTree = "<group>"; };
@@ -725,6 +727,7 @@
 				A03DF6DA9BEE8C7D7D56A0DC /* TerrainSurfaceTests.swift */,
 				D80C0185D46B687E45B63643 /* ThemeTests.swift */,
 				AA96FE341FF65FD11D6312D6 /* UNetTests.swift */,
+				0E2775A2294D02D386088785 /* VersionTests.swift */,
 				F3BB21942D51445B3AE50FD6 /* VolumeTests.swift */,
 				86D9D48CD683138FBC142DCE /* WaterSessionTests.swift */,
 				879D2D29D9B1D96C1F11D270 /* WaterTests.swift */,
@@ -1050,6 +1053,7 @@
 				5C462CF576F0B89CC7333BDA /* TerrainSurfaceTests.swift in Sources */,
 				32AE5D082AC464FE13B59FE8 /* ThemeTests.swift in Sources */,
 				67ED309EA3ED7A300BCF28DF /* UNetTests.swift in Sources */,
+				88497EC85FBF5C16905B1D25 /* VersionTests.swift in Sources */,
 				75405F8246C34238F99D1569 /* VolumeTests.swift in Sources */,
 				6F8D5D66BD1EB39E5BCAC7F2 /* WaterSessionTests.swift in Sources */,
 				40F989455A61B9B00F5B8489 /* WaterTests.swift in Sources */,

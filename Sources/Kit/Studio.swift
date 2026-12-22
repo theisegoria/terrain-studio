@@ -2,6 +2,8 @@ public enum Studio {
     public static let name = "Terrain Studio"
     public static let identifier = "io.github.theisegoria.terrainstudio"
     public static let cli = "terrain-studio"
+    /// The only typed version. A test compares it with project.yml, and release.sh with the built app.
+    public static let version = "0.1.0"
     public static let projectExtension = "terrainproject"
     public static let sample = "River valley"
     public static let accent: UInt32 = 0x6A8F3A

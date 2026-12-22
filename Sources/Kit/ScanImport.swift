@@ -364,7 +364,7 @@ enum ScanBench {
         var data = Data()
         for metric in metrics {
             let record = StudioBench.Record(
-                runID: run, format: "studio.bench", schemaVersion: 1, tool: Studio.cli, toolVersion: "0.1.0",
+                runID: run, format: "studio.bench", schemaVersion: 1, tool: Studio.cli, toolVersion: Studio.version,
                 gitCommit: commit, dirty: dirty, date: date, machine: machine, gate: gate, metric: metric.name,
                 value: metric.value, unit: metric.unit, better: metric.better, item: "ground-scan",
                 threshold: metric.threshold, seed: seed, hash: metric.hash)
