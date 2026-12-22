@@ -74,11 +74,11 @@ enum VolumeBundle {
             let meta = try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
             guard meta.isRegularFile == true, meta.isSymbolicLink == false,
                   let size = meta.fileSize, (1...limit).contains(size), expected == nil || expected == size else {
-                throw StudioError("Unexpected file type or length for "+path)
+                throw StudioError("Unexpected file type or length for \(path)")
             }
             let data = try Data(contentsOf:url)
             guard data.count == size, crc == nil || crc == TransientWater.checksum(data) else {
-                throw StudioError("Volume checksum failed for "+path)
+                throw StudioError("Volume checksum failed for \(path)")
             }
             return data
         }
@@ -136,7 +136,7 @@ enum VolumeBundle {
     }
 
     static func command(_ args: [String]) throws -> String {
-        guard args.count == 6, args[2] == "--rules", args[4] == "--out" else { throw StudioError(Engine.help) }
+        guard args.count == 6, args[2] == "--rules", args[4] == "--out" else { throw StudioError(verbatim:Engine.help) }
         var timeline = try HistoryTimeline(data:Data(contentsOf:URL(fileURLWithPath:args[1])),tool:Studio.cli)
         var project = try Project.read(timeline.current)
         let rules = try Data(contentsOf:URL(fileURLWithPath:args[3]))
@@ -154,7 +154,7 @@ enum VolumeBundle {
         case "terrain":
             try Engine.export(project,to:url)
             return "Exported \(stack.active.count) active volume layers into \(url.lastPathComponent)."
-        default: throw StudioError(Engine.help)
+        default: throw StudioError(verbatim:Engine.help)
         }
     }
 }

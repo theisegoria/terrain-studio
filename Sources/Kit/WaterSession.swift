@@ -528,7 +528,7 @@ public final class WaterSession {
     }
 
     static func command(_ args: [String]) throws -> String {
-        guard args.count >= 6 else { throw StudioError(Engine.help) }
+        guard args.count >= 6 else { throw StudioError(verbatim:Engine.help) }
         let p = try Project.read(Data(contentsOf:URL(fileURLWithPath:args[1])))
         var ticks: Int?, destination: URL?, rain: Int?, resume: URL?, session: URL?
         var rates = [SIMD2<Int>: WaterCellRates]()
@@ -546,20 +546,20 @@ public final class WaterSession {
                 surfaceOperation = option
                 continue
             }
-            guard index < args.count else { throw StudioError(Engine.help) }
+            guard index < args.count else { throw StudioError(verbatim:Engine.help) }
             let value = args[index]
             index += 1
             switch option {
             case "--ticks" where ticks == nil:
-                guard let t = Int(value), (0...120).contains(t) else { throw StudioError(Engine.help) }
+                guard let t = Int(value), (0...120).contains(t) else { throw StudioError(verbatim:Engine.help) }
                 ticks = t
             case "--rain-mm" where rain == nil:
-                guard let r = Int(value), (0...10).contains(r) else { throw StudioError(Engine.help) }
+                guard let r = Int(value), (0...10).contains(r) else { throw StudioError(verbatim:Engine.help) }
                 rain = r
             case "--spring", "--evaporate", "--inflow", "--rain-at":
                 let fields = value.split(separator:",",omittingEmptySubsequences:false)
                 guard fields.count == 3, let x = Int(fields[0]), let z = Int(fields[1]),
-                      let amount = Int(fields[2]) else { throw StudioError(Engine.help) }
+                      let amount = Int(fields[2]) else { throw StudioError(verbatim:Engine.help) }
                 let cell = SIMD2(x,z)
                 guard specified[option, default: []].insert(cell).inserted else {
                     throw StudioError("Each cell may have only one value for \(option).")
@@ -573,31 +573,31 @@ public final class WaterSession {
                 }
                 rates[cell] = site
             case "--out" where destination == nil:
-                guard !value.isEmpty, value.lowercased().hasSuffix(".terrain") else { throw StudioError(Engine.help) }
+                guard !value.isEmpty, value.lowercased().hasSuffix(".terrain") else { throw StudioError(verbatim:Engine.help) }
                 destination = URL(fileURLWithPath:value)
             case "--resume" where resume == nil:
-                guard value.lowercased().hasSuffix("."+sessionExtension) else { throw StudioError(Engine.help) }
+                guard value.lowercased().hasSuffix("."+sessionExtension) else { throw StudioError(verbatim:Engine.help) }
                 resume = URL(fileURLWithPath:value)
             case "--save-session" where session == nil:
-                guard value.lowercased().hasSuffix("."+sessionExtension) else { throw StudioError(Engine.help) }
+                guard value.lowercased().hasSuffix("."+sessionExtension) else { throw StudioError(verbatim:Engine.help) }
                 session = URL(fileURLWithPath:value)
             case "--dig":
                 let fields = value.split(separator:",",omittingEmptySubsequences:false)
                 let v = fields.compactMap { Int($0) }
                 guard fields.count == 4, v.count == 4, v[0] >= (operations.last?.tick ?? 0),
-                      operations.count < 512 else { throw StudioError(Engine.help) }
+                      operations.count < 512 else { throw StudioError(verbatim:Engine.help) }
                 operations.append((v[0],(v[1],v[2]),nil,v[3]))
             case "--dig-at":
                 let fields = value.split(separator:",",omittingEmptySubsequences:false)
                 guard fields.count == 4, let tick = Int(fields[0]), let e = Double(fields[1]), let n = Double(fields[2]),
                       let cut = Int(fields[3]), e.isFinite, n.isFinite, tick >= (operations.last?.tick ?? 0),
-                      operations.count < 512 else { throw StudioError(Engine.help) }
+                      operations.count < 512 else { throw StudioError(verbatim:Engine.help) }
                 operations.append((tick,nil,(e,n),cut))
-            default: throw StudioError(Engine.help)
+            default: throw StudioError(verbatim:Engine.help)
             }
         }
         guard let ticks, destination != nil || session != nil, (operations.last?.tick ?? 0) <= ticks else {
-            throw StudioError(Engine.help)
+            throw StudioError(verbatim:Engine.help)
         }
         for url in [destination,session] {
             if let url, FileManager.default.fileExists(atPath:url.path) {

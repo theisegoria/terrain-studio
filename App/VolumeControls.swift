@@ -102,7 +102,7 @@ struct VolumeControls: View {
         }
         .sheet(item:$draft) { item in
             VolumeEditor(initial:item,width:width,spacing:spacing) { value in
-                guard value.original == document.project.volume else { throw StudioError(String(localized:"The stack changed. Reopen the layer.")) }
+                guard value.original == document.project.volume else { throw StudioError("The stack changed. Reopen the layer.") }
                 var updated = layers
                 if let i = value.index { updated[i] = value.layer } else { updated.append(value.layer) }
                 let stack = VolumeStack(cellM:spacing,layers:updated,mesher:mesher)
@@ -145,9 +145,9 @@ struct VolumeControls: View {
             let handle = try FileHandle(forReadingFrom:url)
             defer { try? handle.close() }
             let data = try handle.read(upToCount:1_048_577) ?? Data()
-            guard data.count <= 1_048_576 else { throw StudioError(String(localized:"Use a volume recipe under 1 MiB.")) }
+            guard data.count <= 1_048_576 else { throw StudioError("Use a volume recipe under 1 MiB.") }
             let stack = try JSONDecoder().decode(VolumeStack.self,from:data)
-            guard !stack.layers.isEmpty else { throw StudioError(String(localized:"No volume layers found.")) }
+            guard !stack.layers.isEmpty else { throw StudioError("No volume layers found.") }
             commit(stack,action:"Import volume layers")
         } catch { issue = error.localizedDescription }
     }

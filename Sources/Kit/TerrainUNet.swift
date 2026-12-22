@@ -144,7 +144,7 @@ struct TerrainUNet: Codable, Sendable {
            arguments[1] == "--out" {
             let steps: Int
             if arguments.count == 5 {
-                guard arguments[3] == "--steps", let count = Int(arguments[4]) else { throw StudioError(Engine.help) }
+                guard arguments[3] == "--steps", let count = Int(arguments[4]) else { throw StudioError(verbatim:Engine.help) }
                 steps = count
             } else { steps = 64 }
             let model = try train(steps:steps)
@@ -158,6 +158,6 @@ struct TerrainUNet: Codable, Sendable {
             let project = arguments.count == 3 ? try Project.read(Data(contentsOf:URL(fileURLWithPath:arguments[2]))) : Project()
             return try model.report(project,size:(1 << Int(project["power"])) + 1)
         }
-        throw StudioError(Engine.help)
+        throw StudioError(verbatim:Engine.help)
     }
 }

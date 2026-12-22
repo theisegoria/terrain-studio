@@ -3,7 +3,10 @@ import CryptoKit
 
 public struct CaptureError: LocalizedError, Sendable, Equatable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// A literal is looked up in the app's string catalog. The command-line
+    /// tool has no catalog and prints the English text.
+    public init(_ message: String.LocalizationValue) { self.message = String(localized:message) }
+    public init(verbatim message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
 
@@ -167,8 +170,7 @@ public enum CaptureBundle {
         }
         guard header.formatVersion >= 1 else { throw CaptureError("The capture format version must be 1 or more.") }
         guard header.formatVersion <= maximumVersion else {
-            throw CaptureError("This capture uses format version \(header.formatVersion). "
-                + "This build reads up to version \(maximumVersion).")
+            throw CaptureError("This capture uses format version \(header.formatVersion). This build reads up to version \(maximumVersion).")
         }
         let manifest: CaptureManifest<Studio>
         do { manifest = try JSONDecoder().decode(CaptureManifest<Studio>.self, from: bytes) }

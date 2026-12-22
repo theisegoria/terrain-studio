@@ -4,7 +4,7 @@
 import Foundation
 
 private func requireOK(_ value: Bool, _ message: String) throws {
-    guard value else { throw StudioError(message) }
+    guard value else { throw StudioError(verbatim:message) }
 }
 
 private func nowNS() -> UInt64 { DispatchTime.now().uptimeNanoseconds }

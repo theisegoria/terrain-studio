@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 private func requireBrush(_ ok: Bool, _ message: String) throws {
-    if !ok { throw StudioError(message) }
+    if !ok { throw StudioError(verbatim:message) }
 }
 
 private let width = 1440, height = 900
@@ -241,7 +241,7 @@ extension Renderer {
             for child in view.subviews { if let renderer = renderer(in:child) { return renderer } }
             return nil
         }
-        guard let stage = renderer(in:content) else { throw StudioError(error ?? "Missing native terrain view.") }
+        guard let stage = renderer(in:content) else { throw StudioError(verbatim:error ?? "Missing native terrain view.") }
         var number = 0
         var pressed: NSView?
         func pointer(_ type: NSEvent.EventType,_ x: Double,_ y: Double,_ flags: NSEvent.ModifierFlags = []) throws {

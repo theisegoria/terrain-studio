@@ -287,11 +287,11 @@ public enum Engine {
         }
         guard let command = arguments.first, ["build", "generate", "hydro"].contains(command),
               let output = arguments.firstIndex(of: "--out"), output + 1 < arguments.count else {
-            throw StudioError(help)
+            throw StudioError(verbatim:help)
         }
         let destination = URL(fileURLWithPath: arguments[output + 1])
         if command == "hydro" {
-            guard output > 1 else { throw StudioError(help) }
+            guard output > 1 else { throw StudioError(verbatim:help) }
             let bytes = try Data(contentsOf: URL(fileURLWithPath: arguments[1]))
             let map = try HeightMap(bytes: bytes, name: "height.r16")
             try TerrainWriter.stage(destination) { folder in
@@ -304,19 +304,19 @@ public enum Engine {
         var i = 1
         var seen = Set<String>()
         if i < arguments.count && !arguments[i].hasPrefix("--") {
-            guard command == "build" else { throw StudioError(help) }
+            guard command == "build" else { throw StudioError(verbatim:help) }
             let url = URL(fileURLWithPath:arguments[i])
             project = try importing(Data(contentsOf:url),named:url.lastPathComponent,into:project)
             i += 1
         }
         while i < arguments.count {
             guard i + 1 < arguments.count, seen.insert(arguments[i]).inserted,
-                  !arguments[i+1].hasPrefix("--") else { throw StudioError(help) }
+                  !arguments[i+1].hasPrefix("--") else { throw StudioError(verbatim:help) }
             let value = arguments[i + 1]
             switch arguments[i] {
             case "--out": break
             case "--landform":
-                guard project.input == nil, let shape = Landform(rawValue:value) else { throw StudioError(help) }
+                guard project.input == nil, let shape = Landform(rawValue:value) else { throw StudioError(verbatim:help) }
                 project.sourceLandform = shape
                 project.name = shape.title
             case "--scale", "--warp", "--relief-m", "--erosion":
@@ -324,20 +324,20 @@ public enum Engine {
                 guard project.input == nil, let key = keys[arguments[i]],
                       let spec = (controls + layerControls).first(where: { $0.key == key }),
                       let number = Double(value), spec.range.contains(number),
-                      key != "iterations" || Int(exactly:number) != nil else { throw StudioError(help) }
+                      key != "iterations" || Int(exactly:number) != nil else { throw StudioError(verbatim:help) }
                 if number != spec.initial || controls.contains(where: { $0.key == key }) { project[key] = number }
             case "--size":
-                guard let number = Int(value), let k = (6...11).first(where: { (1 << $0) + 1 == number }) else { throw StudioError(help) }
+                guard let number = Int(value), let k = (6...11).first(where: { (1 << $0) + 1 == number }) else { throw StudioError(verbatim:help) }
                 project["power"] = Double(k)
             case "--seed":
-                guard let seed = Int(value), (0...999).contains(seed) else { throw StudioError(help) }
+                guard let seed = Int(value), (0...999).contains(seed) else { throw StudioError(verbatim:help) }
                 project["seed"] = Double(seed)
-            default: throw StudioError(help)
+            default: throw StudioError(verbatim:help)
             }
             i += 2
         }
         if command == "generate" {
-            guard seen.contains("--landform") else { throw StudioError(help) }
+            guard seen.contains("--landform") else { throw StudioError(verbatim:help) }
             if destination.pathExtension.lowercased() == Studio.projectExtension {
                 try project.encoded().write(to:destination,options:.withoutOverwriting)
                 return "Saved \(destination.lastPathComponent)."

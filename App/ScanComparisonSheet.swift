@@ -35,7 +35,7 @@ private struct ScanOptions: Equatable, Sendable {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             return try Engine.compareScan(url, project: project, region: region, puddles: puddles, wetMM: wetMM)
         case nil:
-            throw StudioError(String(localized: "Choose a scan first."))
+            throw StudioError("Choose a scan first.")
         }
     }
 }

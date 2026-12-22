@@ -22,6 +22,7 @@ cmp "$example" "$work/Sample.terrainproject"
 "$cli" export "$example" --out "$work/Baked.terrain"
 test -s "$work/Baked.terrain" || test -d "$work/Baked.terrain"
 ./script/build_and_run.sh --build
+./script/check_strings.sh
 app="$PWD/build/Build/Products/Debug/Terrain Studio.app"
 # Compare the independent SwiftPM and Xcode products before launching the app.
 "$cli" inspect "$example" > "$work/swiftpm.json"

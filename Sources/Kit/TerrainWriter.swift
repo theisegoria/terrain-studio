@@ -95,7 +95,7 @@ enum TerrainWriter {
                                ("wetness.u8",1),("protected.u8",1)] {
             let attrs = try folder.appendingPathComponent(name).resourceValues(forKeys:[.fileSizeKey])
             guard attrs.fileSize == width * width * stride else {
-                throw StudioError("Incorrect raster length for " + name)
+                throw StudioError("Incorrect raster length for \(name)")
             }
         }
         for name in ["manifest.json","rivers.json","lakes.json","scene.gltf"] {

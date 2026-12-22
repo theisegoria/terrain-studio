@@ -109,7 +109,7 @@ private actor TraversalWorker {
                 bytesPerRow:4*n,space:CGColorSpace(name:CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),
                 provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
-        else { throw StudioError(String(localized:"Could not draw the traversal map.")) }
+        else { throw StudioError("Could not draw the traversal map.") }
         return image
     }
 }

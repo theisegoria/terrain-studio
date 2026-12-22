@@ -101,7 +101,7 @@ struct TransientWater {
     }
 
     static func command(_ args: [String]) throws -> String {
-        guard args.count >= 4, args.count.isMultiple(of: 2) else { throw StudioError(Engine.help) }
+        guard args.count >= 4, args.count.isMultiple(of: 2) else { throw StudioError(verbatim:Engine.help) }
         var project = try Project.read(Data(contentsOf: URL(fileURLWithPath: args[1])))
         project["waterEnabled"] = 1
         var path: String?
@@ -109,13 +109,13 @@ struct TransientWater {
             let value = args[index+1]
             switch args[index] {
             case "--ticks", "--rain-mm":
-                guard let number = Int(value) else { throw StudioError(Engine.help) }
+                guard let number = Int(value) else { throw StudioError(verbatim:Engine.help) }
                 project[args[index] == "--ticks" ? "waterTicks" : "waterRain"] = Double(number)
             case "--out": path = value
-            default: throw StudioError(Engine.help)
+            default: throw StudioError(verbatim:Engine.help)
             }
         }
-        guard let path else { throw StudioError(Engine.help) }
+        guard let path else { throw StudioError(verbatim:Engine.help) }
         let url = URL(fileURLWithPath: path)
         let map = try Landscape(project, size: (1 << Int(project["power"])) + 1)
         let water = try Self(map, project: project)

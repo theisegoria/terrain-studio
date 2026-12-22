@@ -3,7 +3,10 @@ import simd
 
 public struct StudioError: LocalizedError, Sendable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// A literal is looked up in the app's string catalog. The command-line
+    /// tool has no catalog and prints the English text.
+    public init(_ message: String.LocalizationValue) { self.message = String(localized:message) }
+    public init(verbatim message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
 
@@ -53,7 +56,7 @@ public struct Project: Codable, Sendable, Equatable {
             throw StudioError("This file is for another tool or project version.")
         }
         for control in Engine.controls + Engine.layerControls where !control.range.contains(project[control.key]) {
-            throw StudioError("Out of range: \(control.title)")
+            throw StudioError("Out of range: \(String(localized:String.LocalizationValue(control.title)))")
         }
         for key in ["waterEnabled", "waterTicks", "waterRain"] where Int(exactly: project[key]) == nil {
             throw StudioError("Water controls must use whole numbers.")

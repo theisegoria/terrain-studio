@@ -81,7 +81,7 @@ enum ScatterBundle {
             let file = folder.appendingPathComponent(name)
             let attrs = try file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
             guard attrs.isRegularFile == true, attrs.isSymbolicLink != true, attrs.fileSize == count else {
-                throw StudioError("Incorrect member length or type: " + name)
+                throw StudioError("Incorrect member length or type: \(name)")
             }
             let data = try Data(contentsOf:file)
             guard data.count == count else { throw StudioError("Scatter member changed during validation.") }
@@ -107,7 +107,7 @@ enum ScatterBundle {
                     throw StudioError("Invalid scatter member path or stride.")
                 }
                 let bytes = try load(member.path,count:member.bytes)
-                guard TransientWater.checksum(bytes) == member.crc32 else { throw StudioError("Scatter CRC failed: " + member.path) }
+                guard TransientWater.checksum(bytes) == member.crc32 else { throw StudioError("Scatter CRC failed: \(member.path)") }
                 return bytes
             }
             let meta = try decoder.decode(Metadata.self,from:data[0])
@@ -189,7 +189,7 @@ enum ScatterBundle {
                 let actual = try encoded(refreshed[i],encoder:encoder)
                 for j in suffixes.indices {
                     guard expected[j] == actual[j] else {
-                        throw StudioError("Scatter refresh differs in " + layers[i].id + suffixes[j])
+                        throw StudioError("Scatter refresh differs in \(layers[i].id + suffixes[j])")
                     }
                     verifiedBytes += actual[j].count
                 }
@@ -208,13 +208,13 @@ enum ScatterBundle {
     }
 
     static func command(_ args: [String]) throws -> String {
-        guard args.count >= 4, args.count.isMultiple(of:2) else { throw StudioError(Engine.help) }
+        guard args.count >= 4, args.count.isMultiple(of:2) else { throw StudioError(verbatim:Engine.help) }
         var project = try Project.read(Data(contentsOf:URL(fileURLWithPath:args[1])))
         var options = [String:String]()
         for i in stride(from:2,to:args.count,by:2) {
-            guard options.updateValue(args[i+1],forKey:args[i]) == nil else { throw StudioError(Engine.help) }
+            guard options.updateValue(args[i+1],forKey:args[i]) == nil else { throw StudioError(verbatim:Engine.help) }
         }
-        guard let path = options.removeValue(forKey:"--out") else { throw StudioError(Engine.help) }
+        guard let path = options.removeValue(forKey:"--out") else { throw StudioError(verbatim:Engine.help) }
         let destination = URL(fileURLWithPath:path)
         var layers = project.scatterLayers ?? [ScatterLayer()]
         if let path = options.removeValue(forKey:"--rules") {
@@ -224,10 +224,10 @@ enum ScatterBundle {
         for (flag,raw) in options {
             switch flag {
             case "--seed":
-                guard let seed = UInt32(raw) else { throw StudioError(Engine.help) }
+                guard let seed = UInt32(raw) else { throw StudioError(verbatim:Engine.help) }
                 layers[0].seed = seed
             case "--density", "--clustering", "--max-slope", "--setback-m":
-                guard let number = Double(raw) else { throw StudioError(Engine.help) }
+                guard let number = Double(raw) else { throw StudioError(verbatim:Engine.help) }
                 switch flag {
                 case "--density": layers[0].densityPerHectare = number
                 case "--clustering": layers[0].clustering = number
@@ -235,13 +235,13 @@ enum ScatterBundle {
                 default: layers[0].riverSetbackM = number
                 }
             case "--max-water-mm":
-                guard let depth = UInt16(raw) else { throw StudioError(Engine.help) }
+                guard let depth = UInt16(raw) else { throw StudioError(verbatim:Engine.help) }
                 layers[0].maxDepthMM = depth
             case "--mask", "--density-map":
                 let data = try Data(contentsOf:URL(fileURLWithPath:raw))
                 if flag == "--mask" { layers[0].userMask = data }
                 else { layers[0].densityMap = data }
-            default: throw StudioError(Engine.help)
+            default: throw StudioError(verbatim:Engine.help)
             }
         }
         try ScatterLayer.validate(layers)

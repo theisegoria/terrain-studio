@@ -299,20 +299,20 @@ public struct GameplayMaps: Sendable {
     }
 
     static func command(_ args: [String]) throws -> String {
-        guard args.count >= 4, args.count.isMultiple(of: 2) else { throw StudioError(Engine.help) }
+        guard args.count >= 4, args.count.isMultiple(of: 2) else { throw StudioError(verbatim:Engine.help) }
         var grade = 35, depth = 450, output: URL?
         var seen = Set<String>()
         for i in stride(from: 2, to: args.count, by: 2) {
-            guard seen.insert(args[i]).inserted else { throw StudioError(Engine.help) }
+            guard seen.insert(args[i]).inserted else { throw StudioError(verbatim:Engine.help) }
             switch args[i] {
             case "--max-grade-pct": grade = Int(args[i+1]) ?? -1
             case "--max-depth-mm": depth = Int(args[i+1]) ?? -1
             case "--out": output = URL(fileURLWithPath: args[i+1])
-            default: throw StudioError(Engine.help)
+            default: throw StudioError(verbatim:Engine.help)
             }
         }
         guard let output, (0...1000).contains(grade), (0...65535).contains(depth) else {
-            throw StudioError(Engine.help)
+            throw StudioError(verbatim:Engine.help)
         }
         let project = try Project.read(Data(contentsOf: URL(fileURLWithPath: args[1])))
         let maps = try GameplayMaps(snapshot: TraversalSnapshot(project: project), grade: grade, depth: depth)

@@ -145,32 +145,32 @@ extension Engine {
     private static func numbers(_ text: String, count: Int) throws -> [Double] {
         let fields = text.split(separator:",",omittingEmptySubsequences:false)
         let values = fields.compactMap { Double($0) }
-        guard fields.count == count, values.count == count, values.allSatisfy(\.isFinite) else { throw StudioError(help) }
+        guard fields.count == count, values.count == count, values.allSatisfy(\.isFinite) else { throw StudioError(verbatim:help) }
         return values
     }
 
     static func heightCommand(_ args: [String]) throws -> String {
         guard args.count >= 4, args.count.isMultiple(of:2), args[1].lowercased().hasSuffix(".u16") else {
-            throw StudioError(help)
+            throw StudioError(verbatim:help)
         }
         var output: String?, origin: [Double]?, transform = GridTransform(), seen = Set<String>()
         for i in stride(from:2,to:args.count,by:2) {
             let value = args[i+1]
-            guard seen.insert(args[i]).inserted else { throw StudioError(help) }
+            guard seen.insert(args[i]).inserted else { throw StudioError(verbatim:help) }
             switch args[i] {
             case "--out": output = value
             case "--origin-m": origin = try numbers(value,count:3)
             case "--rotation-deg": transform.rotationDeg = try numbers(value,count:1)[0]
             case "--utm-zone":
                 guard let hemisphere = value.last, "NnSs".contains(hemisphere),
-                      let zone = Int(value.dropLast()), (1...60).contains(zone) else { throw StudioError(help) }
+                      let zone = Int(value.dropLast()), (1...60).contains(zone) else { throw StudioError(verbatim:help) }
                 transform.utmZone = zone
                 transform.southern = hemisphere.lowercased() == "s"
-            default: throw StudioError(help)
+            default: throw StudioError(verbatim:help)
             }
         }
         guard let output, output.lowercased().hasSuffix("."+Studio.projectExtension),
-              origin != nil || transform == GridTransform() else { throw StudioError(help) }
+              origin != nil || transform == GridTransform() else { throw StudioError(verbatim:help) }
         let url = URL(fileURLWithPath:args[1])
         var p = try importing(Data(contentsOf:url),named:url.lastPathComponent,into:Project())
         if let origin {
@@ -190,7 +190,7 @@ extension Engine {
 
     /// Convert between samples, projected metres and WGS 84 degrees with the saved reference.
     static func locateCommand(_ args: [String]) throws -> String {
-        guard args.count == 4 else { throw StudioError(help) }
+        guard args.count == 4 else { throw StudioError(verbatim:help) }
         let url = URL(fileURLWithPath:args[1])
         let reference: GridReference?, heights: [UInt16], n: Int
         if url.pathExtension.lowercased() == outputExtension {
@@ -218,7 +218,7 @@ extension Engine {
         switch args[2] {
         case "--cell":
             let v = try numbers(args[3],count:2)
-            guard let x = Int(exactly:v[0]), let z = Int(exactly:v[1]) else { throw StudioError(help) }
+            guard let x = Int(exactly:v[0]), let z = Int(exactly:v[1]) else { throw StudioError(verbatim:help) }
             position = SIMD2(Double(x),Double(z))
         case "--projected":
             let v = try numbers(args[3],count:2)
@@ -232,7 +232,7 @@ extension Engine {
                 throw StudioError("The position lies outside 80° S to 84° N or more than 6° from the zone's central meridian.")
             }
             position = p
-        default: throw StudioError(help)
+        default: throw StudioError(verbatim:help)
         }
         guard abs(position.x) <= 1e9, abs(position.y) <= 1e9 else { throw StudioError("The position is too far from the grid.") }
         let x = position.x.rounded(), z = position.y.rounded()

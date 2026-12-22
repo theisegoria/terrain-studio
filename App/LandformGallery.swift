@@ -27,7 +27,7 @@ private struct LandformThumbnail: Identifiable, Sendable {
                                       bytesPerRow:4*frame.side,space:CGColorSpace(name:CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),
                                       provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent) else {
-                throw StudioError(String(localized:"Could not display the landform."))
+                throw StudioError("Could not display the landform.")
             }
             return Self(id:shape,preview:frame,image:image)
         }

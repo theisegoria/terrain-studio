@@ -25,9 +25,9 @@ extension Engine {
     @discardableResult
     public static func importScan(_ bundle: URL, to project: URL) throws -> String {
         let bundle = bundle.absoluteURL.standardizedFileURL, project = project.absoluteURL.standardizedFileURL
-        guard project.pathExtension.lowercased() == Studio.projectExtension else { throw StudioError(scanHelp) }
+        guard project.pathExtension.lowercased() == Studio.projectExtension else { throw StudioError(verbatim:scanHelp) }
         let capture: GroundScan.Capture
-        do { capture = try GroundScan.read(bundle) } catch let error as CaptureError { throw StudioError(error.message) }
+        do { capture = try GroundScan.read(bundle) } catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         guard capture.manifest.studio.mode == .field, let heights = capture.heightCM else {
             throw StudioError("A patch scan is a reference, not terrain. Use compare-scan to read it against a project.")
         }
@@ -39,7 +39,7 @@ extension Engine {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let copy = folder.appendingPathComponent(bundle.lastPathComponent, isDirectory: true)
         do { try CaptureBundle.copy(bundle, files: capture.manifest.files.map(\.path), to: copy) }
-        catch let error as CaptureError { throw StudioError(error.message) }
+        catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         do {
             var next = try importing(heights, named: "height.u16", into: Project())
             next.name = bundle.deletingPathExtension().lastPathComponent
@@ -69,7 +69,7 @@ extension Engine {
 
     static func importScanCommand(_ args: [String]) throws -> String {
         guard args.count == 4, args[2] == (args[0] == "import-capture" ? "--project" : "--out") else {
-            throw StudioError(scanHelp)
+            throw StudioError(verbatim:scanHelp)
         }
         return try importScan(URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[3]))
     }
@@ -204,7 +204,7 @@ extension Engine {
         guard (1...1000).contains(wetMM) else { throw StudioError("Use a wet depth of 1 through 1000 mm.") }
         try Task.checkCancellation()
         let capture: GroundScan.Capture
-        do { capture = try GroundScan.read(bundle) } catch let error as CaptureError { throw StudioError(error.message) }
+        do { capture = try GroundScan.read(bundle) } catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         if puddles {
             guard capture.puddles != nil else {
                 throw StudioError("This scan has no puddle outlines. Mark them on the phone's Puddles screen first.")
@@ -235,29 +235,29 @@ extension Engine {
     }
 
     static func compareScanCommand(_ args: [String]) throws -> String {
-        guard args.count >= 3 else { throw StudioError(scanHelp) }
+        guard args.count >= 3 else { throw StudioError(verbatim:scanHelp) }
         var region: [Int]?, puddles = false, wetMM: Int?, bench: URL?, seen = Set<String>()
         var rest = args.dropFirst(3)
         while let flag = rest.popFirst() {
-            guard seen.insert(flag).inserted else { throw StudioError(scanHelp) }
+            guard seen.insert(flag).inserted else { throw StudioError(verbatim:scanHelp) }
             if flag == "--puddles" { puddles = true; continue }
-            guard let value = rest.popFirst() else { throw StudioError(scanHelp) }
+            guard let value = rest.popFirst() else { throw StudioError(verbatim:scanHelp) }
             switch flag {
             case "--region":
                 let fields = value.split(separator: ",", omittingEmptySubsequences: false)
                 guard fields.count == 4, let x = Int(fields[0]), let z = Int(fields[1]),
                       let width = Int(fields[2]), let height = Int(fields[3]), width == height else {
-                    throw StudioError(scanHelp)
+                    throw StudioError(verbatim:scanHelp)
                 }
                 region = [x, z, width]
             case "--wet-mm":
-                guard let depth = Int(value), (1...1000).contains(depth) else { throw StudioError(scanHelp) }
+                guard let depth = Int(value), (1...1000).contains(depth) else { throw StudioError(verbatim:scanHelp) }
                 wetMM = depth
             case "--bench": bench = URL(fileURLWithPath: value)
-            default: throw StudioError(scanHelp)
+            default: throw StudioError(verbatim:scanHelp)
             }
         }
-        guard wetMM == nil || puddles else { throw StudioError(scanHelp) }
+        guard wetMM == nil || puddles else { throw StudioError(verbatim:scanHelp) }
         let projectURL = URL(fileURLWithPath: args[2])
         let project = try Project.read(Data(contentsOf: projectURL))
         let result = try compareScan(URL(fileURLWithPath: args[1]), project: project, region: region,

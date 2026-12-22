@@ -352,7 +352,7 @@ struct Editor: View {
                 defer { if scope { url.stopAccessingSecurityScopedResource() } }
                 return try Engine.importing(Data(contentsOf:url),named:url.lastPathComponent,into:source)
             }.value
-            guard document.project == source else { throw StudioError(String(localized:"The project changed during import. Try again.")) }
+            guard document.project == source else { throw StudioError("The project changed during import. Try again.") }
             document.change(next, undo: undo, name: String(localized:"Import"))
         } catch { NSAlert(error: error).runModal() }
     }
