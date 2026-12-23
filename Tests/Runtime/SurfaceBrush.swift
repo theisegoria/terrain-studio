@@ -339,6 +339,7 @@ extension Renderer {
             try renderer.exerciseBrush()
             try BrushInputCheck().run()
             try Renderer().exerciseRelief()
+            try Renderer().timeRelief()
         }
         catch {
             print("Surface brush check failed.",error.localizedDescription)

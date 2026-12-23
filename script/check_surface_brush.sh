@@ -19,7 +19,7 @@ trap finish EXIT
 if [[ -n "${TERRAIN_BRUSH_RESULTS:-}" ]]; then mkdir "$TERRAIN_BRUSH_RESULTS"; fi
 cat App/Scene.metal Tests/Runtime/ReliefBanks.metal > "$work/Check.metal"
 xcrun --sdk macosx metal -o "$work/default.metallib" "$work/Check.metal"
-cat App/Viewport.swift Tests/Runtime/{SurfaceBrush,ReliefSurface,ReliefBanks}.swift > "$work/Check.swift"
+cat App/Viewport.swift Tests/Runtime/{SurfaceBrush,ReliefSurface,ReliefFrames,ReliefBanks}.swift > "$work/Check.swift"
 # Link the two objects the CLI build just produced. A clean product build
 # need not create static archives, and earlier test archives can be stale.
 xcrun --sdk macosx swiftc -parse-as-library -swift-version 6 -target arm64-apple-macosx27.0 -O -j 3 \
