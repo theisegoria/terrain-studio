@@ -43,5 +43,5 @@ The first version meant for download. Everything below was built since December 
 ### Known limits
 
 - Erosion and water are estimates made for games. Some settled pools miss their target height by a few millimetres. [Engine.md](docs/Engine.md) and [DEFORMATION_CONTRACT.md](docs/DEFORMATION_CONTRACT.md) list the measurements.
-- The exported mesh is a 65 × 65 sample of the map, or the combined surface when there are caves.
+- The exported mesh is a sample of the map, 65 × 65 vertices unless you choose more, up to 1025 × 1025. When there are caves it is the combined surface.
 - The Japanese interface has not been reviewed by a native reader.
