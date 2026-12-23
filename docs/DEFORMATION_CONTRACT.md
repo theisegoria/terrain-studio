@@ -58,7 +58,7 @@ In **Hydrology solve → Dig and flow**, pause and choose **Level still pools** 
 
 Open [StillPool.terrainproject](../Examples/Water/StillPool.terrainproject). In **Dig and flow**, select X 34, Z 32, set **Cut** to 1 cm and choose **Dig here** before the first tick. Run to the 120-tick limit. Record the depths at X 30 through 34 along Z 32, then level the pools. The last floor is 10 mm lower, so it should retain 10 mm more water when level.
 
-For a repeatable pause at tick 100, run from the checkout with a Release CLI. In the mounted distribution set `cli="$PWD/Command Line/terrain-studio"` instead.
+For a repeatable pause at tick 100, run from the checkout with a Release CLI. With the installed app, set `cli="/Applications/Terrain Studio.app/Contents/MacOS/terrain-studio"` instead.
 
 ```sh
 cli=.build/release/terrain-studio
