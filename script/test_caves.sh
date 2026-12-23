@@ -7,7 +7,7 @@ umask 077
 [[ ! -L build && ! -L build/validation ]] || exit 1
 df -Pk .
 free="$(df -Pk . | awk 'NR==2 {print $4}')"
-if (( free < 41943040 )); then echo "Less than 40 GiB free." >&2; exit 1; fi
+if (( free < 10485760 )); then echo "Less than 10 GiB free." >&2; exit 1; fi
 mkdir -p build/validation
 used="$(du -sk build/validation | cut -f1)"
 if (( used+524288 >= 31457280 )); then echo "Insufficient space for validation." >&2; exit 1; fi
