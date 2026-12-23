@@ -79,6 +79,7 @@ struct Editor: View {
             }
         }
         .navigationTitle(Studio.name)
+        .focusedSceneValue(\.inspector,$inspector)
         .navigationSubtitle(Landform.allCases.contains(where:{ $0.title == document.project.name }) && document.project.input == nil ? NSLocalizedString(document.project.name,comment:"Landform name") : document.project.name)
         .onChange(of:selected) { _,value in
             painting = value == .strokes

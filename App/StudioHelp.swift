@@ -21,6 +21,24 @@ extension KeyboardShortcut {
     static let studioExport = KeyboardShortcut("e",modifiers:[.shift,.command])
 }
 
+/// Stands in for SwiftUI's InspectorCommands, whose Japanese menu title keeps the English word Show.
+struct InspectorCommand: Commands {
+    @FocusedBinding(\.inspector) private var shown: Bool?
+
+    var body: some Commands {
+        CommandGroup(before:.sidebar) {
+            Button(shown == true ? "Hide Inspector" : "Show Inspector") { shown?.toggle() }
+                .keyboardShortcut("i",modifiers:[.control,.command])
+                .disabled(shown == nil)
+        }
+    }
+}
+
+extension FocusedValues {
+    /// Whether the front document's inspector is open.
+    @Entry var inspector: Binding<Bool>?
+}
+
 struct StudioCommands: Commands {
     @Environment(\.newDocument) private var makeDocument
     @Environment(\.openWindow) private var openWindow

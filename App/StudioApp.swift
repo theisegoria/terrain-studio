@@ -10,7 +10,7 @@ import StudioKit
                 .frame(minWidth: 960, minHeight: 620)
         } makeDocument: { configuration, _ in StudioDocument(configuration: configuration) }
         .defaultSize(width: 1000, height: 640)
-        .commands { InspectorCommands(); StudioCommands(); CaptureCommands() }
+        .commands { InspectorCommand(); StudioCommands(); CaptureCommands() }
         Window("Pair iPhone", id: "pair-iphone") { PairPhoneWindow() }
             .windowResizability(.contentSize)
             .restorationBehavior(.disabled)

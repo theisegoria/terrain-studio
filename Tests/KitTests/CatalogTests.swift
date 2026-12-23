@@ -48,3 +48,16 @@ private struct Catalog: Decodable {
 @Test func errorsKeepNumbersPlain() {
     #expect(StudioError("Row \(12345) of \(UInt64(9876543)).").message == "Row 12345 of 9876543.")
 }
+
+/// Markdown leaves bold marks as they are when a mark sits between punctuation and a Japanese letter.
+@Test func guidesHaveNoMarkdownLeftOver() throws {
+    let app = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("App/Guide")
+    for language in ["en","ja"] {
+        let guide = try String(contentsOf:app.appendingPathComponent("\(language).lproj/Guide.md"),encoding:.utf8)
+        for line in guide.split(separator:"\n") where !line.hasPrefix("<!--") {
+            let shown = String(try AttributedString(markdown:String(line)).characters)
+            #expect(!shown.contains("*") && !shown.contains("`") && !shown.contains("]("),"\(shown)")
+        }
+    }
+}

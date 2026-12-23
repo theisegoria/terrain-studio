@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Show Inspector": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Show Inspector"}},"ja":{"stringUnit":{"state":"needs_review","value":"インスペクタを表示"}}}},
+    "Hide Inspector": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Hide Inspector"}},"ja":{"stringUnit":{"state":"needs_review","value":"インスペクタを非表示"}}}},
     "Importing %@": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Importing %@"}},"ja":{"stringUnit":{"state":"needs_review","value":"%@ を読み込み中"}}}},
     "Checking and copying the capture…": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Checking and copying the capture…"}},"ja":{"stringUnit":{"state":"needs_review","value":"キャプチャを確認してコピーしています…"}}}},
     "Mesh": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Mesh"}},"ja":{"stringUnit":{"state":"needs_review","value":"メッシュ"}}}},
