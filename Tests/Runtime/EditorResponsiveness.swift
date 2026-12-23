@@ -2,6 +2,9 @@ import Foundation
 import SwiftUI
 import StudioKit
 
+/// The document asks the renderer for a launch check. Nothing is drawn here.
+enum Renderer { static func verifySample(_: Project) {} }
+
 /// Exercise the native document and undo callbacks, without creating a window.
 /// The background job uses the same API and priority as Editor.refresh.
 @main struct EditorResponsiveness {
