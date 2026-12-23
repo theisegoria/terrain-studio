@@ -12,6 +12,7 @@ The first version meant for download. Everything below was built since December 
 - Brush strokes painted on the 3D surface or on a map, with layers you can reorder, protect and switch off.
 - Hydraulic, thermal and fluvial erosion, with strata of different hardness.
 - Caves and overhangs from spheres, boxes and tunnels.
+- A shaded relief view with grass, rock, snow and water depth. It changes neither the project nor the export.
 - Plants and rocks placed by rules for height, slope, wetness and spacing. The export holds positions and classes, not meshes.
 - Import of square 16-bit height maps in centimetres, with optional map coordinates.
 
