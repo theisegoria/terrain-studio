@@ -234,7 +234,7 @@ cli="$(swift build --show-bin-path)/terrain-studio"
 
 The `scatter` command can write a new project with embedded settings or directly export a new bundle. See [Forest.json](../Examples/Forest.json) for the complete rule schema. A JSON array defines up to eight layers of up to 32 classes each. CLI overrides apply to the first layer. Use `--mask mask.pgm` for a binary gate or `--density-map multiplier.pgm` for continuous weighting. Both accept square P2/P5 images up to 8 MB each, embedded in the saved project as base64. Values are bilinearly sampled across the full extent. Gate values below 0.5 exclude a sample. A density value of 0 suppresses it and 1 preserves full density. Use lowercase ASCII alphanumerics, hyphens or underscores for layer and prototype identifiers.
 
-When replacing an export, Terrain Studio reads the previous manifest to identify generated files. It preserves other files in `scatter/`, including custom JSON and nested directories. Replacement stops if a new layer would overwrite an unlisted file, if the manifest has an unsupported header, or if the destination folder or its manifest changes during staging. Choose a new folder or rename the conflicting file.
+When replacing an export, Terrain Studio reads the previous manifest to identify generated files. It preserves other files in `scatter/`, including custom JSON and nested directories. Replacement stops if a new layer would overwrite an unlisted file or if the manifest has an unsupported header. Before swapping the folders, Terrain Studio checks the destination again for changes to its manifest, file list, file identities, sizes and timestamps. If another tool changed the files, retry after it finishes or choose a new folder.
 
 ### Placement
 

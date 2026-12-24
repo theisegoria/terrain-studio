@@ -33,12 +33,14 @@ public enum OutputSafety {
         let fm = FileManager.default
         let target = replacing ? destination.resolvingSymlinksInPath() : destination
         var earlier: Snapshot?
+        var originalFiles = [String: FileStamp]()
         if fm.fileExists(atPath:target.path) {
             guard replacing else {
                 throw StudioError("Choose a new folder for this export. The destination already exists.")
             }
             earlier = snapshot(target)
             guard earlier != nil else { throw unrelated(target) }
+            originalFiles = try inventory(target)
         }
         let folder = target.deletingLastPathComponent().appendingPathComponent(".export-" + UUID().uuidString)
         try fm.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -46,11 +48,13 @@ public enum OutputSafety {
         try body(folder)
         try Task.checkCancellation()
         guard let earlier else { return try fm.moveItem(at:folder,to:target) }
-        guard snapshot(folder)?.format == earlier.format, snapshot(target) == earlier else { throw unrelated(target) }
-        guard let declared = previousFiles(earlier.bytes) else { throw unrelated(target) }
-        for path in try fm.subpathsOfDirectory(atPath:target.path) {
+        guard snapshot(folder)?.format == earlier.format,
+              let declared = previousFiles(earlier.bytes) else { throw unrelated(target) }
+        guard snapshot(target) == earlier else { throw changed(target) }
+        for (path, stamp) in originalFiles {
             try Task.checkCancellation()
             let old = target.appendingPathComponent(path), new = folder.appendingPathComponent(path)
+            guard FileStamp(old) == stamp else { throw changed(target) }
             let type = try fm.attributesOfItem(atPath: old.path)[.type] as? FileAttributeType
             if type == .typeDirectory {
                 var directory: ObjCBool = false
@@ -70,8 +74,42 @@ public enum OutputSafety {
             try fm.copyItem(at:old,to:new)
         }
         try Task.checkCancellation()
-        guard snapshot(target) == earlier else { throw unrelated(target) }
+        guard try inventory(target) == originalFiles, snapshot(target) == earlier else { throw changed(target) }
+        try Task.checkCancellation()
         _ = try fm.replaceItemAt(target,withItemAt:folder,options:.usingNewMetadataOnly)
+    }
+
+    private static func changed(_ target: URL) -> StudioError {
+        StudioError("\(target.lastPathComponent) changed during export. Your files were kept. Try again or choose another folder.")
+    }
+
+    /// Compare the files themselves without reading every raster or following sidecar links.
+    /// ctime also catches an in-place edit that restores the original size and modification date.
+    private struct FileStamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let modified, changed: SIMD2<Int>
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            modified = SIMD2(info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec)
+            changed = SIMD2(info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec)
+        }
+    }
+
+    private static func inventory(_ folder: URL) throws -> [String: FileStamp] {
+        var files = [String: FileStamp]()
+        for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path) {
+            try Task.checkCancellation()
+            guard let stamp = FileStamp(folder.appendingPathComponent(path)),
+                  files.updateValue(stamp, forKey: path) == nil else { throw changed(folder) }
+        }
+        return files
     }
 
     private static func unrelated(_ target: URL) -> StudioError {

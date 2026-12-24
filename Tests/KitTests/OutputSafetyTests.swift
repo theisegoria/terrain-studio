@@ -206,6 +206,45 @@ func replaceRejectsMalformedManifest(kind: String) throws {
     #expect(try FileManager.default.contentsOfDirectory(atPath: box.folder.path) == ["Hill"])
 }
 
+@Test(arguments: ["height.u16", "new.txt", "notes.txt", "removed.txt"])
+func replaceDetectsFileChangesWithAnUnchangedManifest(path: String) throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain")
+    try Engine.export(small(), to: target)
+    let file = target.appendingPathComponent(path)
+    let fm = FileManager.default
+    if path.hasSuffix(".txt") && path != "new.txt" { try Data([1]).write(to: file) }
+    let manifest = try Data(contentsOf: target.appendingPathComponent("manifest.json"))
+    var edited = Data()
+    if path != "new.txt" { edited = try Data(contentsOf: file) }
+    if edited.isEmpty { edited.append(0) }
+    edited[0] ^= 255
+    #expect(throws: StudioError.self) {
+        try TerrainWriter.stage(target, replacing: true) { folder in
+            try manifest.write(to: folder.appendingPathComponent("manifest.json"))
+            if path == "removed.txt" { try fm.removeItem(at: file) }
+            else { try edited.write(to: file, options: .atomic) }
+        }
+    }
+    if path == "removed.txt" { #expect(!fm.fileExists(atPath: file.path)) }
+    else { #expect(try Data(contentsOf: file) == edited) }
+    #expect(try Data(contentsOf: target.appendingPathComponent("manifest.json")) == manifest)
+    #expect(try fm.contentsOfDirectory(atPath: box.folder.path) == ["Hill.terrain"])
+}
+
+@Test(arguments: [-1, 1_000_001, 0])
+func invalidScatterLengthsCannotClaimUserFiles(count: Int) throws {
+    let paths = ["json", "instances.f32", "class.u16", "cell.u32"]
+    let members: [[String: Any]] = paths.map { ["path": "scatter/pines." + $0, "bytes": 1, "crc32": 0] }
+    let layer: [String: Any] = ["id":"pines", "count":count, "members":members]
+    let data = try JSONSerialization.data(withJSONObject: [
+        "format":"terrain", "layout":"row-major-zx", "byteOrder":"little", "width":65, "height":65,
+        "version":1, "versionMinor":2, "scatter":[layer]
+    ] as [String: Any])
+    #expect(ScatterBundle.exportedPaths(in: data) == nil)
+}
+
 @Test func failedReplaceLeavesTheOldExport() throws {
     let box = try Sandbox()
     defer { box.remove() }
@@ -270,4 +309,8 @@ func replaceRejectsMalformedManifest(kind: String) throws {
     #expect(files.contains("water_depth.u16") && files.contains("scene.gltf"))
     #expect(files.contains { $0.hasPrefix("scatter/") } && files.contains { $0.hasPrefix("volume/") })
     #expect(files.filter { !TerrainWriter.owns($0) }.isEmpty)
+    try Engine.export(small(), to: target, replacing: true)
+    let fresh = box.item("Fresh.terrain")
+    try Engine.export(small(), to: fresh)
+    #expect(try contents(target) == contents(fresh))
 }

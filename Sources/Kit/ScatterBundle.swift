@@ -52,14 +52,27 @@ enum ScatterBundle {
         guard let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
               manifest.format == "terrain", manifest.version == 1, (2...3).contains(manifest.versionMinor),
               (1...8).contains(manifest.scatter.count) else { return nil }
-        var result = Set<String>()
+        var result = Set<String>(), total = 0
         for layer in manifest.scatter {
-            let expected = suffixes.map { "scatter/" + layer.id + $0 }
-            guard ScatterLayer.validID(layer.id), layer.members.map(\.path) == expected,
-                  result.isDisjoint(with: expected) else { return nil }
-            result.formUnion(expected)
+            guard (try? validate(layer, total: &total)) != nil else { return nil }
+            let paths = layer.members.map(\.path)
+            guard result.isDisjoint(with: paths) else { return nil }
+            result.formUnion(paths)
         }
         return result
+    }
+
+    private static func validate(_ layer: Layer, total: inout Int) throws {
+        guard ScatterLayer.validID(layer.id), (0...1_000_000-total).contains(layer.count),
+              layer.members.count == suffixes.count else { throw StudioError("Invalid scatter layer or count.") }
+        let lengths = [layer.members[0].bytes,layer.count*20,layer.count*2,layer.count*4]
+        guard (1...24_000_000).contains(lengths[0]) else { throw StudioError("Invalid scatter metadata length.") }
+        for (i, member) in layer.members.enumerated() {
+            guard member.path == "scatter/"+layer.id+suffixes[i], member.bytes == lengths[i] else {
+                throw StudioError("Invalid scatter member path or stride.")
+            }
+        }
+        total += layer.count
     }
 
     static func write(_ scatter: [ScatterResult], in folder: URL) throws -> Any {
@@ -113,15 +126,8 @@ enum ScatterBundle {
         }
         var total = 0
         for layer in manifest.scatter {
-            guard ScatterLayer.validID(layer.id), (0...1_000_000-total).contains(layer.count),
-                  layer.members.count == suffixes.count else { throw StudioError("Invalid scatter layer or count.") }
-            total += layer.count
-            let lengths = [layer.members[0].bytes,layer.count*20,layer.count*2,layer.count*4]
-            guard (1...24_000_000).contains(lengths[0]) else { throw StudioError("Invalid scatter metadata length.") }
-            let data = try layer.members.enumerated().map { i, member in
-                guard member.path == "scatter/"+layer.id+suffixes[i], member.bytes == lengths[i] else {
-                    throw StudioError("Invalid scatter member path or stride.")
-                }
+            try validate(layer, total: &total)
+            let data = try layer.members.map { member in
                 let bytes = try load(member.path,count:member.bytes)
                 guard TransientWater.checksum(bytes) == member.crc32 else { throw StudioError("Scatter CRC failed: \(member.path)") }
                 return bytes
