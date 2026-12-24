@@ -16,10 +16,13 @@ struct StoredScan: Identifiable, Hashable, Sendable {
     var loopClosure: LoopClosure?
     var hasPuddles: Bool
     var hasRecording: Bool
-    var captureId: String
+    var captureId: UUID
     var id: URL { url }
 
-    static func == (a: Self, b: Self) -> Bool { a.url == b.url && a.bytes == b.bytes && a.hasPuddles == b.hasPuddles }
+    static func == (a: Self, b: Self) -> Bool {
+        a.url == b.url && a.captureId == b.captureId && a.bytes == b.bytes
+            && a.hasPuddles == b.hasPuddles && a.hasRecording == b.hasRecording
+    }
     func hash(into hasher: inout Hasher) { hasher.combine(url) }
 }
 
@@ -66,35 +69,72 @@ final class ScanStore {
         return total
     }
 
-    func recording(for captureId: String) -> URL {
-        recordingsFolder.appendingPathComponent(captureId, isDirectory: true)
+    func recording(for captureId: UUID) -> URL {
+        recordingsFolder.appendingPathComponent(captureId.uuidString, isDirectory: true)
+    }
+
+    // Files can copy or replace bundles between visits to the library. Validate
+    // the index without hashing the large rasters until the scan is opened.
+    private func entry(at url: URL) throws -> (GroundScan.Manifest, UUID) {
+        let bundle = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        let file = url.appendingPathComponent(CaptureBundle.manifestName)
+        guard bundle.isDirectory == true, bundle.isSymbolicLink == false else {
+            throw CaptureError("Expected a scan folder.")
+        }
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let bytes = info.fileSize, (1...(1 << 20)).contains(bytes) else {
+            throw CaptureError("The scan manifest is missing or too large.")
+        }
+        let manifest = try JSONDecoder().decode(GroundScan.Manifest.self, from: Data(contentsOf: file))
+        let studio = manifest.studio
+        guard manifest.format == GroundScan.format, manifest.formatVersion == GroundScan.formatVersion,
+              let id = UUID(uuidString: manifest.captureId), (3...2049).contains(studio.side),
+              studio.cellM > 0, (0...(studio.side * studio.side)).contains(studio.measuredCells),
+              studio.durationS.map({ $0 >= 0 && $0 < Double(Int64.max) }) ?? true else {
+            throw CaptureError("This scan has invalid or unsupported metadata.")
+        }
+        return (manifest, id)
     }
 
     func reload() {
+        problem = nil
+        _ = refreshLibrary()
+    }
+
+    /// Absence from a partial listing is insufficient to delete a recording.
+    private func refreshLibrary() -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: scansFolder, withIntermediateDirectories: true)
         try? fm.createDirectory(at: recordingsFolder, withIntermediateDirectories: true)
         Self.protect(root.appendingPathComponent("Scans"))
         let formatter = ISO8601DateFormatter()
-        let urls = (try? fm.contentsOfDirectory(at: scansFolder, includingPropertiesForKeys: nil)) ?? []
+        guard let urls = try? fm.contentsOfDirectory(at: scansFolder, includingPropertiesForKeys: nil) else {
+            scans = []
+            return false
+        }
+        var complete = true
         var found = [StoredScan]()
-        for url in urls where url.pathExtension == GroundScan.fileExtension {
-            // Listing reads only the manifest. Hashes are checked when a scan is opened or sent.
-            guard let data = try? Data(contentsOf: url.appendingPathComponent(CaptureBundle.manifestName)),
-                  let manifest = try? JSONDecoder().decode(GroundScan.Manifest.self, from: data),
-                  manifest.format == GroundScan.format else { continue }
+        for url in urls where url.pathExtension.lowercased() == GroundScan.fileExtension {
+            guard let (manifest, id) = try? entry(at: url) else {
+                complete = false
+                continue
+            }
             let studio = manifest.studio
-            let cells = max(1, studio.side * studio.side)
+            let cells = studio.side * studio.side
+            let folder = recording(for: id)
+            let recorded = fm.fileExists(atPath: folder.appendingPathComponent("recording.json").path)
+                && fm.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path)
             found.append(StoredScan(
                 url: url, name: url.deletingPathExtension().lastPathComponent, mode: studio.mode, side: studio.side,
                 cellM: studio.cellM, created: formatter.date(from: manifest.createdAt) ?? .distantPast,
                 bytes: Self.size(of: url), durationS: studio.durationS,
                 coverage: Double(studio.measuredCells) / Double(cells), loopClosure: studio.loopClosureM,
                 hasPuddles: manifest.file(role: GroundScan.Role.puddles) != nil,
-                hasRecording: fm.fileExists(atPath: recording(for: manifest.captureId).path),
-                captureId: manifest.captureId))
+                hasRecording: recorded, captureId: id))
         }
         scans = found.sorted { ($0.created, $0.name) > ($1.created, $1.name) }
+        return complete
     }
 
     /// A bundle URL that is not taken yet, named after the mode and the time.
@@ -113,9 +153,20 @@ final class ScanStore {
     }
 
     @discardableResult
-    func save(_ raster: ScanRaster, mode: GroundScan.Mode, details: GroundScan.Details) throws -> URL {
+    func save(_ raster: ScanRaster, mode: GroundScan.Mode, details: GroundScan.Details,
+              walk: ScanRecording? = nil) throws -> URL {
         try FileManager.default.createDirectory(at: scansFolder, withIntermediateDirectories: true)
         let url = newURL(mode: mode, date: details.createdAt)
+        // Publish the bundle last. If the recording metadata cannot be written,
+        // the walk is still in Review and retrying Save cannot duplicate the scan.
+        if var walk {
+            let folder = recording(for: details.captureId)
+            walk.name = url.deletingPathExtension().lastPathComponent
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+            try encoder.encode(walk).write(to: folder.appendingPathComponent("recording.json"), options: .atomic)
+            Self.protect(folder)
+        }
         try GroundScan.write(raster, mode: mode, details: details, to: url)
         Self.protect(url)
         reload()
@@ -138,13 +189,14 @@ final class ScanStore {
     /// square whose depth frames are still on the phone.
     func stitchPartners(for scan: StoredScan) -> [StoredScan] {
         guard scan.mode == .field, scan.hasRecording else { return [] }
-        return scans.filter { $0.url != scan.url && $0.mode == .field && $0.hasRecording && $0.side == scan.side }
+        return scans.filter { $0.captureId != scan.captureId && $0.mode == .field && $0.hasRecording && $0.side == scan.side }
     }
 
     /// Join two walks of the same square into a new scan. Both must have
     /// started on the same marker facing the same way and share a strip.
     @discardableResult
     func stitch(_ base: StoredScan, with other: StoredScan) async throws -> URL {
+        guard base.captureId != other.captureId else { throw CaptureError("Choose two different walks.") }
         let manifest = try GroundScan.read(base.url).manifest
         let folders = [recording(for: base.captureId), recording(for: other.captureId)]
         let built = try await Task.detached(priority: .userInitiated) { () -> (ScanRaster, Int, Bool) in
@@ -165,11 +217,21 @@ final class ScanStore {
     func delete(_ scan: StoredScan) {
         let fm = FileManager.default
         do {
+            guard scans.contains(where: { $0.url == scan.url && $0.captureId == scan.captureId }),
+                  try entry(at: scan.url).1 == scan.captureId else {
+                throw CaptureError("This scan changed. Check the library before deleting it.")
+            }
             try fm.removeItem(at: scan.url)
-            try? fm.removeItem(at: recording(for: scan.captureId))
+            let folder = recording(for: scan.captureId)
+            if refreshLibrary(), !scans.contains(where: { $0.captureId == scan.captureId }),
+               fm.fileExists(atPath: folder.path) {
+                try fm.removeItem(at: folder)
+            }
             problem = nil
-        } catch { problem = error.localizedDescription }
-        reload()
+        } catch {
+            reload()
+            problem = error.localizedDescription
+        }
     }
 
     func deleteAll() {

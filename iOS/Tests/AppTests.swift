@@ -98,7 +98,7 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     #expect((total / Double(truth.count)).squareRoot() < 0.02)
 
     // The walk's frames were recorded beside the library for later correction.
-    let recorded = store.recording(for: capture.manifest.captureId)
+    let recorded = store.recording(for: try #require(UUID(uuidString: capture.manifest.captureId)))
     let saved = try JSONDecoder().decode(ScanRecording.self, from: Data(contentsOf: recorded.appendingPathComponent("recording.json")))
     #expect(saved.frames == recording.frames && saved.placement == recording.placement && saved.loopClosure != nil)
     let log = try Data(contentsOf: recorded.appendingPathComponent("frames.gsfl"))
@@ -161,7 +161,7 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     }
     #expect((total / Double(65 * 65)).squareRoot() < 0.02)
     // The stitched scan has no frames of its own, so it is not offered for stitching again.
-    let result = try #require(store.scans.first { $0.captureId == stitched.manifest.captureId })
+    let result = try #require(store.scans.first { $0.captureId.uuidString == stitched.manifest.captureId })
     #expect(!result.hasRecording && store.stitchPartners(for: result).isEmpty)
 }
 
@@ -226,4 +226,106 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     #if targetEnvironment(simulator)
     #expect(!Capabilities.current.lidar && Capabilities.current.names.isEmpty)
     #endif
+}
+
+@MainActor
+private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, frames: URL) {
+    let raster = ScanRaster(side: 65, cellM: 1, height: Array(repeating: 0, count: 65 * 65),
+                            coverage: Array(repeating: 3, count: 65 * 65))
+    let details = GroundScan.Details(app: .init(name: "Ground Scan", version: "0.1.0", build: "1"),
+                                     device: .init(model: "Test", systemVersion: "27", capabilities: []))
+    let folder = store.recordingsFolder.appendingPathComponent(details.captureId.uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let frames = folder.appendingPathComponent("frames.gsfl")
+    try Data("walk".utf8).write(to: frames)
+    try Data("{}".utf8).write(to: folder.appendingPathComponent("recording.json"))
+    let url = try store.save(raster, mode: .field, details: details)
+    return (try #require(store.scans.first { $0.url.lastPathComponent == url.lastPathComponent }), frames)
+}
+
+@Test @MainActor func copiedScansShareTheWalkUntilTheLastCopyIsDeleted() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let copy = store.scansFolder.appendingPathComponent("Duplicate.groundscan", isDirectory: true)
+    // A copy made in Files after the library was shown must keep the walk.
+    try fm.copyItem(at: scan.url, to: copy)
+    store.delete(scan)
+    #expect(fm.fileExists(atPath: frames.path))
+    let remaining = try #require(store.scans.first)
+    #expect(remaining.hasRecording && remaining.url.lastPathComponent == copy.lastPathComponent)
+    try fm.copyItem(at: copy, to: scan.url)
+    store.reload()
+    #expect(store.stitchPartners(for: remaining).isEmpty)
+    store.delete(remaining)
+    #expect(fm.fileExists(atPath: frames.path))
+    store.delete(try #require(store.scans.first))
+    #expect(!fm.fileExists(atPath: frames.path) && store.scans.isEmpty)
+}
+
+@Test @MainActor func staleDeleteCannotRemoveAReplacementScan() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let first = try libraryField(in: store)
+    let second = try libraryField(in: store)
+    try fm.removeItem(at: first.scan.url)
+    try fm.moveItem(at: second.scan.url, to: first.scan.url)
+    store.delete(first.scan)
+    #expect(store.problem != nil)
+    #expect(fm.fileExists(atPath: first.scan.url.path))
+    #expect(fm.fileExists(atPath: first.frames.path) && fm.fileExists(atPath: second.frames.path))
+    #expect(store.scans.first?.captureId == second.scan.captureId)
+}
+
+@Test @MainActor func incompleteLibraryDoesNotLoseWalksOrCrashOnInvalidGridSizes() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let broken = store.scansFolder.appendingPathComponent("Incomplete.groundscan", isDirectory: true)
+    try fm.copyItem(at: scan.url, to: broken)
+    let file = broken.appendingPathComponent(CaptureBundle.manifestName)
+    var manifest = try JSONDecoder().decode(GroundScan.Manifest.self, from: Data(contentsOf: file))
+    manifest.studio.side = Int.max
+    try JSONEncoder().encode(manifest).write(to: file)
+    store.reload()
+    #expect(store.scans == [scan])
+    store.delete(scan)
+    #expect(store.scans.isEmpty && fm.fileExists(atPath: frames.path))
+    manifest.studio.side = 65
+    manifest.captureId = "invalid"
+    try JSONEncoder().encode(manifest).write(to: file)
+    store.reload()
+    #expect(store.scans.isEmpty)
+}
+
+@Test @MainActor func failedWalkMetadataSaveCanRetryWithoutDuplicateScan() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let raster = ScanRaster(side: 65, cellM: 1, height: Array(repeating: 0, count: 65 * 65),
+                            coverage: Array(repeating: 3, count: 65 * 65))
+    let details = GroundScan.Details(app: .init(name: "Ground Scan", version: "0.1.0", build: "1"),
+                                     device: .init(model: "Test", systemVersion: "27", capabilities: []))
+    let folder = store.recording(for: details.captureId)
+    let metadata = folder.appendingPathComponent("recording.json")
+    let frames = folder.appendingPathComponent("frames.gsfl")
+    let walk = ScanRecording(name: "", mode: .field,
+                             placement: .field(startX: 0, startZ: 0, heading: 0, side: 65),
+                             log: "frames.gsfl", frames: 1)
+    // Force the atomic metadata write to fail with an occupied destination.
+    try fm.createDirectory(at: metadata, withIntermediateDirectories: true)
+    try Data("walk".utf8).write(to: frames)
+    #expect(throws: (any Error).self) { try store.save(raster, mode: .field, details: details, walk: walk) }
+    store.reload()
+    #expect(store.scans.isEmpty)
+    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    try fm.removeItem(at: metadata)
+    let url = try store.save(raster, mode: .field, details: details, walk: walk)
+    #expect(store.scans.count == 1 && store.scans.first?.hasRecording == true)
+    let saved = try JSONDecoder().decode(ScanRecording.self, from: Data(contentsOf: metadata))
+    #expect(saved.name == url.deletingPathExtension().lastPathComponent)
+    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
 }

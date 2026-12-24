@@ -6,6 +6,9 @@ struct LibraryView: View {
 
     var body: some View {
         List {
+            if let problem = store.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            }
             ForEach(store.scans) { scan in
                 NavigationLink(value: scan) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -23,7 +26,7 @@ struct LibraryView: View {
             }
         }
         .overlay {
-            if store.scans.isEmpty {
+            if store.scans.isEmpty && store.problem == nil {
                 ContentUnavailableView("No scans yet", systemImage: "square.stack",
                                        description: Text("Scans you save appear here, newest first."))
             }

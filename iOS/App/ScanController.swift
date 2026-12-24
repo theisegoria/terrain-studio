@@ -362,21 +362,17 @@ final class ScanController {
     func save(notes: String, to store: ScanStore) {
         guard phase == .review, !correcting, let outcome, let raster = reviewRaster, let placement else { return }
         do {
-            let url = try store.save(raster, mode: plan.mode, details: details(notes: notes))
-            let folder = store.recording(for: captureId.uuidString)
+            let folder = store.recording(for: captureId)
+            var recording: ScanRecording?
             if FileManager.default.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path) {
-                let recording = ScanRecording(
-                    name: url.deletingPathExtension().lastPathComponent, mode: plan.mode, placement: placement,
+                recording = ScanRecording(
+                    name: "", mode: plan.mode, placement: placement,
                     options: options, log: "frames.gsfl", frames: outcome.frames,
                     startMarker: startMarker.map { [$0.x, $0.y, $0.z] }, endMarker: endMarker.map { [$0.x, $0.y, $0.z] },
                     endFrame: endFrame)
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-                try encoder.encode(recording).write(to: folder.appendingPathComponent("recording.json"), options: .atomic)
-                ScanStore.protect(folder)
             }
-            store.reload()
-            savedURL = url
+            savedURL = try store.save(raster, mode: plan.mode, details: details(notes: notes), walk: recording)
+            problem = nil
             phase = .saved
         } catch { problem = error.localizedDescription }
     }
