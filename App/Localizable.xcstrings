@@ -1092,6 +1092,7 @@
         }
       }
     },
+    "Drag to paint · Esc to cancel": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Drag to paint · Esc to cancel"}},"ja":{"stringUnit":{"state":"translated","value":"ドラッグで描画 · Esc でキャンセル"}}}},
     "Drag to add a stroke": {
       "extractionState": "manual",
       "localizations": {

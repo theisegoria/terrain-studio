@@ -143,8 +143,9 @@ struct Editor: View {
         VStack(spacing:0) {
             toolbarRow
             if painting, !paintOnSurface, let preview {
-                TerrainPad(document:document, colors:preview.mapColors, brush:brush, radius:radius, strength:strength)
-                    .disabled(atStrokeLimit)
+                TerrainPad(document:document,colors:preview.mapColors,revision:revision,
+                           ready:!busy && !atStrokeLimit && displayed == request,
+                           brush:brush,radius:radius,strength:strength)
             } else {
                 stage.clipShape(RoundedRectangle(cornerRadius:Theme.Radius.viewportPanel)).padding(Theme.Spacing.content)
             }
@@ -306,7 +307,12 @@ struct Editor: View {
             }
             Spacer()
             if painting && !paintOnSurface {
-                if !atStrokeLimit { Text("Drag to add a stroke").foregroundStyle(.secondary) }
+                if !atStrokeLimit {
+                    ViewThatFits(in:.horizontal) {
+                        Text("Drag to paint · Esc to cancel")
+                        Text("Drag to add a stroke")
+                    }.foregroundStyle(.secondary)
+                }
             } else {
                 Image(systemName:"magnifyingglass")
                 Slider(value:$camera.zoom,in:0.35...3) { Text("Zoom") }.frame(width:100)
@@ -445,73 +451,6 @@ struct WaterDepthHUD: View {
         .padding(10)
         .background(Theme.hudFill.opacity(0.94),in:RoundedRectangle(cornerRadius:10))
         .accessibilityElement(children:.combine)
-    }
-}
-
-private struct TerrainPad: View {
-    let document: StudioDocument
-    let colors: [SIMD3<Float>]
-    let brush: BrushKind
-    let radius: Double
-    let strength: Double
-    @Environment(\.undoManager) private var undo
-    @State private var path = [SIMD2<Double>]()
-    @State private var cursor: CGPoint?
-
-    var body: some View {
-        GeometryReader { geometry in
-            let side = max(1,min(geometry.size.width,geometry.size.height) - 24)
-            let n = Int(sqrt(Double(colors.count)))
-            ZStack {
-                Canvas { context,size in
-                    let step = size.width / Double(max(1,n))
-                    for (i,rgb) in colors.enumerated() {
-                        let bounds = CGRect(x:Double(i % n)*step, y:Double(i / n)*step, width:step+0.5, height:step+0.5)
-                        let color = Color(red:Double(rgb.x),green:Double(rgb.y),blue:Double(rgb.z))
-                        context.fill(Path(bounds),with:.color(color))
-                    }
-                }
-                Canvas { context,size in
-                    let r = radius * size.width
-                    if let first = path.first {
-                        var trace = Path()
-                        trace.move(to:CGPoint(x:first.x*size.width,y:first.y*size.width))
-                        for v in path { trace.addLine(to:CGPoint(x:v.x*size.width,y:v.y*size.width)) }
-                        context.stroke(trace,with:.color(.white.opacity(0.3)),
-                                       style:StrokeStyle(lineWidth:2*r,lineCap:.round,lineJoin:.round))
-                    }
-                    if let cursor {
-                        let rect = CGRect(x:cursor.x-r,y:cursor.y-r,width:r*2,height:r*2)
-                        context.stroke(Path(ellipseIn:rect),with:.color(.white),lineWidth:1.5)
-                    }
-                }
-            }
-            .frame(width:side,height:side)
-            .clipped()
-            .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let location): cursor = location
-                case .ended: cursor = nil
-                }
-            }
-            .gesture(DragGesture(minimumDistance:0).onChanged { event in
-                let next = SIMD2<Double>(min(1,max(0,event.location.x/side)),min(1,max(0,event.location.y/side)))
-                if let previous = path.last, hypot(previous.x-next.x,previous.y-next.y) < 0.006 { return }
-                if path.count < 256 { path.append(next) }
-            }.onEnded { _ in
-                defer { path.removeAll(keepingCapacity:true) }
-                guard !path.isEmpty else { return }
-                add(path)
-            })
-            .accessibilityLabel(String(format:NSLocalizedString("Terrain map, %@ tool",comment:"Active brush"),NSLocalizedString(brush.rawValue,comment:"Brush")))
-            .accessibilityAction(named:"Apply brush at centre") { add([SIMD2(0.5,0.5)]) }
-            .frame(maxWidth:.infinity,maxHeight:.infinity)
-        }
-    }
-
-    private func add(_ points: [SIMD2<Double>]) {
-        document.addBrush(BrushLayer(kind:brush,path:points,radius:radius,strength:strength),undo:undo)
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import simd
 import StudioKit
 import SwiftUI
 
@@ -123,6 +124,149 @@ struct SurfacePad: View {
     private func cancel() {
         drag = nil
         hover = nil
+    }
+}
+
+/// Freeze the brush on press. When a path fills, remove its least significant
+/// interior point, preserving both endpoints and turns, including reversals.
+struct MapDrag {
+    let revision: Int
+    let side: Double
+    private(set) var layer: BrushLayer
+
+    init(revision: Int, side: Double, brush: BrushKind, radius: Double, strength: Double) {
+        self.revision = revision
+        self.side = side
+        layer = BrushLayer(kind: brush, path: [], radius: radius, strength: strength)
+    }
+
+    mutating func extend(_ point: CGPoint, final: Bool = false) {
+        guard side > 0, side.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        let next = SIMD2<Double>(min(1,max(0,point.x/side)), min(1,max(0,point.y/side)))
+        if let last = layer.path.last {
+            guard last != next, final || simd_distance_squared(last,next) >= 0.006 * 0.006 else { return }
+        }
+        layer.path.append(next)
+        if layer.path.count > 256 {
+            var remove = 1, minimum = Double.infinity
+            for i in 1..<(layer.path.count - 1) {
+                let a = layer.path[i-1], ab = layer.path[i+1] - a, ap = layer.path[i] - a
+                let t = min(1,max(0,simd_dot(ap,ab)/max(1e-18,simd_length_squared(ab))))
+                let error = simd_length_squared(ap - t * ab)
+                if error < minimum {
+                    remove = i
+                    minimum = error
+                    if minimum == 0 { break }
+                }
+            }
+            layer.path.remove(at:remove)
+        }
+    }
+}
+
+/// One opaque, nearest-neighbour sample per map cell. SwiftUI can reuse this
+/// image while the pointer and trail update independently above it.
+struct TerrainMapBackground: View, Equatable {
+    let colors: [SIMD3<Float>]
+    let revision: Int
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.revision == rhs.revision }
+
+    static func raster(_ colors: [SIMD3<Float>]) -> CGImage? {
+        let n = Int(Double(colors.count).squareRoot())
+        guard n > 0, n*n == colors.count, let space = CGColorSpace(name:CGColorSpace.sRGB) else { return nil }
+        func byte(_ channel: Float) -> UInt8 { UInt8((min(1,max(0,channel))*255).rounded()) }
+        let pixels = colors.map { SIMD4<UInt8>(byte($0.x),byte($0.y),byte($0.z),255) }
+        guard let provider = CGDataProvider(data:pixels.withUnsafeBytes { Data($0) } as CFData) else { return nil }
+        return CGImage(width:n,height:n,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:n*4,
+                       space:space,bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+    }
+
+    var body: some View {
+        if let image = Self.raster(colors) {
+            Image(decorative:image,scale:1).interpolation(.none).resizable()
+        }
+    }
+}
+
+struct TerrainPad: View {
+    let document: StudioDocument
+    let colors: [SIMD3<Float>]
+    let revision: Int
+    let ready: Bool
+    let brush: BrushKind
+    let radius: Double
+    let strength: Double
+    @Environment(\.undoManager) private var undo
+    @Environment(\.appearsActive) private var active
+    @State private var drag: MapDrag?
+    @State private var cursor: CGPoint?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let side = max(1,min(geometry.size.width,geometry.size.height) - 24)
+            TerrainMapBackground(colors:colors,revision:revision)
+                .equatable()
+                .frame(width:side,height:side)
+                .overlay { trail.allowsHitTesting(false) }
+                .clipped()
+                .overlay { SurfacePointer { input($0,side:side) }.accessibilityHidden(true) }
+                .onChange(of:revision) { cancel() }
+                .onChange(of:side) { cancel() }
+                .onChange(of:ready) { if !ready { cancel() } }
+                .onChange(of:active) { if !active { cancel() } }
+                .onDisappear { cancel() }
+                .accessibilityElement()
+                .accessibilityLabel(String(format:NSLocalizedString("Terrain map, %@ tool",comment:"Active brush"),NSLocalizedString(brush.rawValue,comment:"Brush")))
+                .accessibilityAction(named:"Apply brush at centre") {
+                    if ready { document.addBrush(BrushLayer(kind:brush,path:[[0.5,0.5]],radius:radius,strength:strength),undo:undo) }
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+    }
+
+    private var trail: some View {
+        let path = drag?.layer.path ?? []
+        let width = drag?.layer.radius ?? radius
+        let pointer = ready ? cursor : nil
+        return Canvas { context,size in
+            let r = width * size.width
+            if let first = path.first {
+                var trace = Path()
+                trace.move(to:CGPoint(x:first.x*size.width,y:first.y*size.width))
+                for v in path { trace.addLine(to:CGPoint(x:v.x*size.width,y:v.y*size.width)) }
+                context.stroke(trace,with:.color(.white.opacity(0.3)),
+                               style:StrokeStyle(lineWidth:2*r,lineCap:.round,lineJoin:.round))
+            }
+            if let pointer {
+                let rect = CGRect(x:pointer.x-r,y:pointer.y-r,width:r*2,height:r*2)
+                context.stroke(Path(ellipseIn:rect),with:.color(.white),lineWidth:1.5)
+            }
+        }
+    }
+
+    private func input(_ event: SurfacePointer.Event, side: Double) {
+        guard ready else { cancel(); return }
+        switch event {
+        case .cancel: cancel()
+        case .hover(let point): cursor = point
+        case .press(let point,_):
+            var next = MapDrag(revision:revision,side:side,brush:brush,radius:radius,strength:strength)
+            next.extend(point)
+            drag = next
+            cursor = point
+        case .move(let point,_,let final):
+            guard var next = drag, next.revision == revision, next.side == side else { cancel(); return }
+            cursor = point
+            next.extend(point,final:final)
+            drag = final ? nil : next
+            if final { document.addBrush(next.layer,undo:undo) }
+        }
+    }
+
+    private func cancel() {
+        drag = nil
+        cursor = nil
     }
 }
 

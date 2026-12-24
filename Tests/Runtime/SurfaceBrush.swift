@@ -232,7 +232,7 @@ extension Renderer {
         content.frame = rect
         window.contentView = content
         func pump(_ seconds: Double = 0.012) {
-            content.layoutSubtreeIfNeeded()
+            window.contentView?.layoutSubtreeIfNeeded()
             RunLoop.current.run(until:Date().addingTimeInterval(seconds))
         }
         pump(0.15)
@@ -253,9 +253,9 @@ extension Renderer {
                 throw StudioError("Could not create a pointer event.")
             }
             switch type {
-            case .mouseMoved: content.hitTest(point)?.mouseMoved(with:event)
+            case .mouseMoved: window.contentView?.hitTest(point)?.mouseMoved(with:event)
             case .leftMouseDown:
-                pressed = content.hitTest(point)
+                pressed = window.contentView?.hitTest(point)
                 pressed?.mouseDown(with:event)
             case .leftMouseDragged: pressed?.mouseDragged(with:event)
             case .leftMouseUp: pressed?.mouseUp(with:event); pressed = nil
@@ -325,6 +325,79 @@ extension Renderer {
         try requireBrush(document.project.brushes?.count == 2 && document.project.brushes?.last?.path.count == 1,
                          "A click should apply one dab.")
         print("Hidden AppKit view passed hover,",layer.path.count,"points, release, Escape, revision, busy, Option, sky, undo, redo and dab.")
+        let beforeMap = document.project
+        func pad(_ revision: Int, ready: Bool = true, tool: BrushKind = .ramp) -> TerrainPad {
+            TerrainPad(document:document,colors:preview.mapColors,revision:revision,ready:ready,
+                       brush:tool,radius:0.085,strength:0.8)
+        }
+        let mapHost = NSHostingView(rootView:pad(1))
+        mapHost.frame = rect
+        window.contentView = mapHost
+        pump(0.1)
+        try pointer(.leftMouseDown,501,231)
+        try pointer(.leftMouseDragged,720,450)
+        window.firstResponder?.keyDown(with:key)
+        pump()
+        try pointer(.leftMouseUp,939,669)
+        try requireBrush(document.project == beforeMap,"Escape applied a map stroke.")
+        try pointer(.leftMouseDown,501,231)
+        mapHost.rootView = pad(2)
+        pump()
+        try pointer(.leftMouseUp,939,669)
+        mapHost.rootView = pad(2,ready:false)
+        pump()
+        try pointer(.leftMouseDown,501,231)
+        try pointer(.leftMouseUp,939,669)
+        try requireBrush(document.project == beforeMap,"A stale or busy map stroke was applied.")
+        mapHost.rootView = pad(2)
+        pump()
+        try pointer(.leftMouseDown,501,231)
+        try pointer(.leftMouseDragged,720,450)
+        mapHost.rootView = pad(2,tool:.lower)
+        pump()
+        try pointer(.leftMouseUp,939,669)
+        let mapped = document.project
+        guard let ramp = mapped.brushes?.last else { throw StudioError("Missing map stroke.") }
+        try requireBrush(mapped.brushes?.count == 3 && ramp.kind == .ramp &&
+                         ramp.path == [[0.25,0.25],[0.5,0.5],[0.75,0.75]],"Map release endpoint or brush changed.")
+        undo.undo()
+        try requireBrush(document.project == beforeMap,"Map undo changed more than the stroke.")
+        undo.redo()
+        try requireBrush(document.project == mapped,"Map redo lost the stroke.")
+
+        var long = MapDrag(revision:3,side:1000,brush:.ramp,radius:0.04,strength:1)
+        for row in 0..<10 {
+            for x in 0...100 {
+                long.extend(CGPoint(x:(row.isMultiple(of:2) ? x : 100-x)*10,y:row*100))
+            }
+        }
+        long.extend(CGPoint(x:2,y:901),final:true)
+        let path = long.layer.path
+        try requireBrush(path.count == 256 && path.first == [0,0] && path.last == [0.002,0.901],
+                         "Long map stroke lost an endpoint.")
+        for row in 0..<10 {
+            for edge in [0.0,1.0] {
+                try requireBrush(path.contains([edge,Double(row)/10]),"Map simplification discarded a corner.")
+            }
+        }
+        var saved = mapped
+        saved.brushes?.append(long.layer)
+        let reopened = try Project.read(saved.encoded())
+        try requireBrush(reopened.brushes?.last == long.layer,"Map brush did not round-trip.")
+        guard let raster = TerrainMapBackground.raster(preview.mapColors),
+              let bytes = raster.dataProvider?.data, let pixels = CFDataGetBytePtr(bytes) else {
+            throw StudioError("Missing terrain map image.")
+        }
+        try requireBrush(raster.width*raster.height == preview.mapColors.count,"Incorrect map dimensions.")
+        for (i,rgb) in preview.mapColors.enumerated() {
+            for channel in 0...2 {
+                let expected = min(1,max(0,rgb[channel]))
+                try requireBrush(abs(Float(pixels[4*i+channel])/255 - expected) <= 0.501/255,
+                                 "Map color or orientation changed.")
+            }
+        }
+        print("Map passed press settings, release, Escape, revision, busy, undo, redo, 1011 points →",path.count,
+              "with all 20 corners, round-trip and",preview.mapColors.count,"color samples.")
         withExtendedLifetime(host) {}
     }
 }
