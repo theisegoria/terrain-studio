@@ -82,6 +82,130 @@ private func contents(_ folder: URL) throws -> [String: Data] {
     #expect(!FileManager.default.fileExists(atPath: target.appendingPathComponent("water_depth.u16").path))
 }
 
+@Test func replacingTerrainRemovesOnlyManifestScatterFiles() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let fm = FileManager.default
+    let target = box.item("Hill.terrain")
+    var forest = small()
+    forest.scatterLayers = [ScatterLayer(id: "pines")]
+    try Engine.export(forest, to: target)
+    let generated = target.appendingPathComponent("scatter/pines.json")
+    #expect(fm.fileExists(atPath: generated.path))
+    let sidecars = ["scene.glb", "water_depth.u16", "passability.u8", "volume/material.u8",
+                    "scatter/custom.json", "scatter/temp.instances.f32", "scatter/pines.json.meta",
+                    "scatter/work/pines.json", "scatter/work/survey.cell.u32"]
+    let empty = target.appendingPathComponent("scatter/work/empty")
+    try fm.createDirectory(at: target.appendingPathComponent("volume"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: empty, withIntermediateDirectories: true)
+    for path in sidecars { try Data(path.utf8).write(to: target.appendingPathComponent(path)) }
+    try Engine.export(small(2), to: target, replacing: true)
+    #expect(!fm.fileExists(atPath: generated.path))
+    #expect(fm.fileExists(atPath: empty.path))
+    for path in sidecars { #expect(try Data(contentsOf: target.appendingPathComponent(path)) == Data(path.utf8)) }
+}
+
+@Test func newScatterLayerCannotOverwriteAnUnlistedFile() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain")
+    try Engine.export(small(), to: target)
+    try FileManager.default.createDirectory(at: target.appendingPathComponent("scatter"), withIntermediateDirectories: true)
+    try Data("hand edited".utf8).write(to: target.appendingPathComponent("scatter/pines.json"))
+    let before = try contents(target)
+    var forest = small(2)
+    forest.scatterLayers = [ScatterLayer(id: "pines")]
+    #expect(throws: StudioError.self) { try Engine.export(forest, to: target, replacing: true) }
+    #expect(try contents(target) == before)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: box.folder.path) == ["Hill.terrain"])
+}
+
+@Test func replacePreservesFilesFromOtherExportFormats() throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let maps = box.item("Walk")
+    let walk = try GameplayMaps(snapshot: TraversalSnapshot(project: small()), grade: 35, depth: 450)
+    try walk.export(to: maps)
+    let userFile = maps.appendingPathComponent("height.u16")
+    try Data([42]).write(to: userFile)
+    try walk.export(to: maps, replacing: true)
+    #expect(try Data(contentsOf: userFile) == Data([42]))
+}
+
+@Test(arguments: [false, true]) func replaceRefusesChangesDuringStaging(swapDirectory: Bool) throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill.terrain")
+    try Engine.export(small(), to: target)
+    let fm = FileManager.default
+    let file = target.appendingPathComponent("manifest.json")
+    let manifest = try Data(contentsOf: file)
+    let sentinel = target.appendingPathComponent("height.u16")
+    #expect(throws: StudioError.self) {
+        try TerrainWriter.stage(target, replacing: true) { folder in
+            try manifest.write(to: folder.appendingPathComponent("manifest.json"))
+            if swapDirectory {
+                try fm.moveItem(at: target, to: box.item("Moved.terrain"))
+                try fm.createDirectory(at: target, withIntermediateDirectories: false)
+                try manifest.write(to: file)
+            } else {
+                try (manifest + Data([10])).write(to: file)
+            }
+            try Data([77]).write(to: sentinel)
+        }
+    }
+    #expect(try Data(contentsOf: sentinel) == Data([77]))
+    #expect(try !fm.contentsOfDirectory(atPath: box.folder.path).contains { $0.hasPrefix(".export-") })
+}
+
+@Test(arguments: ["incomplete", "future", "1", "2", "3", "null-water", "short-water", "invalid-volume", "invalid-scatter", "maps", "gameplay"])
+func replaceRejectsMalformedManifest(kind: String) throws {
+    let box = try Sandbox()
+    defer { box.remove() }
+    let target = box.item("Hill")
+    try Engine.export(small(), to: target)
+    let file = target.appendingPathComponent("manifest.json")
+    var header = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+    switch kind {
+    case "incomplete": header = ["format": "terrain", "version": 1]
+    case "future": header["versionMinor"] = 4
+    case "1", "2", "3": header["versionMinor"] = Int(kind)
+    case "null-water", "short-water":
+        header["versionMinor"] = 1
+        header["water_bytes"] = 2
+        header["water_crc32"] = 0
+        if kind == "null-water" {
+            header["water_bytes"] = 65 * 65 * 2
+            header["water_crc32"] = NSNull()
+        }
+    case "invalid-volume":
+        header["versionMinor"] = 3
+        header["volume"] = ["members": VolumeBundle.paths.map { ["path": $0] } + [[:]]]
+    case "invalid-scatter":
+        header["versionMinor"] = 2
+        header["scatter"] = [["id": "handmade"]]
+    case "maps": header = ["format": "terrain-maps", "version": 1]
+    default: header["format"] = "terrain-gameplay"
+    }
+    try TerrainWriter.json(header, to: file)
+    for name in ["water_depth.u16", "height.png", "passability.u8"] {
+        try Data([11, 77]).write(to: target.appendingPathComponent(name))
+    }
+    let before = try contents(target)
+    #expect(throws: StudioError.self) {
+        if kind == "maps" {
+            try EngineExport.export(small(), to: target, replacing: true)
+        } else if kind == "gameplay" {
+            try GameplayMaps(snapshot: TraversalSnapshot(project: small()), grade: 35, depth: 450)
+                .export(to: target, replacing: true)
+        } else {
+            try Engine.export(small(2), to: target, replacing: true)
+        }
+    }
+    #expect(try contents(target) == before)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: box.folder.path) == ["Hill"])
+}
+
 @Test func failedReplaceLeavesTheOldExport() throws {
     let box = try Sandbox()
     defer { box.remove() }

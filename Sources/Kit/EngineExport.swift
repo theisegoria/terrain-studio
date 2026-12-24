@@ -28,6 +28,23 @@ public enum EngineExport {
         ["manifest.json","height.png","height.r16"].contains(path) || (layers.map(\.name) + [ground]).map(file).contains(path)
     }
 
+    private struct MapHeader: Decodable {
+        struct Height: Decodable { let png, raw: String }
+        struct Weight: Decodable { let file: String }
+        let format: String
+        let version, samplesPerSide: Int
+        let height: Height
+        let weights: [Weight]
+    }
+
+    private static func exportedPaths(in data: Data) -> Set<String>? {
+        guard let header = try? JSONDecoder().decode(MapHeader.self, from: data),
+              header.format == "terrain-maps", header.version == 1, (2...4097).contains(header.samplesPerSide),
+              header.height.png == "height.png", header.height.raw == "height.r16",
+              header.weights.map(\.file) == (layers.map(\.name) + [ground]).map(file) else { return nil }
+        return Set(["manifest.json",header.height.png,header.height.raw] + header.weights.map(\.file))
+    }
+
     /// Spreads the terrain's own height range over all 65,536 steps. A flat map keeps a range of one metre.
     struct Scale: Equatable {
         let low: Int, span: Int
@@ -84,7 +101,7 @@ public enum EngineExport {
     }
 
     static func write(_ t: Landscape, omitting: [String] = [], to url: URL, replacing: Bool = false) throws {
-        try OutputSafety.write(to:url,replacing:replacing,owns:owns) { folder in
+        try OutputSafety.write(to:url,replacing:replacing,owns:owns,previousFiles:exportedPaths) { folder in
             let scale = Scale(t.height), steps = t.height.map(scale.step)
             try png(steps,side:t.n).write(to:folder.appendingPathComponent("height.png"))
             try TerrainWriter.binary(steps).write(to:folder.appendingPathComponent("height.r16"))

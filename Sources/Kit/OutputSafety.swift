@@ -25,33 +25,52 @@ public enum OutputSafety {
     /// Builds a folder beside its destination and puts it in place only when it is complete.
     ///
     /// `replacing` is for a save panel that has already asked. It accepts an earlier export with the
-    /// same manifest format and nothing else. `owns` names the paths an export writes; anything else in
+    /// same manifest format and nothing else. Only files declared by the old export can be replaced. Other files in
     /// the old folder, such as the sidecar files a game engine adds, moves to the new one.
     static func write(to destination: URL, replacing: Bool = false, owns: (String) -> Bool,
+                      previousFiles: (Data) -> Set<String>?,
                       body: (URL) throws -> Void) throws {
         let fm = FileManager.default
         let target = replacing ? destination.resolvingSymlinksInPath() : destination
-        var earlier: String?
+        var earlier: Snapshot?
         if fm.fileExists(atPath:target.path) {
             guard replacing else {
                 throw StudioError("Choose a new folder for this export. The destination already exists.")
             }
-            earlier = format(target)
+            earlier = snapshot(target)
             guard earlier != nil else { throw unrelated(target) }
         }
         let folder = target.deletingLastPathComponent().appendingPathComponent(".export-" + UUID().uuidString)
         try fm.createDirectory(at:folder,withIntermediateDirectories:true)
         defer { try? fm.removeItem(at:folder) }
         try body(folder)
+        try Task.checkCancellation()
         guard let earlier else { return try fm.moveItem(at:folder,to:target) }
-        guard format(folder) == earlier else { throw unrelated(target) }
-        for path in try fm.subpathsOfDirectory(atPath:target.path) where !owns(path) {
+        guard snapshot(folder)?.format == earlier.format, snapshot(target) == earlier else { throw unrelated(target) }
+        guard let declared = previousFiles(earlier.bytes) else { throw unrelated(target) }
+        for path in try fm.subpathsOfDirectory(atPath:target.path) {
+            try Task.checkCancellation()
             let old = target.appendingPathComponent(path), new = folder.appendingPathComponent(path)
-            let isFolder = try old.resourceValues(forKeys:[.isDirectoryKey]).isDirectory == true
-            guard !isFolder, old.lastPathComponent != ".DS_Store", !fm.fileExists(atPath:new.path) else { continue }
+            let type = try fm.attributesOfItem(atPath: old.path)[.type] as? FileAttributeType
+            if type == .typeDirectory {
+                var directory: ObjCBool = false
+                if fm.fileExists(atPath: new.path, isDirectory: &directory), !directory.boolValue {
+                    throw unrelated(target)
+                }
+                try fm.createDirectory(at: new, withIntermediateDirectories: true)
+                continue
+            }
+            if type == .typeRegular && ((declared.contains(path) && owns(path)) || old.lastPathComponent == ".DS_Store") {
+                continue
+            }
+            // A generated path can collide with an earlier sidecar (including
+            // a differently cased name on APFS). Never silently drop that file.
+            guard !fm.fileExists(atPath: new.path) else { throw unrelated(target) }
             try fm.createDirectory(at:new.deletingLastPathComponent(),withIntermediateDirectories:true)
             try fm.copyItem(at:old,to:new)
         }
+        try Task.checkCancellation()
+        guard snapshot(target) == earlier else { throw unrelated(target) }
         _ = try fm.replaceItemAt(target,withItemAt:folder,options:.usingNewMetadataOnly)
     }
 
@@ -59,9 +78,21 @@ public enum OutputSafety {
         StudioError("\(target.lastPathComponent) is not an earlier export of this kind, so it was kept. Choose another name.")
     }
 
-    private static func format(_ folder: URL) -> String? {
-        guard let data = try? Data(contentsOf:folder.appendingPathComponent("manifest.json")),
-              let manifest = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { return nil }
-        return manifest["format"] as? String
+    private struct Snapshot: Equatable {
+        let folderID: [UInt64]
+        let format: String
+        let bytes: Data
+    }
+
+    private static func snapshot(_ folder: URL) -> Snapshot? {
+        let fm = FileManager.default
+        let file = folder.appendingPathComponent("manifest.json")
+        guard let id = identity(folder.path),
+              (try? fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType) == .typeDirectory,
+              (try? fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType) == .typeRegular,
+              let data = try? Data(contentsOf: file),
+              let manifest = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let format = manifest["format"] as? String else { return nil }
+        return Snapshot(folderID: id, format: format, bytes: data)
     }
 }

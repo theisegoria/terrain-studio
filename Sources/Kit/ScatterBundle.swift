@@ -46,6 +46,22 @@ enum ScatterBundle {
         path.hasPrefix("scatter/") && suffixes.contains { path.hasSuffix($0) }
     }
 
+    /// Only a previously exported layer can make a file in scatter/ replaceable.
+    /// A suffix alone cannot distinguish a user's JSON from layer metadata.
+    static func exportedPaths(in data: Data) -> Set<String>? {
+        guard let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
+              manifest.format == "terrain", manifest.version == 1, (2...3).contains(manifest.versionMinor),
+              (1...8).contains(manifest.scatter.count) else { return nil }
+        var result = Set<String>()
+        for layer in manifest.scatter {
+            let expected = suffixes.map { "scatter/" + layer.id + $0 }
+            guard ScatterLayer.validID(layer.id), layer.members.map(\.path) == expected,
+                  result.isDisjoint(with: expected) else { return nil }
+            result.formUnion(expected)
+        }
+        return result
+    }
+
     static func write(_ scatter: [ScatterResult], in folder: URL) throws -> Any {
         let base = folder.appendingPathComponent("scatter",isDirectory:true)
         try FileManager.default.createDirectory(at:base,withIntermediateDirectories:false)

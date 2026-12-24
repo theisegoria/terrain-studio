@@ -16,16 +16,68 @@ public extension Project {
 enum TerrainWriter {
     /// Every path a terrain folder or a traversal folder can contain.
     static func owns(_ path: String) -> Bool {
-        files.contains(path) || VolumeBundle.paths.contains(path) || ScatterBundle.owns(path)
+        baseFiles.contains(path) || gameplayFiles.contains(path) || ["scene.glb", "water_depth.u16"].contains(path)
+            || VolumeBundle.paths.contains(path) || ScatterBundle.owns(path)
     }
-    private static let files: Set<String> = [
-        "manifest.json","scene.gltf","scene.glb","rivers.json","lakes.json","height.u16","bedrock.u16","soil.u16","sediment.u16",
-        "wetness.u8","protected.u8","flow_direction.u8","flow_accumulation.u32","filled.u16","water_depth.u16",
-        "passability.u8","fords.u8","chokepoints.u8","height_advantage.i32"
+    private static let baseFiles: Set<String> = [
+        "manifest.json","scene.gltf","rivers.json","lakes.json","height.u16","bedrock.u16","soil.u16","sediment.u16",
+        "wetness.u8","protected.u8","flow_direction.u8","flow_accumulation.u32","filled.u16"
+    ]
+    private static let gameplayFiles: Set<String> = [
+        "manifest.json","passability.u8","fords.u8","chokepoints.u8","height_advantage.i32"
     ]
 
+    private struct ExportHeader: Decodable {
+        let format, layout, byteOrder: String
+        let version, width, height: Int
+        let versionMinor: Int?
+        let mesh, meshBinary: String?
+        let water_bytes: Int?
+        let water_crc32: UInt32?
+        let volume: VolumeBundle.Summary?
+        let crc32: [String: UInt32]?
+    }
+
+    private static func exportedPaths(in data: Data) -> Set<String>? {
+        guard let header = try? JSONDecoder().decode(ExportHeader.self, from: data),
+              header.version == 1, header.layout == "row-major-zx", header.byteOrder == "little",
+              (2...4097).contains(header.width), header.width == header.height else { return nil }
+        let minor = header.versionMinor ?? 0
+        if header.format == "terrain-gameplay" {
+            guard minor == 0, let checksums = header.crc32,
+                  Set(checksums.keys) == gameplayFiles.subtracting(["manifest.json"]) else { return nil }
+            return gameplayFiles
+        }
+        guard header.format == "terrain", (0...3).contains(minor), header.mesh == "scene.gltf",
+              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        // Each minor revision is selected by its highest enabled feature.
+        guard minor != 1 || header.water_bytes != nil,
+              minor != 2 || info["scatter"] != nil,
+              minor != 3 || header.volume != nil else { return nil }
+        var paths = baseFiles
+        if info["meshBinary"] != nil {
+            guard header.meshBinary == "scene.glb" else { return nil }
+            paths.insert("scene.glb")
+        }
+        if info["water_bytes"] != nil || info["water_crc32"] != nil {
+            guard minor >= 1, header.water_bytes == header.width * header.height * 2,
+                  header.water_crc32 != nil else { return nil }
+            paths.insert("water_depth.u16")
+        }
+        if info["volume"] != nil {
+            guard minor == 3, let volume = header.volume, volume.schemaVersion == 1,
+                  volume.members.map(\.path) == VolumeBundle.paths else { return nil }
+            paths.formUnion(VolumeBundle.paths)
+        }
+        if info["scatter"] != nil {
+            guard let files = ScatterBundle.exportedPaths(in: data) else { return nil }
+            paths.formUnion(files)
+        }
+        return paths
+    }
+
     static func stage(_ destination: URL, replacing: Bool = false, body: (URL) throws -> Void) throws {
-        try OutputSafety.write(to: destination, replacing: replacing, owns: owns, body: body)
+        try OutputSafety.write(to: destination, replacing: replacing, owns: owns, previousFiles: exportedPaths, body: body)
     }
 
     static func binary<T: FixedWidthInteger>(_ elements: [T]) -> Data {
