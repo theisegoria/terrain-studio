@@ -71,14 +71,16 @@ project=Examples/Water/StillPool.terrainproject
     --save-session "$out/Resumed.terrainsession"
 ```
 
-The portable example isolates the same five cells. Compile from the checkout or mounted image with the command line developer tools installed.
+The portable example isolates the same five cells. Compile from the checkout or mounted image with the command line developer tools installed. Continue in the same shell. The imported project takes its name from the file (`StillPool`), while the example is named `Still pool`. Compare the saved simulation states after the same dig and 100 ticks.
 
 ```sh
 cc -std=c99 -O2 Examples/Water/level_pools.c -o "$out/pools"
 "$out/pools"
 "$out/pools" --height > "$out/StillPool.u16"
 "$cli" import-height "$out/StillPool.u16" --out "$out/Rebuilt.terrainproject"
-cmp "$project" "$out/Rebuilt.terrainproject"
+"$cli" simulate "$out/Rebuilt.terrainproject" --ticks 100 --rain-mm 0 --dig 0,34,32,1 \
+    --save-session "$out/Rebuilt.terrainsession" --level-pools
+cmp "$out/After.terrainsession" "$out/Rebuilt.terrainsession"
 ```
 
 The dig drains 60 L. At tick 100 the host held 240 L in five depths of 48, 47, 46, 45 and 54 mm. Leveling moved 3 L into the lower cells. Depths of 46, 46, 46, 46 and 56 mm have a common surface elevation of 19,986 mm. The Studio also seeds unrelated rivers below the bank. Its ledger covers the full grid, with 550 L initially and 490 L after the dig. At tick 100, 19 other pools were moving, one was constrained and one was level. The embedded Debug and standalone Release commands produced byte-identical depth maps, sessions and resumed records at tick 120.
