@@ -1,7 +1,8 @@
-#if os(macOS)
-import Foundation
 import Testing
 import CompanionFormat
+
+#if os(macOS)
+import Foundation
 @testable import StudioKit
 
 private func bundle(_ mode: GroundScan.Mode, in folder: URL, name: String = "Paddock") throws -> (URL, GroundScan.Capture) {
