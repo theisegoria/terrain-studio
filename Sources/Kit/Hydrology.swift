@@ -64,10 +64,13 @@ struct Drainage {
             if directions[i] == 255 { continue }
             // A strictly downhill neighbour was popped earlier. On flats retain
             // the flood parent, so every path reaches the boundary without cycles.
-            var best = 0
+            // Twice the squared slope is exact for both unit and diagonal steps.
+            // A full-height cardinal drop needs 33 bits.
+            var best: Int64 = 0
             for k in 0..<8 {
-                let drop = Int(level[i]) - Int(level[i + offsets[k]])
-                let score = drop * (k % 2 == 0 ? 1000 : 707)
+                let drop = Int64(level[i]) - Int64(level[i + offsets[k]])
+                guard drop > 0 else { continue }
+                let score = drop * drop * (k % 2 == 0 ? 2 : 1)
                 if score > best {
                     best = score
                     directions[i] = UInt8(k)

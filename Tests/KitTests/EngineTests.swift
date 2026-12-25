@@ -93,6 +93,45 @@ import Testing
     #expect(throws:StudioError.self) { try TraversalSnapshot(project:p) }
 }
 
+@Test func drainageRoutesNearTiesToTheSteepestOutletAndWritesItsCatchment() throws {
+    // 99² = 9801 beats 2 × 70² = 9800. The old diagonal weight rounded this down.
+    let heights: [UInt16] = [1000, 1000, 1000,
+                             1000, 1000,  930,
+                             1000, 1000,  901]
+    let flow = Drainage(heights, size: 3)
+    #expect(flow.downstream(4) == 8)
+    #expect(flow.rivers(threshold: 1) == [[[1, 1], [2, 2]]])
+
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let input = root.appendingPathComponent("height.u16")
+    let output = root.appendingPathComponent("drainage")
+    try TerrainWriter.binary(heights).write(to: input)
+    _ = try Engine.run(["hydro", input.path, "--out", output.path])
+    let directions = try Data(contentsOf: output.appendingPathComponent("flow_direction.u8"))
+    let areas = try Data(contentsOf: output.appendingPathComponent("flow_accumulation.u32"))
+    #expect(directions == Data([255, 255, 255, 255, 1, 255, 255, 255, 255]))
+    let expected: [UInt32] = [1, 1, 1, 1, 1, 1, 1, 1, 2]
+    #expect(areas == TerrainWriter.binary(expected))
+    #expect(try Data(contentsOf: output.appendingPathComponent("filled.u16")) == TerrainWriter.binary(heights))
+}
+
+@Test func drainageHandlesFullRangeDropsUphillNeighboursAndEqualSlopes() {
+    func outlet(_ centre: UInt16, east: UInt16, southeast: UInt16, north: UInt16) -> Int? {
+        var heights = [UInt16](repeating: centre, count: 9)
+        heights[5] = east
+        heights[8] = southeast
+        heights[1] = north
+        return Drainage(heights, size: 3).downstream(4)
+    }
+    // A 50,000 cm cardinal drop scores 5,000,000,000, beyond the UInt32 range.
+    #expect(outlet(65535, east: 15535, southeast: 20535, north: 65535) == 5)
+    #expect(outlet(1, east: 0, southeast: 65535, north: 1) == 5)
+    // 2 × 29² beats 41² by one. Equal cardinal drops retain east before north.
+    #expect(outlet(100, east: 71, southeast: 59, north: 71) == 5)
+}
+
 @Test func floodFillsBasinAndDrainsFlats() {
     let n = 9
     var data = [UInt16](repeating: 20, count: n * n)

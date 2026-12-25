@@ -134,7 +134,9 @@ See the [2049 × 2049 edit measurements](Benchmarks.md#editor-refresh) for timin
 
 The conservative solver uses a thermal slope threshold and a runoff-weighted incision term. Each pass moves material to a lower cardinal neighbour, preferring loose sediment, then soil and finally bedrock. Protected cells never transfer material. The solver alternates scan direction, computes runoff from the initial field and recomputes drainage after the last pass. It is a simplified transport model. Enable [transient water](DEFORMATION_CONTRACT.md) to follow that solve with fixed time steps. Erosion and transient flow remain separate.
 
-An integer priority flood fills closed basins from the perimeter. Eight-direction routing chooses the steepest descent, with integer weights 1000 and 707. Flat cells retain a flood parent. Reverse traversal calculates upstream area, including the current cell. The Swift and C++ implementations use the same queue and tie order. Determinism applies to the hydrology solve given identical integer heights.
+An integer priority flood fills closed basins from the perimeter. Eight-direction routing chooses the steepest downhill slope. For a positive drop of `d` centimetres, both Swift and C++ compare `2 × d²` for cardinal steps and `d²` for diagonal steps using 64-bit integers. This ranks slopes exactly without a square root. Equal slopes keep the first direction clockwise from east. Flat cells retain a flood parent. Reverse traversal calculates upstream area, including the current cell.
+
+Earlier builds used weights of 1000 and 707. For example, a 99 cm diagonal drop now wins over a 70 cm cardinal drop. Rebuilding a project with such close slopes can change runoff, erosion and downstream river paths. Use the matching runtime when recomputing drainage for a bundle. The raster formats are unchanged.
 
 ### Tiled neural preview
 

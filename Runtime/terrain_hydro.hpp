@@ -67,10 +67,12 @@ inline drainage solve(std::span<const std::uint16_t> height, int n) {
     for (auto p = order.rbegin(); p != order.rend(); ++p) {
         const int i = *p;
         if (out.direction[i] == 255) continue;
-        int best = 0;
+        // Twice the squared slope, matching StudioKit. A cardinal drop can need 33 bits.
+        std::int64_t best = 0;
         for (int k = 0; k < 8; ++k) {
-            const int drop = int(out.level[i]) - int(out.level[i + dx[k] + dz[k]*n]);
-            const int score = drop * (k % 2 == 0 ? 1000 : 707);
+            const std::int64_t drop = std::int64_t(out.level[i]) - out.level[i + dx[k] + dz[k]*n];
+            if (drop <= 0) continue;
+            const auto score = drop * drop * (k % 2 == 0 ? 2 : 1);
             if (score > best) {
                 best = score;
                 out.direction[i] = std::uint8_t(k);
