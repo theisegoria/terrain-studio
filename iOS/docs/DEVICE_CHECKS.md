@@ -98,6 +98,8 @@ Use disposable sample scans and a dummy text file. Keep real walks elsewhere dur
 | 42 | Replace the selected scan in Files before sharing, editing puddles or confirming deletion. | Ground Scan refuses the old selection. The replacement stays intact. | Unverified |
 | 43 | Add a text file to Scans and an unfinished walk to Recordings. Choose Delete all scans. | Only the listed scans and their completed, unshared recordings go away. Unrelated files and the unfinished walk remain. | Unverified |
 | 44 | Cancel the share sheet, then share the same scan again. | The original remains available. Each share uses a new temporary folder that is removed after dismissal. | Unverified |
+| 45 | Record colour on a field with sideways drift, add notes and try Correct drift. Cancel once, then correct and undo. | The warning precedes any change. Undo restores the original map, slope setting and colour. Notes survive. Correct again and save, then check that the map has no photo and puddle marking uses shaded heights. | Unverified |
+| 46 | On a test phone, interrupt a test recording while the live map still updates. Finish and save. | The warning explains the missing walk. The saved map includes later measurements, with no drift correction or stitching offered for that walk. | Unverified |
 
 ## Session records
 

@@ -28,6 +28,8 @@ actor ScanWorker {
         var orthophoto: [UInt8]?
         var durationS: Double
         var frames: Int
+        /// Present only after the complete walk was written and closed successfully.
+        var logHeader: Data?
     }
 
     private var grid: ScanGrid
@@ -37,7 +39,6 @@ actor ScanWorker {
     private var frames = 0
     private var firstTimestamp: Double?
     private var lastTimestamp = 0.0
-    private(set) var logProblem: String?
 
     init(placement: GridPlacement, options: ScanGrid.Options, log url: URL?) throws {
         grid = try ScanGrid(placement: placement, options: options)
@@ -66,12 +67,12 @@ actor ScanWorker {
                     logSize = (frame.width, frame.height)
                     try log.write(contentsOf: FrameLog.header(width: frame.width, height: frame.height))
                 }
-                if let logSize, logSize == (frame.width, frame.height) {
-                    try log.write(contentsOf: FrameLog.encode(frame))
+                guard let logSize, logSize == (frame.width, frame.height) else {
+                    throw CaptureError("The depth frame size changed during the walk.")
                 }
+                try log.write(contentsOf: FrameLog.encode(frame))
             } catch {
-                // The grid is still good. Only later drift correction needs the log.
-                logProblem = error.localizedDescription
+                // Continue measuring without publishing a partial walk for replay.
                 try? log.close()
                 self.log = nil
             }
@@ -96,12 +97,22 @@ actor ScanWorker {
         // Keep the same grid and log open for the rest of that walk.
         let raster = try grid.raster()
         finished = true
-        try? log?.synchronize()
-        try? log?.close()
-        log = nil
+        var logHeader: Data?
+        if let log {
+            do {
+                try log.synchronize()
+                try log.close()
+                if let logSize {
+                    logHeader = FrameLog.header(width: logSize.width, height: logSize.height)
+                }
+            } catch {
+                try? log.close()
+            }
+            self.log = nil
+        }
         return Outcome(raster: raster, slopeFill: raster.followingFieldSlopes(),
                        pointCount: grid.pointCount, orthophoto: grid.orthophoto(),
-                       durationS: lastTimestamp - (firstTimestamp ?? lastTimestamp), frames: frames)
+                       durationS: lastTimestamp - (firstTimestamp ?? lastTimestamp), frames: frames, logHeader: logHeader)
     }
 }
 
@@ -152,6 +163,7 @@ final class ScanController {
     private var startMarker: SIMD3<Float>?
     private var endMarker: SIMD3<Float>?
     private var endFrame: Int?
+    private var originalReview: (outcome: ScanWorker.Outcome, followsSlopes: Bool)?
     private(set) var driftCorrected = false
     private(set) var correcting = false
     private var captureId = UUID()
@@ -299,18 +311,44 @@ final class ScanController {
             .appendingPathComponent("frames.gsfl")
     }
 
+    /// Match the writer's exact header and frame count without reading the depth payload.
+    private var completeLog: URL? {
+        guard let logURL, let outcome, let header = outcome.logHeader,
+              ScanStore.completeLog(logURL, frames: outcome.frames, expectedHeader: header) else { return nil }
+        return logURL
+    }
+
+    var incompleteWalk: Bool {
+        recordingsFolder != nil && outcome != nil && completeLog == nil
+    }
+
     /// Whether the loop closure can be spread back along the recorded walk.
     var canCorrectDrift: Bool {
-        guard phase == .review, !driftCorrected, plan.mode == .field, startMarker != nil, endMarker != nil,
-              let logURL else { return false }
-        return FileManager.default.fileExists(atPath: logURL.path)
+        phase == .review && !driftCorrected && plan.mode == .field && startMarker != nil && endMarker != nil
+            && completeLog != nil
+    }
+
+    /// The walk contains depth and poses only. The live photo stores the
+    /// mean RGB per cell, which cannot follow a horizontal change of cell.
+    var correctionRemovesPhoto: Bool {
+        outcome?.orthophoto != nil && (loopClosure?.horizontal ?? 0) > 0
+    }
+
+    var correctionOmittedPhoto: Bool {
+        driftCorrected && originalReview?.outcome.orthophoto != nil && outcome?.orthophoto == nil
     }
 
     /// Rebuild the map from the recorded frames with the loop-closure error
     /// removed in proportion to the distance walked.
-    func correctDrift() async {
+    func correctDrift(allowPhotoOmission: Bool = false) async {
+        if phase == .review, !correcting, incompleteWalk {
+            problem = "The depth recording is damaged. Your original map is unchanged."
+            return
+        }
         guard canCorrectDrift, !correcting, let placement, let logURL, let startMarker, let endMarker,
               let current = outcome else { return }
+        let omitPhoto = correctionRemovesPhoto
+        guard !omitPhoto || allowPhotoOmission else { return }
         correcting = true
         defer { correcting = false }
         let recording = ScanRecording(name: "walk", mode: plan.mode, placement: placement, options: options,
@@ -318,19 +356,38 @@ final class ScanController {
                                       startMarker: [startMarker.x, startMarker.y, startMarker.z],
                                       endMarker: [endMarker.x, endMarker.y, endMarker.z], endFrame: endFrame)
         do {
-            outcome = try await Task.detached(priority: .userInitiated) { () -> ScanWorker.Outcome in
+            let corrected = try await Task.detached(priority: .userInitiated) { () -> ScanWorker.Outcome? in
                 let log = try Data(contentsOf: logURL, options: .mappedIfSafe)
-                let grid = try ScanRebuild.grid(recording, log: log, correctDrift: true)
+                guard let grid = try? ScanRebuild.grid(recording, log: log, correctDrift: true) else { return nil }
                 var rebuilt = current
                 rebuilt.raster = try grid.raster()
                 rebuilt.slopeFill = rebuilt.raster.followingFieldSlopes()
                 rebuilt.pointCount = grid.pointCount
+                if omitPhoto { rebuilt.orthophoto = nil }
                 return rebuilt
             }.value
+            guard let corrected else {
+                // Files can replace the recording after the eligibility check.
+                outcome?.logHeader = nil
+                problem = "The depth recording is damaged. Your original map is unchanged."
+                return
+            }
+            originalReview = (current, followsSlopes)
+            outcome = corrected
             refreshReview()
             driftCorrected = true
             problem = nil
         } catch { problem = error.localizedDescription }
+    }
+
+    func undoDriftCorrection() {
+        guard phase == .review, !correcting, let originalReview else { return }
+        outcome = originalReview.outcome
+        followsSlopes = originalReview.followsSlopes
+        self.originalReview = nil
+        driftCorrected = false
+        problem = nil
+        refreshReview()
     }
 
     func stop() { source.stop() }
@@ -344,7 +401,7 @@ final class ScanController {
         return String(decoding: bytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    func details(notes: String) -> GroundScan.Details {
+    private func details(notes: String) -> GroundScan.Details {
         let info = Bundle.main.infoDictionary
         var details = GroundScan.Details(
             app: .init(name: "Ground Scan", version: info?["CFBundleShortVersionString"] as? String ?? "0",
@@ -362,37 +419,54 @@ final class ScanController {
         details.durationS = outcome?.durationS
         details.driftCorrected = driftCorrected ? true : nil
         details.slopeFilledCells = followsSlopes ? outcome?.slopeFill?.cells : nil
-        if let outcome, let rgb = outcome.orthophoto {
-            details.orthophotoHEIC = MapImage.heic(rgb: rgb, side: outcome.raster.side)
-        }
         return details
     }
 
+    enum SaveResult { case saved, photoUnavailable, failed }
+
     /// Write the bundle and the description of its recording.
-    func save(notes: String, to store: ScanStore) {
-        guard phase == .review, !correcting, let outcome, let raster = reviewRaster, let placement else { return }
+    @discardableResult
+    func save(notes: String, to store: ScanStore, omitPhoto: Bool = false,
+              encodePhoto: ([UInt8], Int) -> Data? = MapImage.heic) -> SaveResult {
+        guard phase == .review, !correcting, let outcome, let raster = reviewRaster, let placement else { return .failed }
+        var details = self.details(notes: notes)
+        if !omitPhoto, let rgb = outcome.orthophoto {
+            guard let photo = encodePhoto(rgb, raster.side) else { return .photoUnavailable }
+            details.orthophotoHEIC = photo
+        }
         do {
             let folder = store.recording(for: captureId)
             var recording: ScanRecording?
-            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path) {
+            if let completeLog, completeLog.standardizedFileURL == folder.appendingPathComponent("frames.gsfl").standardizedFileURL {
                 recording = ScanRecording(
                     name: "", mode: plan.mode, placement: placement,
                     options: options, log: "frames.gsfl", frames: outcome.frames,
                     startMarker: startMarker.map { [$0.x, $0.y, $0.z] }, endMarker: endMarker.map { [$0.x, $0.y, $0.z] },
                     endFrame: endFrame)
             }
-            savedURL = try store.save(raster, mode: plan.mode, details: details(notes: notes), walk: recording)
+            savedURL = try store.save(raster, mode: plan.mode, details: details, walk: recording)
             savedScan = store.scans.first { $0.captureId == captureId && $0.url.lastPathComponent == savedURL?.lastPathComponent }
             problem = nil
             phase = .saved
-        } catch { problem = error.localizedDescription }
+            originalReview = nil
+            return .saved
+        } catch {
+            problem = error.localizedDescription
+            return .failed
+        }
     }
 
     /// Throw away an unsaved scan and its recording.
     func discard() {
         source.stop()
         if phase != .saved, let recordingsFolder {
-            try? FileManager.default.removeItem(at: recordingsFolder.appendingPathComponent(captureId.uuidString))
+            let folder = recordingsFolder.appendingPathComponent(captureId.uuidString, isDirectory: true)
+            let fm = FileManager.default
+            // A failed save may have encountered another file in the walk folder.
+            guard ScanStore.localDirectory(recordingsFolder), ScanStore.localDirectory(folder),
+                  let entries = try? fm.contentsOfDirectory(atPath: folder.path),
+                  entries.allSatisfy({ $0 == "frames.gsfl" }) else { return }
+            try? fm.removeItem(at: folder)
         }
     }
 }

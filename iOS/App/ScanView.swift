@@ -240,6 +240,8 @@ struct FinishView: View {
     let close: () -> Void
     @Environment(ScanStore.self) private var store
     @State private var sharing: StoredScan?
+    @State private var confirmPhotoRemoval = false
+    @State private var photoEncodingFailed = false
 
     var body: some View {
         ScrollView {
@@ -265,26 +267,23 @@ struct FinishView: View {
                     }
                 }
                 loop
-                if controller.driftCorrected {
-                    Label("Drift corrected: the loop-closure error was spread back along the walk.",
-                          systemImage: "arrow.triangle.2.circlepath").accessibilityIdentifier("driftCorrected")
-                } else if controller.canCorrectDrift {
-                    Button {
-                        Task { await controller.correctDrift() }
-                    } label: {
-                        Label(controller.correcting ? "Rebuilding the map…" : "Correct drift",
-                              systemImage: "arrow.triangle.2.circlepath").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered).controlSize(.large).disabled(controller.correcting)
-                    .accessibilityIdentifier("correctDrift")
-                }
+                correction
                 if controller.phase == .review {
                     TextField("Notes (optional)", text: $notes, axis: .vertical).textFieldStyle(.roundedBorder)
                     Button {
-                        controller.save(notes: notes, to: store)
+                        photoEncodingFailed = controller.save(notes: notes, to: store) == .photoUnavailable
                     } label: { Text("Save to library").frame(maxWidth: .infinity) }
                         .disabled(controller.correcting)
                         .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("save")
+                        .confirmationDialog("The photo could not be encoded.", isPresented: $photoEncodingFailed,
+                                            titleVisibility: .visible) {
+                            Button("Save without photo", role: .destructive) {
+                                controller.save(notes: notes, to: store, omitPhoto: true)
+                            }
+                            Button("Keep reviewing", role: .cancel) {}
+                        } message: {
+                            Text("Keep reviewing to try again, or save the map and notes without the photo.")
+                        }
                     Button("Discard and scan again", role: .destructive, action: close)
                         .frame(maxWidth: .infinity).accessibilityIdentifier("discard")
                 } else if let url = controller.savedURL {
@@ -310,6 +309,49 @@ struct FinishView: View {
             .padding()
         }
         .sheet(item: $sharing) { ScanShareSheet(scan: $0) }
+    }
+
+    @ViewBuilder
+    private var correction: some View {
+        if controller.incompleteWalk {
+            Label("The depth recording is incomplete. The full map is available, but this walk cannot be replayed or stitched.",
+                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                .accessibilityIdentifier("incompleteWalk")
+        }
+        if controller.driftCorrected {
+            Label("Drift corrected: the loop-closure error was spread back along the walk.",
+                  systemImage: "arrow.triangle.2.circlepath").accessibilityIdentifier("driftCorrected")
+            if controller.phase == .review {
+                if controller.correctionOmittedPhoto {
+                    Text("This corrected map will save without a photo. Undo to restore the original map and photo.")
+                        .font(.footnote)
+                }
+                Button("Undo drift correction") { controller.undoDriftCorrection() }
+                    .accessibilityIdentifier("undoDriftCorrection")
+            }
+        } else if controller.canCorrectDrift {
+            Button {
+                if controller.correctionRemovesPhoto {
+                    confirmPhotoRemoval = true
+                } else {
+                    Task { await controller.correctDrift() }
+                }
+            } label: {
+                Label(controller.correcting ? "Rebuilding the map…" : "Correct drift",
+                      systemImage: "arrow.triangle.2.circlepath").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered).controlSize(.large).disabled(controller.correcting)
+            .accessibilityIdentifier("correctDrift")
+            .confirmationDialog("Correct drift without the photo?", isPresented: $confirmPhotoRemoval,
+                                titleVisibility: .visible) {
+                Button("Correct without photo", role: .destructive) {
+                    Task { await controller.correctDrift(allowPhotoOmission: true) }
+                }
+                Button("Keep original", role: .cancel) {}
+            } message: {
+                Text("Moving the terrain sideways would misalign the photo. You can undo the correction until you save.")
+            }
+        }
     }
 
     @ViewBuilder

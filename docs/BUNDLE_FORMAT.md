@@ -197,6 +197,10 @@ All rasters are `side` × `side`, row major, north row first, west column first,
 | `ortho.heic` | `image` | both, optional | Mean camera colour per cell |
 | `puddles.json` | `puddles` | field, optional | `version` 1 and `outlines`, a list of closed polygons as `[column, row]` pairs in fractional grid samples |
 
+Ground Scan builds the map live. If its separate depth recording fails, the map and notes can still be saved. Drift correction and stitching require a complete walk with the recorded frame count and an in-range return index when present.
+
+The walk stores depth and camera poses. The photo is already averaged by cell, so a sideways correction cannot move the original colours with the terrain. Ground Scan asks before omitting the photo. Undo restores the original map, photo and slope choice until the scan is saved. Vertical correction alone keeps the photo. If HEIC encoding fails, retry the save or explicitly choose to save without the photo.
+
 Saving outlines replaces only the file already listed with the `puddles` role. The first save requires a vacant `puddles.json` name. Files added separately stay private. Ground Scan prepares both files before publishing the new manifest and restores the previous outlines if publication fails. If a concurrent edit prevents restoration, it keeps the displaced file under a hidden `.capture-` name for recovery. Check the scan folder before sharing. Recovery files are absent from the manifest and stay out of transfers.
 
 Ground Scan and Terrain Studio check that the rasters describe one surface. `baseM` must match the lowest sample of `height.f32` at Float32 precision. For a field, subtract that minimum from each Float32 height in double precision, multiply by 100, then round to the nearest centimetre with ties rounded up. Every result must match `height.u16`. The measured count must equal the number of coverage cells in classes 2 and 3, and the filled count must equal the number in class 1. A conflict fails the read even when every file hash is valid.

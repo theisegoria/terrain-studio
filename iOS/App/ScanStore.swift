@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Observation
 import CompanionFormat
 
@@ -143,6 +144,47 @@ final class ScanStore {
         return values?.isDirectory == true && values?.isSymbolicLink == false
     }
 
+    /// Files can replace either member of a walk. Read the header and size
+    /// from the same regular file, never loading the depth payload to list it.
+    private nonisolated static func prefix(of url: URL, limit: Int) -> (bytes: Data, size: Int)? {
+        let fd = Darwin.open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0,
+              let size = Int(exactly: info.st_size),
+              let data = try? handle.read(upToCount: min(limit, size)), data.count == min(limit, size)
+        else { return nil }
+        return (data, size)
+    }
+
+    nonisolated static func completeLog(_ url: URL, frames: Int, expectedHeader: Data? = nil) -> Bool {
+        let folder = url.deletingLastPathComponent()
+        guard frames > 0, localDirectory(folder.deletingLastPathComponent()), localDirectory(folder),
+              let header = prefix(of: url, limit: FrameLog.headerBytes),
+              expectedHeader == nil || expectedHeader == header.bytes,
+              let layout = try? FrameLog.layout(header.bytes) else { return false }
+        let payload = header.size - FrameLog.headerBytes
+        let stride = FrameLog.frameBytes(width: layout.width, height: layout.height)
+        return payload % stride == 0 && payload / stride == frames
+    }
+
+    private nonisolated static func completeWalk(_ walk: ScanRecording, in folder: URL) -> Bool {
+        guard walk.log == "frames.gsfl", walk.frames > 0 else { return false }
+        if let end = walk.endFrame, !(0..<walk.frames).contains(end) { return false }
+        return completeLog(folder.appendingPathComponent(walk.log), frames: walk.frames)
+    }
+
+    private nonisolated static func savedWalk(in folder: URL) -> ScanRecording? {
+        guard localDirectory(folder.deletingLastPathComponent()), localDirectory(folder),
+              let metadata = prefix(of: folder.appendingPathComponent("recording.json"), limit: 1 << 20),
+              metadata.bytes.count == metadata.size,
+              let walk = try? JSONDecoder().decode(ScanRecording.self, from: metadata.bytes),
+              completeWalk(walk, in: folder) else { return nil }
+        return walk
+    }
+
     fileprivate nonisolated static func entry(at url: URL) throws -> (GroundScan.Manifest, UUID, String) {
         let bundle = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         let file = url.appendingPathComponent(CaptureBundle.manifestName)
@@ -199,9 +241,9 @@ final class ScanStore {
             let studio = manifest.studio
             let cells = studio.side * studio.side
             let folder = recording(for: id)
-            let recorded = Self.localDirectory(recordingsFolder) && Self.localDirectory(folder)
-                && fm.fileExists(atPath: folder.appendingPathComponent("recording.json").path)
-                && fm.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path)
+            let walk = Self.savedWalk(in: folder)
+            let recorded = walk?.mode == studio.mode && walk?.placement.side == studio.side
+                && walk?.placement.cellM == studio.cellM
             found.append(StoredScan(
                 url: url, name: url.deletingPathExtension().lastPathComponent, mode: studio.mode, side: studio.side,
                 cellM: studio.cellM, created: formatter.date(from: manifest.createdAt) ?? .distantPast,
@@ -238,13 +280,38 @@ final class ScanStore {
         // the walk is still in Review and retrying Save cannot duplicate the scan.
         if var walk {
             let folder = recording(for: details.captureId)
+            guard walk.mode == mode, walk.placement.side == raster.side, walk.placement.cellM == raster.cellM,
+                  Self.completeWalk(walk, in: folder) else {
+                throw CaptureError("The depth recording changed. Review the scan and save again.")
+            }
             walk.name = url.deletingPathExtension().lastPathComponent
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-            try encoder.encode(walk).write(to: folder.appendingPathComponent("recording.json"), options: .atomic)
+            let bytes = try encoder.encode(walk)
+            let metadata = folder.appendingPathComponent("recording.json")
+            let staged = folder.appendingPathComponent(".recording-" + UUID().uuidString)
+            try bytes.write(to: staged, options: .withoutOverwriting)
+            defer { _ = unlink(staged.path) }
+            var pending = stat()
+            guard lstat(staged.path, &pending) == 0 else { throw CaptureError("The recording metadata is unavailable.") }
+            // An occupied destination belongs to another writer.
+            try FileManager.default.moveItem(at: staged, to: metadata)
             Self.protect(folder)
+            do {
+                try GroundScan.write(raster, mode: mode, details: details, to: url)
+            } catch {
+                // Withdraw only our own unmodified sidecar. Keep the depth log for retry.
+                var current = stat()
+                if lstat(metadata.path, &current) == 0, current.st_ino == pending.st_ino,
+                   current.st_dev == pending.st_dev, current.st_size == pending.st_size,
+                   Self.prefix(of: metadata, limit: bytes.count)?.bytes == bytes {
+                    _ = unlink(metadata.path)
+                }
+                throw error
+            }
+        } else {
+            try GroundScan.write(raster, mode: mode, details: details, to: url)
         }
-        try GroundScan.write(raster, mode: mode, details: details, to: url)
         Self.protect(url)
         reload()
         return url
@@ -258,8 +325,7 @@ final class ScanStore {
     }
 
     private nonisolated static func walk(in folder: URL) throws -> (recording: ScanRecording, log: Data) {
-        let recording = try JSONDecoder().decode(
-            ScanRecording.self, from: Data(contentsOf: folder.appendingPathComponent("recording.json")))
+        guard let recording = savedWalk(in: folder) else { throw CaptureError("The depth recording is incomplete.") }
         return (recording, try Data(contentsOf: folder.appendingPathComponent(recording.log), options: .mappedIfSafe))
     }
 

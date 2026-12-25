@@ -47,6 +47,15 @@ public enum ScanRebuild {
 
     /// The grid of one recorded walk, with its loop closure spread along the path when asked.
     public static func grid(_ recording: ScanRecording, log: Data, correctDrift: Bool) throws -> ScanGrid {
+        // A failed write can leave a syntactically valid prefix of whole frames.
+        // Never stretch a return marker to the end of that shorter walk.
+        let count = try FrameLog.layout(log).count
+        guard count > 0, count == recording.frames else {
+            throw CaptureError("The walk describes \(recording.frames) frames but the log contains \(count). A complete recording is required.")
+        }
+        if let end = recording.endFrame, !(0..<count).contains(end) {
+            throw CaptureError("The return to the marker is outside the recorded walk.")
+        }
         var grid = try ScanGrid(placement: recording.placement, options: recording.options)
         var error = SIMD3<Float>.zero
         if correctDrift, let a = recording.startMarker, let b = recording.endMarker, a.count == 3, b.count == 3 {

@@ -23,6 +23,42 @@ private func recording(_ walk: ScanFixture.Walk, name: String) -> ScanRecording 
     #expect(ScanRebuild.fractions([]).isEmpty)
 }
 
+@Test func rebuildingAndStitchingRequireTheWholeRecordedWalk() throws {
+    let walk = ScanFixture.field(passes: 0..<2)
+    let description = recording(walk, name: "field")
+    let complete = try FrameLog.encode(walk.frames)
+    let partial = try FrameLog.encode(Array(walk.frames.prefix(walk.frames.count / 2)))
+    let extra = try FrameLog.encode(walk.frames + [walk.frames[0]])
+    #expect(try FrameLog.layout(partial).count == description.frames / 2)
+    let whole = (recording: description, log: complete)
+    let prefix = (recording: description, log: partial)
+    for correct in [true, false] {
+        let rebuilt = try ScanRebuild.grid(description, log: complete, correctDrift: correct)
+        #expect(rebuilt.pointCount > 0)
+        for data in [partial, extra] {
+            #expect(throws: CaptureError.self) {
+                try ScanRebuild.grid(description, log: data, correctDrift: correct)
+            }
+        }
+        #expect(throws: CaptureError.self) { try ScanStitch.stitch([prefix, whole], correctDrift: correct) }
+        #expect(throws: CaptureError.self) { try ScanStitch.stitch([whole, prefix], correctDrift: correct) }
+    }
+    var empty = description
+    empty.frames = 0
+    empty.endFrame = nil
+    #expect(throws: CaptureError.self) {
+        try ScanRebuild.grid(empty, log: Data(complete.prefix(FrameLog.headerBytes)), correctDrift: true)
+    }
+    var marker = description
+    for end in [-1, description.frames] {
+        marker.endFrame = end
+        #expect(throws: CaptureError.self) { try ScanRebuild.grid(marker, log: complete, correctDrift: true) }
+    }
+    // A walk without a saved return index uses its last frame as before.
+    marker.endFrame = nil
+    #expect(try ScanRebuild.grid(marker, log: complete, correctDrift: true).pointCount > 0)
+}
+
 @Test func loopClosureSpreadAlongThePathRemovesDrift() throws {
     // Tracking that drifts 0.5 m east, 0.3 m up and 0.4 m north over the walk.
     let drift = SIMD3<Float>(0.5, 0.3, -0.4)

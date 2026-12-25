@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Testing
 import CompanionFormat
 @testable import GroundScan
@@ -84,6 +85,180 @@ private final class PausedWalk: ScanSource {
     expected.append(FrameLog.encode(empty))
     expected.append(log.dropFirst(FrameLog.headerBytes))
     #expect(bytes == expected)
+}
+
+/// Add synthetic camera colour and a known loop error to the bundled field.
+@MainActor
+private func colouredField(in store: ScanStore, drift: SIMD3<Float>, resize: Bool = false) async throws -> ScanController {
+    let folder = try #require(ReplayScanSource.folder())
+    let walk = try ReplayScanSource.recording(named: "field-65", in: folder)
+    let log = try Data(contentsOf: folder.appendingPathComponent(walk.log))
+    let first = try FrameLog.frame(0, in: log)
+    let source = PausedWalk(walk.placement)
+    let plan = ScanPlan(mode: walk.mode, side: walk.placement.side, cellM: walk.placement.cellM)
+    let controller = ScanController(plan: plan, source: source, options: walk.options, recordColour: true,
+                                    recordingsFolder: store.recordingsFolder)
+    let running = Task { await controller.run() }
+    defer { running.cancel() }
+    source.send(.frame(first, rgb: nil))
+    try await wait("the first field frame") { controller.hasFrame }
+    await controller.setStartMarker()
+    let rgb = [UInt8](repeating: 94, count: first.width * first.height * 3)
+    for i in 1..<walk.frames {
+        var frame = try FrameLog.frame(i, in: log)
+        if resize && i == walk.frames / 2 {
+            // A valid frame of another size. The live map must keep updating.
+            frame.width = 1
+            frame.height = 1
+            frame.depthMM = [0]
+            frame.confidence = [0]
+        }
+        if i == walk.frames - 1 { frame.position = first.position + drift }
+        source.send(.frame(frame, rgb: rgb))
+    }
+    source.send(.finished)
+    try await wait("the coloured field") { controller.replayFinished }
+    controller.markReturn()
+    await controller.finish()
+    try #require(controller.phase == .review && controller.frames == walk.frames)
+    await running.value
+    try #require(controller.outcome?.orthophoto != nil && controller.coverage > 0.95)
+    return controller
+}
+
+@Test @MainActor func changedFrameSizeKeepsTheWholeMapWithoutPublishingAPartialWalk() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(2, 0, 0), resize: true)
+    let live = try #require(controller.outcome)
+    #expect(controller.incompleteWalk && !controller.canCorrectDrift)
+    await controller.correctDrift(allowPhotoOmission: true)
+    #expect(!controller.driftCorrected && controller.reviewRaster == live.raster)
+    #expect(controller.outcome?.orthophoto == live.orthophoto)
+    controller.save(notes: "full map", to: store, omitPhoto: true)
+    let scan = try #require(controller.savedScan)
+    let saved = try GroundScan.read(scan.url)
+    #expect(!scan.hasRecording && saved.raster == live.raster)
+    #expect(saved.manifest.studio.pointCount == live.pointCount && saved.manifest.studio.durationS == live.durationS)
+    #expect(saved.manifest.notes == "full map" && saved.manifest.studio.driftCorrected == nil)
+    #expect(saved.manifest.studio.loopClosureM == controller.loopClosure)
+    #expect(!FileManager.default.fileExists(atPath: store.recording(for: scan.captureId).appendingPathComponent("recording.json").path))
+}
+
+@Test @MainActor func horizontalCorrectionRequiresConsentAndRestoresTheOriginalPhotoOnUndo() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(2, 0, 0))
+    let live = try #require(controller.outcome)
+    let filled = try #require(live.slopeFill)
+    controller.followSlopes(true)
+    #expect(controller.canCorrectDrift && controller.correctionRemovesPhoto)
+    await controller.correctDrift()
+    #expect(!controller.driftCorrected && controller.reviewRaster == filled.raster)
+    #expect(controller.outcome?.orthophoto == live.orthophoto)
+    await controller.correctDrift(allowPhotoOmission: true)
+    try #require(controller.driftCorrected && controller.correctionOmittedPhoto)
+    #expect(controller.outcome?.orthophoto == nil && controller.reviewRaster != filled.raster)
+    controller.followSlopes(false)
+    controller.undoDriftCorrection()
+    #expect(!controller.driftCorrected && controller.followsSlopes && controller.canCorrectDrift)
+    #expect(controller.outcome?.orthophoto == live.orthophoto && controller.reviewRaster == filled.raster)
+    #expect(controller.outcome?.pointCount == live.pointCount && controller.outcome?.durationS == live.durationS)
+    await controller.correctDrift(allowPhotoOmission: true)
+    controller.save(notes: "moved", to: store)
+    let saved = try GroundScan.read(try #require(controller.savedURL))
+    #expect(saved.manifest.file(role: GroundScan.Role.image) == nil && saved.manifest.studio.driftCorrected == true)
+    #expect(saved.manifest.notes == "moved" && saved.raster == controller.reviewRaster)
+    controller.undoDriftCorrection()
+    #expect(controller.driftCorrected && controller.outcome?.orthophoto == nil)
+}
+
+@Test @MainActor func damagedLogCannotReplaceTheLiveReviewOrItsPhoto() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(2, 0, 0))
+    let live = try #require(controller.outcome)
+    let folders = try FileManager.default.contentsOfDirectory(at: store.recordingsFolder, includingPropertiesForKeys: nil)
+    let url = try #require(folders.first).appendingPathComponent("frames.gsfl")
+    var bytes = try Data(contentsOf: url)
+    let layout = try FrameLog.layout(bytes)
+    let frameBytes = FrameLog.frameBytes(width: layout.width, height: layout.height)
+    try Data(bytes.dropLast(frameBytes)).write(to: url)
+    #expect(controller.incompleteWalk && !controller.canCorrectDrift)
+    try bytes.write(to: url)
+    #expect(controller.canCorrectDrift)
+    bytes[0] ^= 1
+    try bytes.write(to: url)
+    await controller.correctDrift(allowPhotoOmission: true)
+    #expect(controller.problem != nil && !controller.driftCorrected)
+    #expect(controller.reviewRaster == live.raster && controller.outcome?.orthophoto == live.orthophoto)
+    #expect(controller.incompleteWalk && !controller.canCorrectDrift)
+    controller.save(notes: "still complete", to: store, omitPhoto: true)
+    let scan = try #require(controller.savedScan)
+    let saved = try GroundScan.read(scan.url)
+    #expect(!scan.hasRecording && saved.raster == live.raster)
+}
+
+@Test @MainActor func savingWithoutDriftCorrectionRejectsAChangedHeader() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(2, 0, 0))
+    let original = try #require(controller.reviewRaster)
+    let folders = try fm.contentsOfDirectory(at: store.recordingsFolder, includingPropertiesForKeys: nil)
+    let folder = try #require(folders.first)
+    let url = folder.appendingPathComponent("frames.gsfl")
+    var damaged = try Data(contentsOf: url)
+    damaged[4] ^= 1 // Same byte count, unsupported GSFL version.
+    try damaged.write(to: url)
+    #expect(controller.incompleteWalk && !controller.canCorrectDrift)
+    let result = controller.save(notes: "safe map", to: store, omitPhoto: true)
+    #expect(result == .saved)
+    let scan = try #require(controller.savedScan)
+    #expect(!scan.hasRecording)
+    #expect(try scan.read().raster == original)
+    #expect(!fm.fileExists(atPath: folder.appendingPathComponent("recording.json").path))
+    #expect(try Data(contentsOf: url) == damaged)
+}
+
+@Test @MainActor func occupiedSidecarKeepsTheOriginalReviewAndSurvivesDiscard() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(2, 0, 0))
+    let live = try #require(controller.outcome)
+    await controller.correctDrift(allowPhotoOmission: true)
+    try #require(controller.driftCorrected)
+    let folders = try fm.contentsOfDirectory(at: store.recordingsFolder, includingPropertiesForKeys: nil)
+    let folder = try #require(folders.first)
+    let metadata = folder.appendingPathComponent("recording.json")
+    let other = Data("Keep the existing sidecar".utf8)
+    try other.write(to: metadata)
+    let result = controller.save(notes: "retry", to: store)
+    #expect(result == .failed && controller.phase == .review && store.scans.isEmpty)
+    #expect(controller.problem != nil && controller.savedURL == nil)
+    controller.undoDriftCorrection()
+    #expect(controller.reviewRaster == live.raster && controller.outcome?.orthophoto == live.orthophoto)
+    controller.discard()
+    #expect(try Data(contentsOf: metadata) == other)
+    #expect(fm.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path))
+}
+
+@Test @MainActor func verticalCorrectionRetainsPhotoAndEncodingFailureLeavesReviewOpen() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(0, 0.25, 0))
+    let photo = try #require(controller.outcome?.orthophoto)
+    #expect(!controller.correctionRemovesPhoto)
+    await controller.correctDrift()
+    #expect(controller.driftCorrected && controller.outcome?.orthophoto == photo)
+    let result = controller.save(notes: "vertical", to: store, encodePhoto: { _, _ in nil })
+    #expect(result == .photoUnavailable && store.scans.isEmpty && controller.phase == .review)
+    #expect(controller.outcome?.orthophoto == photo && controller.savedURL == nil)
+    controller.save(notes: "vertical", to: store, omitPhoto: true)
+    let saved = try GroundScan.read(try #require(controller.savedURL))
+    #expect(saved.manifest.file(role: GroundScan.Role.image) == nil && saved.manifest.notes == "vertical")
+    #expect(saved.manifest.studio.driftCorrected == true && saved.raster == controller.reviewRaster)
 }
 
 /// Run a bundled replay through the same controller the Scan screen uses.
@@ -300,6 +475,18 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     #endif
 }
 
+private func shortWalk() throws -> (recording: ScanRecording, log: Data) {
+    var frame = DepthFrame(timestamp: 0, width: 2, height: 1, intrinsics: SIMD4(1, 1, 0, 0),
+                           position: .zero, orientation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
+                           depthMM: [1000, 1100], confidence: [2, 2])
+    let first = frame
+    frame.timestamp = 1
+    let recording = ScanRecording(name: "", mode: .field,
+                                  placement: .field(startX: 0, startZ: 0, heading: 0, side: 65),
+                                  log: "frames.gsfl", frames: 2, endFrame: 1)
+    return (recording, try FrameLog.encode([first, frame]))
+}
+
 @MainActor
 private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, frames: URL) {
     let raster = ScanRaster(side: 65, cellM: 1, height: Array(repeating: 0, count: 65 * 65),
@@ -309,10 +496,74 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let folder = store.recordingsFolder.appendingPathComponent(details.captureId.uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let frames = folder.appendingPathComponent("frames.gsfl")
-    try Data("walk".utf8).write(to: frames)
-    try Data("{}".utf8).write(to: folder.appendingPathComponent("recording.json"))
-    let url = try store.save(raster, mode: .field, details: details)
+    let walk = try shortWalk()
+    try walk.log.write(to: frames)
+    let url = try store.save(raster, mode: .field, details: details, walk: walk.recording)
     return (try #require(store.scans.first { $0.url.lastPathComponent == url.lastPathComponent }), frames)
+}
+
+@Test @MainActor func libraryRequiresACompleteWalkBeforeOfferingStitching() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let (other, _) = try libraryField(in: store)
+    let (walk, bytes) = try shortWalk()
+    let metadata = frames.deletingLastPathComponent().appendingPathComponent("recording.json")
+    let original = try Data(contentsOf: metadata)
+    #expect(store.stitchPartners(for: other) == [scan])
+    var damaged = bytes
+    damaged[0] ^= 1
+    let one = Data(bytes.dropLast(FrameLog.frameBytes(width: 2, height: 1)))
+    #expect(try FrameLog.layout(one).count == 1)
+    for log in [damaged, one, Data(bytes.dropLast()), Data(bytes.prefix(3))] {
+        try log.write(to: frames)
+        store.reload()
+        #expect(store.scans.first(where: { $0.captureId == scan.captureId })?.hasRecording == false)
+        #expect(store.stitchPartners(for: other).isEmpty)
+    }
+    try bytes.write(to: frames)
+    var badEnd = walk
+    badEnd.endFrame = walk.frames
+    var huge = walk
+    huge.frames = Int.max
+    for invalid in [try JSONEncoder().encode(badEnd), try JSONEncoder().encode(huge), Data("{}".utf8)] {
+        try invalid.write(to: metadata)
+        store.reload()
+        #expect(store.stitchPartners(for: other).isEmpty)
+    }
+    try original.write(to: metadata)
+    store.reload()
+    #expect(store.stitchPartners(for: other) == [scan])
+}
+
+@Test @MainActor func failedBundleSaveWithdrawsOnlyItsOwnSidecarBeforeMapOnlyRetry() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let raster = ScanRaster(side: 65, cellM: 1, height: Array(repeating: 0, count: 65 * 65),
+                            coverage: Array(repeating: 3, count: 65 * 65))
+    var details = GroundScan.Details(app: .init(name: "Ground Scan", version: "0.1.0", build: "1"),
+                                     device: .init(model: "Test", systemVersion: "27", capabilities: []))
+    let folder = store.recording(for: details.captureId)
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    let frames = folder.appendingPathComponent("frames.gsfl")
+    let metadata = folder.appendingPathComponent("recording.json")
+    let (walk, bytes) = try shortWalk()
+    try bytes.write(to: frames)
+    details.slopeFilledCells = 1 // No filled cells. Fail bundle validation after writing the sidecar.
+    #expect(throws: CaptureError.self) { try store.save(raster, mode: .field, details: details, walk: walk) }
+    #expect(!fm.fileExists(atPath: metadata.path) && store.scans.isEmpty)
+    #expect(try Data(contentsOf: frames) == bytes)
+    details.slopeFilledCells = nil
+    let prefix = Data(bytes.dropLast(FrameLog.frameBytes(width: 2, height: 1)))
+    try prefix.write(to: frames)
+    #expect(throws: CaptureError.self) { try store.save(raster, mode: .field, details: details, walk: walk) }
+    #expect(!fm.fileExists(atPath: metadata.path))
+    let saved = try store.save(raster, mode: .field, details: details)
+    #expect(store.scans.count == 1 && store.scans.first?.hasRecording == false)
+    #expect(try GroundScan.read(saved).raster == raster)
+    #expect(try Data(contentsOf: frames) == prefix)
 }
 
 @Test @MainActor func copiedScansShareTheWalkUntilTheLastCopyIsDeleted() async throws {
@@ -384,22 +635,25 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let folder = store.recording(for: details.captureId)
     let metadata = folder.appendingPathComponent("recording.json")
     let frames = folder.appendingPathComponent("frames.gsfl")
-    let walk = ScanRecording(name: "", mode: .field,
-                             placement: .field(startX: 0, startZ: 0, heading: 0, side: 65),
-                             log: "frames.gsfl", frames: 1)
+    let (walk, bytes) = try shortWalk()
     // Force the atomic metadata write to fail with an occupied destination.
     try fm.createDirectory(at: metadata, withIntermediateDirectories: true)
-    try Data("walk".utf8).write(to: frames)
+    try bytes.write(to: frames)
     #expect(throws: (any Error).self) { try store.save(raster, mode: .field, details: details, walk: walk) }
     store.reload()
     #expect(store.scans.isEmpty)
-    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    #expect(try Data(contentsOf: frames) == bytes)
+    try fm.removeItem(at: metadata)
+    let prior = Data("A pre-existing recording description".utf8)
+    try prior.write(to: metadata)
+    #expect(throws: (any Error).self) { try store.save(raster, mode: .field, details: details, walk: walk) }
+    #expect(try Data(contentsOf: metadata) == prior)
     try fm.removeItem(at: metadata)
     let url = try store.save(raster, mode: .field, details: details, walk: walk)
     #expect(store.scans.count == 1 && store.scans.first?.hasRecording == true)
     let saved = try JSONDecoder().decode(ScanRecording.self, from: Data(contentsOf: metadata))
     #expect(saved.name == url.deletingPathExtension().lastPathComponent)
-    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    #expect(try Data(contentsOf: frames) == bytes)
 }
 
 @Test @MainActor func deleteAllLeavesUnlistedFilesAndUnfinishedWalksAlone() async throws {
@@ -439,6 +693,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
     let (scan, frames) = try libraryField(in: store)
+    let original = try Data(contentsOf: frames)
     let file = scan.url.appendingPathComponent("puddles.json")
     let note = Data("Do not share".utf8)
     try note.write(to: file)
@@ -456,7 +711,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     #expect(try GroundScan.read(shared.url).puddles == outlines)
     #expect(!fm.fileExists(atPath: shared.url.appendingPathComponent("notes.json").path))
     #expect(try Data(contentsOf: privateFile) == note)
-    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    #expect(try Data(contentsOf: frames) == original)
 }
 
 @Test @MainActor func staleScanCannotOverwritePuddlesOrDeleteAnotherRevision() async throws {
@@ -537,6 +792,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
     let (scan, frames) = try libraryField(in: store)
+    let original = try Data(contentsOf: frames)
     let selected = store.scans
     let file = scan.url.appendingPathComponent("height.f32")
     var replacement = try Data(contentsOf: file)
@@ -545,9 +801,9 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     await store.deleteAll(selected)
     #expect(store.problem != nil && !store.deleting)
     #expect(try Data(contentsOf: file) == replacement)
-    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    #expect(try Data(contentsOf: frames) == original)
     await store.delete(scan)
     #expect(store.problem != nil && store.scans.count == 1)
     #expect(try Data(contentsOf: file) == replacement)
-    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    #expect(try Data(contentsOf: frames) == original)
 }
