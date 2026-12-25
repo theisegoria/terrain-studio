@@ -113,7 +113,8 @@ public enum Engine {
         let map = try Landscape(project, size: width, model: model)
         let transient = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
         let scatter = try Scatter.update(map, water: transient, layers: project.activeScatter, cache: &scatterCache)
-        return try render(project, mode: mode, learned: model != nil, map: map, transient: transient, scatter: scatter)
+        return try render(project, mode: mode, learned: model != nil, map: map, summary: TerrainPreviewSummary(map),
+                          transient: transient, scatter: scatter)
     }
 
     /// Publish an entire generation or leave the previous one untouched.
@@ -122,15 +123,16 @@ public enum Engine {
         let size = (1 << Int(project["power"])) + 1
         let width = mode == 5 ? size : (learned ? min(257, size) : 65)
         var next = cache
-        let (map, transient) = try next.prepare(project, size: width, learned: learned)
+        let (map, transient, summary) = try next.prepareFrame(project, size: width, learned: learned)
         let scatter = try next.placement(map, water: transient, layers: project.activeScatter)
-        let frame = try render(project, mode: mode, learned: learned, map: map, transient: transient, scatter: scatter)
+        let frame = try render(project, mode: mode, learned: learned, map: map, summary: summary,
+                               transient: transient, scatter: scatter)
         try Task.checkCancellation()
         cache = next
         return frame
     }
 
-    private static func render(_ project: Project, mode: Int, learned: Bool, map: Landscape,
+    private static func render(_ project: Project, mode: Int, learned: Bool, map: Landscape, summary: TerrainPreviewSummary,
                                transient: TransientWater?, scatter: [ScatterResult]) throws -> Preview {
         let size = (1 << Int(project["power"])) + 1
         let showFlow = project.values["overlay.flow"] != 0
@@ -195,7 +197,9 @@ public enum Engine {
             }
         }
         if showFlow {
-            for i in map.height.indices where map.water.area[i] >= map.threshold {
+            for (offset, origin) in summary.riverOrigins.enumerated() {
+                if offset.isMultiple(of: 4096) { try Task.checkCancellation() }
+                let i = Int(origin)
                 guard let j = map.water.downstream(i) else { continue }
                 let lift = V(0,0.006,0)
                 let width = min(0.021, 0.005 * sqrt(Float(map.water.area[i]) / Float(map.threshold)))
@@ -225,8 +229,8 @@ public enum Engine {
         let profile = (0..<n).map { ($0 * n) + n / 2 }
         var metrics: [(String, String)] = [
             (mode == 5 ? "Full" : (learned ? "U-Net" : "Preview"), "\(n) × \(n)"), ("Export", "\(size)²"),
-            ("Peak", String(format: "%.1f m", Double(map.height.max() ?? 0) / 100)),
-            ("River reaches", String(map.water.rivers(threshold: map.threshold).count))
+            ("Peak", String(format: "%.1f m", Double(summary.peak) / 100)),
+            ("River reaches", String(summary.reaches))
         ]
         if let transient { metrics.append(("Water", "\(transient.total) L")) }
         if !scatter.isEmpty { metrics.append(("Instances", String(instanceCount))) }

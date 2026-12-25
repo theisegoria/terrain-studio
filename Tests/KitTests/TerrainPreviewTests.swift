@@ -33,6 +33,76 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
 }
 
 @Suite struct TerrainPreviewTests {
+    @Test func previewSummaryMatchesExportedReachesAndFlowOrder() throws {
+        let n = 65
+        for channel in [false, true] {
+            // Parallel rows drain due east. The second raster instead routes
+            // both banks into one channel with a junction at almost every row.
+            var heights = [UInt16]()
+            for z in 0..<n {
+                for x in 0..<n {
+                    let valley = 800 + abs(x - 32) * 25 + (64 - z) * 5
+                    heights.append(UInt16(channel ? valley : 8_000 - 4 * x))
+                }
+            }
+            if channel { heights[0] = .max } // The peak is not itself a river edge.
+            var p = try Engine.importing(TerrainWriter.binary(heights), named: "banks.u16", into: Project())
+            for threshold in [0.05, 0.75, 4.0] {
+                p["catchment"] = threshold
+                let map = try Landscape(p, size: n)
+                let lines = map.water.rivers(threshold: map.threshold)
+                let origins = map.height.indices.filter {
+                    map.water.area[$0] >= map.threshold && map.water.downstream($0) != nil
+                }
+                let summary = try TerrainPreviewSummary(map)
+                #expect(summary.peak == heights.max())
+                #expect(summary.reaches == lines.count)
+                #expect(summary.riverOrigins.map { Int($0) } == origins)
+                #expect(summary.riverOrigins.count == lines.reduce(0) { $0 + $1.count - 1 })
+                if threshold == 0.05 {
+                    #expect(channel ? summary.reaches > 63 : summary.reaches == 63)
+                }
+                if !channel && threshold == 4 { #expect(summary.riverOrigins.isEmpty && summary.reaches == 0) }
+            }
+        }
+    }
+
+    @Test func previewSummaryTracksTheSolvedTerrainAndEffectiveThreshold() throws {
+        var cache = TerrainPreviewCache(), p = Project()
+        p["power"] = 6
+        p["catchment"] = 0.05
+        func check(reused: Bool) throws {
+            let frame = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+            let map = try Landscape(p, size: 65)
+            #expect(cache.reused.summary == reused)
+            #expect(frame.metrics[2].1 == String(format: "%.1f m", Double(map.height.max() ?? 0) / 100))
+            #expect(frame.metrics[3].1 == String(map.water.rivers(threshold: map.threshold).count))
+            #expect(try sameFrame(frame, Engine.preview(p, mode: 5, time: 0)))
+        }
+        try check(reused: false)
+        p["overlay.flow"] = 0
+        p["overlay.wet"] = 1
+        try check(reused: true)
+        p["catchment"] = 0.10 // Both percentages give a threshold of four cells here.
+        p["overlay.flow"] = 1
+        try check(reused: true)
+        p["catchment"] = 4
+        try check(reused: false)
+        #expect(cache.reused.landscape)
+        p["waterEnabled"] = 1
+        p["waterTicks"] = 2
+        p["waterRain"] = 1
+        try check(reused: true)
+        p.brushes = [brush(.raise)]
+        try check(reused: false)
+        // A solve without a render must invalidate the display data as well.
+        p.brushes = nil
+        _ = try cache.prepare(p, size: 65)
+        try check(reused: false)
+        #expect(cache.reused.landscape)
+        try check(reused: true)
+    }
+
     @Test func fractionalAnchorsPreserveUnmarkedLayersAndMixedProjectReplay() throws {
         let n = 65
         let heights = (0..<(n * n)).map { UInt16(1000 + 100 * ($0 % n)) }
@@ -249,6 +319,7 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
                 #expect(sameFrame(a.0, b.0))
                 #expect(copy.reused.strokes == 4 && copy.reused.base)
                 #expect(copy.reused.landscape == (edit == "overlay"))
+                #expect(copy.reused.summary == (edit == "overlay"))
                 #expect(copy.reused.runoff == (edit == "pickup"))
                 warmMS.append(a.1)
                 coldMS.append(b.1)
@@ -516,10 +587,10 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
             VolumeLayer(operation: .add, shape: .sphere, material: 2, points: [[30, 40, 30]], radius: 3)
         ])
         let volume = try Engine.volumePreview(p, cache: &cache)
-        #expect(cache.reused.landscape)
+        #expect(cache.reused.landscape && cache.reused.summary)
         #expect(try sameFrame(volume, Engine.volumePreview(p)))
         try check()
-        #expect(cache.reused.landscape && !cache.reused.water)
+        #expect(cache.reused.landscape && cache.reused.summary && !cache.reused.water)
     }
 
     @Test func failedAndCancelledJobsKeepLastCompleteGeneration() async throws {
@@ -552,7 +623,7 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
         }
         #expect(checkpoints == 4)
         let after = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
-        #expect(cache.reused.landscape && cache.reused.restored == 0)
+        #expect(cache.reused.landscape && cache.reused.summary && cache.reused.restored == 0)
         #expect(sameFrame(after, before))
     }
 }

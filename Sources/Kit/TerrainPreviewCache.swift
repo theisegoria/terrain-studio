@@ -1,11 +1,44 @@
 import Foundation
 
+/// Ground and cave previews need the count, never the exported coordinate lists.
+/// Keep origins in grid order so the flow overlay draws exactly the same edges.
+struct TerrainPreviewSummary: Sendable {
+    let peak: UInt16
+    let riverOrigins: [UInt32]
+    let reaches: Int
+
+    init(_ map: Landscape) throws {
+        try Task.checkCancellation()
+        var highest: UInt16 = 0
+        var origins = [UInt32]()
+        var incoming = [UInt8](repeating: 0, count: map.height.count)
+        for i in map.height.indices {
+            if i.isMultiple(of: 16_384) { try Task.checkCancellation() }
+            highest = max(highest, map.height[i])
+            guard map.water.area[i] >= map.threshold, let j = map.water.downstream(i) else { continue }
+            origins.append(UInt32(i))
+            incoming[j] += 1
+        }
+        // A reach starts at a source or a confluence with an outgoing edge.
+        // Unlike the export path we need not walk it to the next junction.
+        var count = 0
+        for (offset, i) in origins.enumerated() {
+            if offset.isMultiple(of: 16_384) { try Task.checkCancellation() }
+            if incoming[Int(i)] != 1 { count += 1 }
+        }
+        peak = highest
+        riverOrigins = origins
+        reaches = count
+    }
+}
+
 /// One completed solve per editor. All storage is copy-on-write. Work on a copy
 /// in the background and publish it together with the frame only on success.
 public struct TerrainPreviewCache: Sendable {
     public private(set) var scatter = ScatterPreviewCache()
     private let patchBudget: Int
     private var previous: Solve?
+    private var summary: TerrainPreviewSummary?
     private var scatterCurrent = false
 
     public init() { self.init(patchBudget: 16 * 1024 * 1024) }
@@ -17,6 +50,7 @@ public struct TerrainPreviewCache: Sendable {
         var restored = 0
         var runoff = false
         var landscape = false
+        var summary = false
         var water = false
     }
 
@@ -40,6 +74,19 @@ public struct TerrainPreviewCache: Sendable {
         let map: Landscape
         let water: TransientWater?
         let rain: Double
+    }
+
+    /// Solve-only callers do not need to build a display index.
+    mutating func prepareFrame(_ project: Project, size: Int, learned: Bool = false,
+                               includeWater: Bool = true) throws -> (Landscape, TransientWater?, TerrainPreviewSummary) {
+        let (map, water) = try prepare(project, size: size, learned: learned, includeWater: includeWater)
+        if let summary {
+            reused.summary = true
+            return (map, water, summary)
+        }
+        let index = try TerrainPreviewSummary(map)
+        summary = index
+        return (map, water, index)
     }
 
     /// The editor has exactly one immutable, process-local U-Net. Training and
@@ -114,7 +161,9 @@ public struct TerrainPreviewCache: Sendable {
         try Task.checkCancellation()
         // A volume frame can come between two ground frames without running
         // placement. Invalidate eagerly and let the next ground frame refill it.
-        if !reuse.landscape || old?.map.threshold != map.threshold || !reuse.water && (water != nil || old?.water != nil) {
+        let drainageChanged = !reuse.landscape || old?.map.threshold != map.threshold
+        if drainageChanged { summary = nil }
+        if drainageChanged || !reuse.water && (water != nil || old?.water != nil) {
             scatterCurrent = false
         }
         previous = Solve(source: source, base: base, layers: layers, journal: journal,

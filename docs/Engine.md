@@ -127,8 +127,10 @@ Each window keeps its last successful terrain solve in memory. Another edit canc
 | Undo, disable, reorder or change a stroke | The brush stack before the first difference, when its patches are available |
 | Edit erosion parameters | Painted heights, protection and the starting runoff area when available |
 | Change the river threshold | Eroded heights, strata, flow directions and accumulation |
-| Change rainfall or water ticks | The terrain and its steady drainage |
-| Edit a cave or switch overlays | The same solved ground at that resolution |
+| Change transient rainfall or water ticks | The terrain, steady drainage and river drawing order |
+| Edit a cave or switch overlays | The same solved ground, peak and river reaches at that resolution |
+
+The preview keeps one 32-bit sample index per visible river segment, even when flow is hidden. It uses the same cutoff and junctions as `rivers.json` without building the export polylines on each redraw. A change to the terrain or the cutoff in cells rebuilds the index.
 
 The editor records each brush's previous heights or protection within its bounding rectangle. Up to 16 MiB of these patches are kept per window, in addition to the base, completed solve and scatter tiles. Older edits outside that budget replay from the cached base. Changing the source, generator, plateau or evaluation grid starts a fresh base. Learned and physical views keep their solver results separate. A brush can move a drainage divide far away, so erosion and drainage downstream of a height edit still cover the full evaluation grid.
 

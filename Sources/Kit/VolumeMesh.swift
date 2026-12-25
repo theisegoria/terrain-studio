@@ -293,14 +293,14 @@ extension Engine {
     public static func volumePreview(_ project: Project) throws -> Preview {
         let stack = try previewStack(project)
         let terrain = try Landscape(project, size: (1 << Int(project["power"])) + 1)
-        return try renderVolume(stack, terrain: terrain)
+        return try renderVolume(stack, terrain: terrain, summary: TerrainPreviewSummary(terrain))
     }
 
     public static func volumePreview(_ project: Project, cache: inout TerrainPreviewCache) throws -> Preview {
         let stack = try previewStack(project)
         var next = cache
-        let (terrain, _) = try next.prepare(project, size: (1 << Int(project["power"])) + 1, includeWater: false)
-        let frame = try renderVolume(stack, terrain: terrain)
+        let (terrain, _, summary) = try next.prepareFrame(project, size: (1 << Int(project["power"])) + 1, includeWater: false)
+        let frame = try renderVolume(stack, terrain: terrain, summary: summary)
         try Task.checkCancellation()
         cache = next
         return frame
@@ -314,7 +314,7 @@ extension Engine {
         return stack
     }
 
-    private static func renderVolume(_ stack: VolumeStack, terrain: Landscape) throws -> Preview {
+    private static func renderVolume(_ stack: VolumeStack, terrain: Landscape, summary: TerrainPreviewSummary) throws -> Preview {
         let size = terrain.n
         let field = try VolumeField(heights:terrain.height,size:size,stack:stack)
         let surface = try VolumeMesh.build(field)
@@ -335,8 +335,8 @@ extension Engine {
             }
         }
         let metrics = [("Full","\(size) × \(size)"),("Export","\(size)²"),
-            ("Peak",String(format:"%.1f m",Double(terrain.height.max() ?? 0)/100)),
-            ("River reaches",String(terrain.water.rivers(threshold:terrain.threshold).count)),
+            ("Peak",String(format:"%.1f m",Double(summary.peak)/100)),
+            ("River reaches",String(summary.reaches)),
             ("Volume layers",String(stack.active.count)),("Cell size","\(stack.spacing) m"),
             ("Bricks",String(field.bricks.count)),("Triangles",String(surface.count)),
             ("Materials",String(surface.triangles.count))]
