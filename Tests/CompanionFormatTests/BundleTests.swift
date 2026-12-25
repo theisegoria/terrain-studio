@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-import CompanionFormat
+import Darwin
+@testable import CompanionFormat
 
 private func fieldBundle(in folder: URL) throws -> (URL, ScanRaster, GroundScan.Manifest) {
     let grid = try #require(ScanFixture.sharedFieldGrid)
@@ -176,6 +177,134 @@ func scanRejectsMetadataThatDisagreesWithItsRasters(key: String) throws {
     #expect(((object["studio"] as? [String: Any])?["futureStudioField"] as? Int) == 7)
     #expect(throws: CaptureError.self) {
         try GroundScan.setPuddles(PuddleOutlines(outlines: [[SIMD2(1, 1), SIMD2(2, 2)]]), in: url)
+    }
+}
+
+@Suite struct PuddleSaveTests {
+    private let empty = PuddleOutlines(outlines: [])
+    private let drawn = PuddleOutlines(outlines: [[[3, 4], [10, 7], [3, 9]]])
+
+    private func payload(_ path: String = "puddles.json") throws -> CapturePayload {
+        CapturePayload(path: path, role: GroundScan.Role.puddles, data: try CaptureBundle.encode(drawn))
+    }
+
+    @Test(arguments: ["private", "different-role", "symlink", "linked-parent"])
+    func conflictingFilesStayOutOfTheEdit(kind: String) throws {
+        let folder = try ScanFixture.temporary(), fm = FileManager.default
+        defer { try? fm.removeItem(at: folder) }
+        let (url, _, _) = try fieldBundle(in: folder)
+        let target = url.appendingPathComponent("puddles.json")
+        let foreign = folder.appendingPathComponent("puddles.json")
+        let note = Data("Unrelated notes".utf8)
+        try note.write(to: foreign)
+        switch kind {
+        case "private": try note.write(to: target)
+        case "different-role": try CaptureBundle.update(url, payload: .init(path: "puddles.json", role: "notes", data: note))
+        case "symlink": try fm.createSymbolicLink(at: target, withDestinationURL: foreign)
+        default: try fm.createSymbolicLink(at: url.appendingPathComponent("extra"), withDestinationURL: folder)
+        }
+        let prior = try GroundScan.read(url)
+        if kind == "linked-parent" {
+            #expect(throws: CaptureError.self) { try CaptureBundle.updatePuddles(url, payload: payload("extra/new.json"), validateManifest: { _ in }) }
+            #expect(!fm.fileExists(atPath: folder.appendingPathComponent("new.json").path))
+        } else {
+            #expect(throws: CaptureError.self) { try GroundScan.setPuddles(drawn, in: url) }
+            #expect(try Data(contentsOf: target) == note)
+        }
+        #expect(try GroundScan.read(url).manifest == prior.manifest)
+        #expect(try Data(contentsOf: foreign) == note)
+    }
+
+    @Test func aListedNestedOutlineStaysInPlaceAndKeepsItsMetadata() throws {
+        let folder = try ScanFixture.temporary(), fm = FileManager.default
+        defer { try? fm.removeItem(at: folder) }
+        let (url, _, _) = try fieldBundle(in: folder)
+        try fm.createDirectory(at: url.appendingPathComponent("extra"), withIntermediateDirectories: false)
+        try CaptureBundle.update(url, payload: payload("extra/pond.json"))
+        let privateURL = url.appendingPathComponent("puddles.json")
+        try Data("Private".utf8).write(to: privateURL)
+        try rewrite(url) { object in
+            var files = object["files"] as? [[String: Any]] ?? []
+            files[files.count - 1]["future"] = "keep"
+            object["files"] = files
+        }
+        let manifest = url.appendingPathComponent(CaptureBundle.manifestName)
+        let revision = try CaptureBundle.sha256(of: manifest).digest
+        try GroundScan.setPuddles(empty, in: url, matching: revision)
+        #expect(throws: CaptureError.self) { try GroundScan.setPuddles(drawn, in: url, matching: revision) }
+        let capture = try GroundScan.read(url)
+        #expect(capture.puddles == empty && capture.manifest.files.last?.path == "extra/pond.json")
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
+        #expect((object["files"] as? [[String: Any]])?.last?["future"] as? String == "keep")
+        #expect(try Data(contentsOf: privateURL) == Data("Private".utf8))
+        try CaptureBundle.update(url, payload: payload("extra/second.json"))
+        #expect(throws: CaptureError.self) { try GroundScan.setPuddles(drawn, in: url) }
+    }
+
+    @Test(arguments: [false, true])
+    func cancelledPublicationRestoresThePreviousPair(replacing: Bool) throws {
+        let folder = try ScanFixture.temporary(), fm = FileManager.default
+        defer { try? fm.removeItem(at: folder) }
+        let (url, _, _) = try fieldBundle(in: folder)
+        if replacing { try GroundScan.setPuddles(empty, in: url) }
+        let before = try GroundScan.read(url)
+        let files = try fm.contentsOfDirectory(atPath: url.path).sorted()
+        #expect(throws: CancellationError.self) {
+            try CaptureBundle.updatePuddles(url, payload: payload(), validateManifest: { _ in }) {
+                throw CancellationError()
+            }
+        }
+        let after = try GroundScan.read(url)
+        #expect(after.manifest == before.manifest && after.puddles == before.puddles)
+        #expect(try fm.contentsOfDirectory(atPath: url.path).sorted() == files)
+    }
+
+    @Test func movedFolderRollsBackWithoutWritingIntoItsReplacement() throws {
+        let folder = try ScanFixture.temporary(), fm = FileManager.default
+        defer { try? fm.removeItem(at: folder) }
+        let (url, _, _) = try fieldBundle(in: folder)
+        try GroundScan.setPuddles(empty, in: url)
+        let moved = folder.appendingPathComponent("Previous.groundscan")
+        #expect(throws: CaptureError.self) {
+            try CaptureBundle.updatePuddles(url, payload: payload(), validateManifest: { _ in }) {
+                try fm.moveItem(at: url, to: moved)
+                _ = try fieldBundle(in: folder)
+            }
+        }
+        #expect(try GroundScan.read(url).puddles == nil)
+        #expect(try GroundScan.read(moved).puddles == empty)
+    }
+
+    @Test(arguments: [false, true])
+    func aConcurrentReplacementSurvivesAndTheOriginalIsRecoverable(inPlace: Bool) throws {
+        let folder = try ScanFixture.temporary(), fm = FileManager.default
+        defer { try? fm.removeItem(at: folder) }
+        let (url, _, _) = try fieldBundle(in: folder)
+        try GroundScan.setPuddles(empty, in: url)
+        let member = url.appendingPathComponent("puddles.json")
+        let original = try Data(contentsOf: member)
+        var competing = try payload().data
+        competing[0] ^= 1
+        #expect(throws: CaptureError.self) {
+            try CaptureBundle.updatePuddles(url, payload: payload(), validateManifest: { _ in }) {
+                if inPlace {
+                    var prior = stat()
+                    try #require(lstat(member.path, &prior) == 0)
+                    let file = try FileHandle(forWritingTo: member)
+                    try file.write(contentsOf: competing)
+                    try file.close()
+                    let times = [prior.st_atimespec, prior.st_mtimespec]
+                    try #require(utimensat(AT_FDCWD, member.path, times, 0) == 0)
+                } else {
+                    try competing.write(to: member, options: .atomic)
+                }
+            }
+        }
+        #expect(try Data(contentsOf: member) == competing)
+        let backups = try fm.contentsOfDirectory(atPath: url.path).filter { $0.hasPrefix(".capture-") }
+        try #require(backups.count == 1)
+        #expect(try Data(contentsOf: url.appendingPathComponent(backups[0])) == original)
+        #expect(throws: CaptureError.self) { try GroundScan.read(url) }
     }
 }
 

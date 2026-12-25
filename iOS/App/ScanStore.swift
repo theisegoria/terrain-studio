@@ -252,7 +252,7 @@ final class ScanStore {
 
     func setPuddles(_ outlines: PuddleOutlines, for scan: StoredScan) throws {
         try scan.checkRevision(at: scan.url)
-        try GroundScan.setPuddles(outlines, in: scan.url)
+        try GroundScan.setPuddles(outlines, in: scan.url, matching: scan.manifestHash)
         Self.protect(scan.url)
         reload()
     }

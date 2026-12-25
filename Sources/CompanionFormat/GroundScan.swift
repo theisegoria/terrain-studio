@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// The pose mismatch between leaving the start marker and returning to it.
 public struct LoopClosure: Codable, Sendable, Equatable {
@@ -277,10 +278,174 @@ public enum GroundScan {
 
     /// Store puddle outlines in an existing bundle, replacing any earlier set.
     public static func setPuddles(_ outlines: PuddleOutlines, in url: URL) throws {
+        try setPuddles(outlines, in: url, matching: nil)
+    }
+
+    /// A library edit must still be editing the capture its owner reviewed.
+    public static func setPuddles(_ outlines: PuddleOutlines, in url: URL, matching manifestHash: String?) throws {
         let capture = try read(url)
         try outlines.validate(side: capture.raster.side)
-        let data = try CaptureBundle.encode(outlines)
-        try CaptureBundle.update(url, payload: .init(path: "puddles.json", role: Role.puddles, data: data))
+        let prior = capture.manifest.files.filter { $0.role == Role.puddles }
+        guard prior.count <= 1 else { throw CaptureError("The scan lists more than one puddle file.") }
+        let payload = CapturePayload(path: prior.first?.path ?? "puddles.json", role: Role.puddles,
+                                     data: try CaptureBundle.encode(outlines))
+        try CaptureBundle.updatePuddles(url, payload: payload, validateManifest: { bytes in
+            guard manifestHash.map({ CaptureBundle.sha256(bytes) == $0 }) ?? true,
+                  try JSONDecoder().decode(Manifest.self, from: bytes) == capture.manifest else {
+                throw CaptureError("The capture changed or contains a conflicting file. Reopen it and check its files.")
+            }
+        })
+    }
+}
+
+/// A Ground Scan edit touches two files in a bundle that Files may also edit.
+extension CaptureBundle {
+    static func updatePuddles(_ bundle: URL, payload: CapturePayload,
+                              validateManifest: (Data) throws -> Void,
+                              beforeManifest: () throws -> Void = { try Task.checkCancellation() }) throws {
+        guard payload.role == GroundScan.Role.puddles, safe(payload.path) else { throw CaptureError("Unsafe payload path \(payload.path).") }
+        let root = Darwin.open(bundle.path, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        guard root >= 0 else { throw CaptureError("Capture folders cannot be symbolic links.") }
+        defer { close(root) }
+        var directory = stat()
+        func stillHere() -> Bool {
+            var named = stat()
+            return lstat(bundle.path, &named) == 0 && named.st_ino == directory.st_ino && named.st_dev == directory.st_dev
+        }
+        guard fstat(root, &directory) == 0, let original = Revision(root, manifestName),
+              original.size <= maximumManifestBytes else { throw changed }
+        let fd = openat(root, manifestName, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw changed }
+        let lock = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        defer { try? lock.close() }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0, Revision(root, manifestName) == original,
+              let source = try lock.read(upToCount: maximumManifestBytes + 1), source.count == original.size else { throw changed }
+        try validateManifest(source)
+        guard var object = try JSONSerialization.jsonObject(with: source) as? [String: Any],
+              var files = object["files"] as? [[String: Any]] else {
+            throw CaptureError("The capture manifest is not valid.")
+        }
+        let matches = files.indices.filter { (files[$0]["path"] as? String)?.lowercased() == payload.path.lowercased() }
+        var previous: Revision?
+        if let i = matches.first {
+            guard matches.count == 1, files[i]["path"] as? String == payload.path,
+                  files[i]["role"] as? String == payload.role, let prior = Revision(root, payload.path),
+                  files[i]["bytes"] as? Int == prior.size, prior.size <= maximumBytes,
+                  files[i]["sha256"] as? String == (try sha256(of: bundle.appendingPathComponent(payload.path))).digest
+            else { throw changed }
+            previous = prior
+            files[i]["bytes"] = payload.data.count
+            files[i]["sha256"] = sha256(payload.data)
+        } else {
+            files.append(["path": payload.path, "role": payload.role, "bytes": payload.data.count,
+                          "sha256": sha256(payload.data)])
+        }
+        object["files"] = files
+        let bytes = try JSONSerialization.data(withJSONObject: object,
+                                               options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes])
+        guard bytes.count <= maximumManifestBytes else { throw CaptureError("The capture manifest is too large.") }
+        var total = bytes.count
+        for file in files {
+            guard let size = file["bytes"] as? Int, (0...(maximumBytes - total)).contains(size) else {
+                throw CaptureError("The capture is larger than 1 GiB.")
+            }
+            total += size
+        }
+        // Stage both writes before disturbing the old pair. Commit the manifest
+        // last. Neither a replacement in Files nor another save owns our backup.
+        let manifest = try Pending(root, manifestName, bytes, replacing: original)
+        defer { manifest.discardStaging() }
+        let member = try Pending(root, payload.path, payload.data, replacing: previous)
+        defer { member.discardStaging() }
+        guard stillHere(), original == Revision(root, manifestName) else { throw changed }
+        try member.publish { stillInstalled in
+            try beforeManifest()
+            guard stillHere(), stillInstalled() else { throw changed }
+            try manifest.publish { manifestInstalled in
+                guard stillHere(), stillInstalled(), manifestInstalled() else { throw changed }
+            }
+        }
+    }
+
+    private static let changed = CaptureError("The capture changed or contains a conflicting file. Reopen it and check its files.")
+
+    /// Match the entry itself, never a link to a file in another capture.
+    private struct Revision: Equatable {
+        let device: dev_t, inode: ino_t, size: Int, seconds: Int, nanos: Int
+        let changeSeconds: Int, changeNanos: Int
+        init?(_ root: Int32, _ name: String) {
+            var info = stat()
+            guard fstatat(root, name, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            size = Int(info.st_size)
+            seconds = info.st_mtimespec.tv_sec
+            nanos = info.st_mtimespec.tv_nsec
+            changeSeconds = info.st_ctimespec.tv_sec
+            changeNanos = info.st_ctimespec.tv_nsec
+        }
+
+        // A rename can itself change ctime. Pin the new ctime immediately
+        // afterwards to detect in-place edits even if Files restores mtime.
+        func moved(to other: Revision?) -> Bool {
+            guard let other else { return false }
+            return device == other.device && inode == other.inode && size == other.size
+                && seconds == other.seconds && nanos == other.nanos
+        }
+    }
+
+    /// Swap existing files into recoverable storage. New names must be vacant,
+    /// including on case-insensitive volumes and when the occupant is a link.
+    private struct Pending {
+        let root: Int32, name: String, scratch: String
+        let old: Revision?, new: Revision
+
+        init(_ root: Int32, _ name: String, _ data: Data, replacing old: Revision?) throws {
+            self.root = root
+            self.name = name
+            self.old = old
+            scratch = ".capture-" + UUID().uuidString
+            let fd = openat(root, scratch, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            defer { try? handle.close() }
+            var written = stat()
+            do {
+                try handle.write(contentsOf: data)
+                guard fstat(fd, &written) == 0, let staged = Revision(root, scratch),
+                      staged.inode == written.st_ino, staged.size == data.count else { throw changed }
+                new = staged
+            } catch {
+                if fstat(fd, &written) == 0, Revision(root, scratch)?.inode == written.st_ino { unlinkat(root, scratch, 0) }
+                throw error
+            }
+        }
+
+        func discardStaging() {
+            if Revision(root, scratch) == new { unlinkat(root, scratch, 0) }
+        }
+
+        func publish(_ finish: (_ stillInstalled: () -> Bool) throws -> Void) throws {
+            let flags = UInt32(RENAME_NOFOLLOW_ANY | (old == nil ? RENAME_EXCL : RENAME_SWAP))
+            guard Revision(root, name) == old, Revision(root, scratch) == new,
+                  renameatx_np(root, scratch, root, name, flags) == 0 else { throw changed }
+            let installed = Revision(root, name), backup = Revision(root, scratch)
+            func current() -> Bool {
+                Revision(root, name) == installed && Revision(root, scratch) == backup
+            }
+            do {
+                guard new.moved(to: installed), old?.moved(to: backup) ?? (backup == nil) else { throw changed }
+                try finish(current)
+            } catch {
+                guard new.moved(to: installed), current(), renameatx_np(root, name, root, scratch, flags) == 0 else {
+                    throw CaptureError("Another edit prevented rollback. Check the capture and its hidden recovery files before sharing.")
+                }
+                if new.moved(to: Revision(root, scratch)) { unlinkat(root, scratch, 0) }
+                throw error
+            }
+            if let backup, Revision(root, scratch) == backup { unlinkat(root, scratch, 0) }
+        }
     }
 }
 

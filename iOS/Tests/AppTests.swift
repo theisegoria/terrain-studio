@@ -434,6 +434,31 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     #expect(fm.fileExists(atPath: first.scan.url.path))
 }
 
+@Test @MainActor func puddleSaveKeepsAPrivateFileAndOnlySharesTheRetriedEdit() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let file = scan.url.appendingPathComponent("puddles.json")
+    let note = Data("Do not share".utf8)
+    try note.write(to: file)
+    let outlines = PuddleOutlines(outlines: [[[10, 10], [14, 10], [14, 13]]])
+    #expect(throws: CaptureError.self) { try store.setPuddles(outlines, for: scan) }
+    #expect(try Data(contentsOf: file) == note)
+    let prior = try await scan.prepareShare()
+    #expect(!fm.fileExists(atPath: prior.url.appendingPathComponent("puddles.json").path))
+    let privateFile = scan.url.appendingPathComponent("notes.json")
+    try fm.moveItem(at: file, to: privateFile)
+    try store.setPuddles(outlines, for: scan)
+    let saved = try #require(store.scans.first)
+    #expect(saved.hasPuddles && saved.hasRecording)
+    let shared = try await saved.prepareShare()
+    #expect(try GroundScan.read(shared.url).puddles == outlines)
+    #expect(!fm.fileExists(atPath: shared.url.appendingPathComponent("notes.json").path))
+    #expect(try Data(contentsOf: privateFile) == note)
+    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+}
+
 @Test @MainActor func staleScanCannotOverwritePuddlesOrDeleteAnotherRevision() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
