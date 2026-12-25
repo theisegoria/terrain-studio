@@ -401,3 +401,108 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     #expect(saved.name == url.deletingPathExtension().lastPathComponent)
     #expect(try Data(contentsOf: frames) == Data("walk".utf8))
 }
+
+@Test @MainActor func deleteAllLeavesUnlistedFilesAndUnfinishedWalksAlone() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let note = store.scansFolder.appendingPathComponent("Notes.txt")
+    let walk = store.recording(for: UUID()).appendingPathComponent("frames.gsfl")
+    let extra = store.recordingsFolder.appendingPathComponent("Original.bin")
+    try fm.createDirectory(at: walk.deletingLastPathComponent(), withIntermediateDirectories: true)
+    for file in [note, walk, extra] { try Data("Keep me".utf8).write(to: file) }
+    store.deleteAll()
+    #expect(!fm.fileExists(atPath: scan.url.path))
+    #expect(!fm.fileExists(atPath: frames.path))
+    for file in [note, walk, extra] { #expect((try? Data(contentsOf: file)) == Data("Keep me".utf8)) }
+}
+
+@Test @MainActor func deletionKeepsUnlistedFilesInsideScansAndRecordings() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let first = try libraryField(in: store)
+    let second = try libraryField(in: store)
+    let note = first.scan.url.appendingPathComponent("private.txt")
+    let extra = second.frames.deletingLastPathComponent().appendingPathComponent("backup.txt")
+    for file in [note, extra] { try Data("Keep me".utf8).write(to: file) }
+    store.deleteAll()
+    #expect(store.problem != nil)
+    for file in [note, extra] { #expect((try? Data(contentsOf: file)) == Data("Keep me".utf8)) }
+    #expect(fm.fileExists(atPath: first.frames.path))
+    #expect(fm.fileExists(atPath: first.scan.url.path))
+}
+
+@Test @MainActor func staleScanCannotOverwritePuddlesOrDeleteAnotherRevision() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let other = PuddleOutlines(outlines: [[SIMD2(10, 10), SIMD2(14, 10), SIMD2(14, 13)]])
+    try GroundScan.setPuddles(other, in: scan.url)
+    #expect(throws: CaptureError.self) { try store.setPuddles(PuddleOutlines(outlines: []), for: scan) }
+    #expect(try GroundScan.read(scan.url).puddles == other)
+    store.delete(scan)
+    #expect(store.problem != nil)
+    #expect(fm.fileExists(atPath: frames.path))
+    #expect(fm.fileExists(atPath: scan.url.path))
+}
+
+@Test @MainActor func sharedScanContainsOnlyVerifiedFilesAndOutlivesTheSource() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, _) = try libraryField(in: store)
+    let extra = scan.url.appendingPathComponent("not-for-sharing.txt")
+    try Data("Keep this private".utf8).write(to: extra)
+    let capture = try scan.read()
+    let staging: URL
+    do {
+        let snapshot = try await scan.prepareShare()
+        staging = snapshot.url.deletingLastPathComponent()
+        #expect(snapshot.url.lastPathComponent == scan.url.lastPathComponent)
+        #expect(try Set(fm.contentsOfDirectory(atPath: snapshot.url.path)) ==
+                Set(capture.manifest.files.map(\.path) + [CaptureBundle.manifestName]))
+        #expect(try Data(contentsOf: extra) == Data("Keep this private".utf8))
+        try fm.removeItem(at: scan.url)
+        #expect(try GroundScan.read(snapshot.url).manifest == capture.manifest)
+    }
+    #expect(!fm.fileExists(atPath: staging.path))
+}
+
+@Test @MainActor func sharingRejectsStaleAndCorruptCaptures() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let first = try libraryField(in: store)
+    let second = try libraryField(in: store)
+    let cancelled = Task { @MainActor in try await first.scan.prepareShare() }
+    cancelled.cancel()
+    await #expect(throws: CancellationError.self) { _ = try await cancelled.value }
+    try fm.removeItem(at: first.scan.url)
+    try fm.moveItem(at: second.scan.url, to: first.scan.url)
+    await #expect(throws: CaptureError.self) { _ = try await first.scan.prepareShare() }
+    store.reload()
+    let fresh = try #require(store.scans.first)
+    try Data("broken".utf8).write(to: fresh.url.appendingPathComponent("height.u16"))
+    await #expect(throws: CaptureError.self) { _ = try await fresh.prepareShare() }
+}
+
+@Test @MainActor func confirmedDeletionKeepsNewScansAndSharedRecordings() throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let first = try libraryField(in: store)
+    let selected = store.scans
+    let next = try libraryField(in: store)
+    let copy = store.scansFolder.appendingPathComponent("Copy.groundscan", isDirectory: true)
+    try fm.copyItem(at: first.scan.url, to: copy)
+    store.deleteAll(selected)
+    #expect(!fm.fileExists(atPath: first.scan.url.path))
+    #expect(fm.fileExists(atPath: first.frames.path))
+    #expect(fm.fileExists(atPath: next.frames.path))
+    #expect(store.scans.count == 2)
+    #expect(store.scans.contains { $0.captureId == next.scan.captureId })
+    #expect(store.scans.contains { $0.url.lastPathComponent == copy.lastPathComponent })
+}

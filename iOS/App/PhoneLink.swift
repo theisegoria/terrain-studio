@@ -86,14 +86,16 @@ import Observation
         } catch { failure = error.localizedDescription }
     }
 
-    func send(_ url: URL) async {
+    func send(_ scan: StoredScan) async {
         guard !sending, let peer = target, let code else { return }
         sending = true
         failure = nil
         status = String(localized: "Checking capture files…")
         defer { sending = false }
         do {
-            let transfer = try await Self.checked(url)
+            let snapshot = try await scan.prepareShare()
+            defer { withExtendedLifetime(snapshot) {} }
+            let transfer = try await Self.checked(snapshot.url)
             try code.validate()
             guard try trusted.isTrusted(code.leafSHA256), self.code == code else {
                 throw LinkError("Pair this Mac again before sending a capture.")

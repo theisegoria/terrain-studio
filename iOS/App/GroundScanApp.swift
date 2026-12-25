@@ -116,7 +116,7 @@ struct FirstRunView: View {
                 section("Where it goes",
                         "Scans stay in this app's Documents folder on this phone, locked while the phone is locked. You can share a scan through AirDrop or Files, or send one to a Mac you pair.")
                 section("Privacy",
-                        "No location is recorded and GPS is never used. There are no accounts, no analytics and no network calls. A scan's north is the way you faced at the start, not true north.")
+                        "Ground Scan uses local Wi-Fi to connect to a Mac you pair. Sharing sends only the selected scan’s manifest and listed files. Your recorded walks stay on this phone. There are no accounts, analytics or GPS tracking. The direction you faced at the start sets grid north.")
                 VStack(alignment: .leading, spacing: 8) {
                     Text("This iPhone").font(.headline)
                     capability("LiDAR scanner", capabilities.lidar)
@@ -217,6 +217,7 @@ struct SettingsView: View {
     @Environment(ScanSettings.self) private var settings
     @Environment(ScanStore.self) private var store
     @State private var confirmDelete = false
+    @State private var selection = [StoredScan]()
     @State private var bytesUsed = 0
 
     var body: some View {
@@ -251,18 +252,28 @@ struct SettingsView: View {
             }
             Section("Storage") {
                 LabeledContent("Used on this phone", value: ByteCountFormatter.string(fromByteCount: Int64(bytesUsed), countStyle: .file))
-                Button("Delete all scans", role: .destructive) { confirmDelete = true }
-                    .accessibilityIdentifier("deleteAll")
+                Button("Delete all scans", role: .destructive) {
+                    store.reload()
+                    selection = store.scans
+                    confirmDelete = !selection.isEmpty
+                }
+                .accessibilityIdentifier("deleteAll")
+                .disabled(store.scans.isEmpty)
+                if let problem = store.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
             }
         }
         .navigationTitle("Settings")
-        .onAppear { bytesUsed = store.bytesUsed }
-        .confirmationDialog("Delete every scan and recording on this phone? This cannot be undone.",
+        .onAppear { store.reload(); bytesUsed = store.bytesUsed }
+        .confirmationDialog("Delete all listed scans and their recordings? This cannot be undone.",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete all", role: .destructive) {
-                store.deleteAll()
+                store.deleteAll(selection)
                 bytesUsed = store.bytesUsed
             }
+        } message: {
+            Text("You selected \(selection.count) scans. Unfinished walks and unrelated files will be kept.")
         }
     }
 }

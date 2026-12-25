@@ -239,6 +239,7 @@ struct FinishView: View {
     @Binding var notes: String
     let close: () -> Void
     @Environment(ScanStore.self) private var store
+    @State private var sharing: StoredScan?
 
     var body: some View {
         ScrollView {
@@ -289,10 +290,17 @@ struct FinishView: View {
                 } else if let url = controller.savedURL {
                     Label("Saved as \(url.deletingPathExtension().lastPathComponent)", systemImage: "checkmark.circle.fill")
                         .accessibilityIdentifier("saved")
-                    ShareLink(item: url) { Label("Send to the Mac", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
+                    if let saved = controller.savedScan {
+                        Button { sharing = saved } label: {
+                            Label("Send to the Mac", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                        }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                    Text("AirDrop it or save it to Files, then run terrain-studio import-scan on the Mac.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("shareSaved")
+                        Text("AirDrop it or save it to Files, then run terrain-studio import-scan on the Mac.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Reopen the saved scan in the Library to share it.")
+                    }
                     Button("Done", action: close).frame(maxWidth: .infinity).accessibilityIdentifier("done")
                 }
                 if let problem = controller.problem {
@@ -301,6 +309,7 @@ struct FinishView: View {
             }
             .padding()
         }
+        .sheet(item: $sharing) { ScanShareSheet(scan: $0) }
     }
 
     @ViewBuilder

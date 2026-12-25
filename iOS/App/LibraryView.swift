@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 import CompanionFormat
 
 struct LibraryView: View {
     @Environment(ScanStore.self) private var store
+    @State private var sharing: StoredScan?
 
     var body: some View {
         List {
@@ -18,7 +20,7 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("scanRow")
                 .swipeActions(edge: .leading) {
-                    ShareLink(item: scan.url) { Label("Send", systemImage: "square.and.arrow.up") }.tint(.accentColor)
+                    Button("Send", systemImage: "square.and.arrow.up") { sharing = scan }.tint(.accentColor)
                 }
                 .swipeActions(edge: .trailing) {
                     Button("Delete", role: .destructive) { store.delete(scan) }
@@ -38,6 +40,7 @@ struct LibraryView: View {
             }
         }
         .navigationDestination(for: StoredScan.self) { ScanDetailView(scan: $0) }
+        .sheet(item: $sharing) { ScanShareSheet(scan: $0) }
         .onAppear { store.reload() }
     }
 
@@ -52,20 +55,70 @@ struct LibraryView: View {
     }
 }
 
+/// Prepare a protected snapshot off the main actor. The sheet owns it until
+/// the activity completes or the user cancels, including a swipe to dismiss.
+struct ScanShareSheet: View {
+    let scan: StoredScan
+    @Environment(\.dismiss) private var dismiss
+    @State private var snapshot: SharedScan?
+    @State private var problem: String?
+
+    var body: some View {
+        Group {
+            if let snapshot {
+                Activities(snapshot: snapshot)
+            } else if let problem {
+                ContentUnavailableView {
+                    Label("Cannot share this scan", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(problem)
+                } actions: {
+                    Button("Close") { dismiss() }
+                }
+            } else {
+                VStack {
+                    ProgressView("Checking capture files…")
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+            }
+        }
+        .task {
+            do { snapshot = try await scan.prepareShare() }
+            catch is CancellationError {}
+            catch { problem = error.localizedDescription }
+        }
+    }
+
+    private struct Activities: UIViewControllerRepresentable {
+        let snapshot: SharedScan
+        @Environment(\.dismiss) private var dismiss
+
+        func makeUIViewController(context: Context) -> UIActivityViewController {
+            let controller = UIActivityViewController(activityItems: [snapshot.url], applicationActivities: nil)
+            controller.completionWithItemsHandler = { _, _, _, _ in dismiss() }
+            return controller
+        }
+
+        func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    }
+}
+
 struct ScanDetailView: View {
     let scan: StoredScan
     @Environment(ScanStore.self) private var store
     @State private var capture: GroundScan.Capture?
+    @State private var reviewed: StoredScan?
     @State private var image: CGImage?
     @State private var problem: String?
     @State private var stitching = false
     @State private var stitched: String?
+    @State private var sharing: StoredScan?
 
-    private func stitch(with partner: StoredScan) {
+    private func stitch(_ selected: StoredScan, with partner: StoredScan) {
         stitching = true
         Task {
             do {
-                stitched = try await store.stitch(scan, with: partner).deletingPathExtension().lastPathComponent
+                stitched = try await store.stitch(selected, with: partner).deletingPathExtension().lastPathComponent
                 problem = nil
             } catch { problem = error.localizedDescription }
             stitching = false
@@ -76,7 +129,7 @@ struct ScanDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 GridImage(image: image).clipShape(RoundedRectangle(cornerRadius: 12))
-                if let capture {
+                if let capture, let scan = reviewed {
                     let studio = capture.manifest.studio
                     LabeledContent("Grid", value: "\(studio.side) × \(studio.side) at \(String(format: "%g", studio.cellM)) m")
                     LabeledContent("Coverage", value: String(format: "%.1f%% measured, %d filled",
@@ -87,13 +140,15 @@ struct ScanDetailView: View {
                     }
                     if let notes = capture.manifest.notes { LabeledContent("Notes", value: notes) }
                     NavigationLink {
-                        MacsScreen(capture: scan.url)
+                        MacsScreen(capture: scan)
                     } label: {
                         Label("Send to Mac", systemImage: "paperplane").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("local-send")
-                    ShareLink(item: scan.url) { Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("send")
+                    Button { sharing = scan } label: {
+                        Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("send")
                     if studio.mode == .field {
                         NavigationLink {
                             PuddlesView(scan: scan, capture: capture)
@@ -104,11 +159,11 @@ struct ScanDetailView: View {
                         .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("puddles")
                     }
                 }
-                let partners = store.stitchPartners(for: scan)
-                if !partners.isEmpty {
+                let partners = reviewed.map { store.stitchPartners(for: $0) } ?? []
+                if let scan = reviewed, !partners.isEmpty {
                     Menu {
                         ForEach(partners) { partner in
-                            Button(partner.name) { stitch(with: partner) }
+                            Button(partner.name) { stitch(scan, with: partner) }
                         }
                     } label: {
                         Label(stitching ? "Stitching…" : "Stitch with another walk", systemImage: "square.split.2x1")
@@ -129,18 +184,28 @@ struct ScanDetailView: View {
         }
         .navigationTitle(scan.name)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $sharing) { ScanShareSheet(scan: $0) }
         .task(id: store.scans) { load() }
     }
 
     private func load() {
         // Opening a scan checks every file against the hashes in its manifest.
         do {
-            let capture = try GroundScan.read(scan.url)
+            guard let current = store.scans.first(where: { $0.url == scan.url && $0.captureId == scan.captureId }) else {
+                throw CaptureError("This scan changed. Reopen it in the Library.")
+            }
+            let capture = try current.read()
+            reviewed = current
             self.capture = capture
             image = MapImage.image(width: capture.raster.side, height: capture.raster.side,
                                    rgba: MapImage.shaded(capture.raster))
             problem = nil
-        } catch { problem = error.localizedDescription }
+        } catch {
+            reviewed = nil
+            capture = nil
+            image = nil
+            problem = error.localizedDescription
+        }
     }
 }
 
@@ -229,6 +294,7 @@ struct PuddlesView: View {
             // The orthophoto shows the ground as it looked; without one, use the shaded heights.
             if let file = capture.manifest.file(role: GroundScan.Role.image),
                let data = try? Data(contentsOf: scan.url.appendingPathComponent(file.path)),
+               CaptureBundle.sha256(data) == file.sha256,
                let photo = MapImage.decode(data) {
                 background = photo
             } else {

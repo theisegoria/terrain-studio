@@ -139,6 +139,7 @@ final class ScanController {
     }
     private(set) var shaded: CGImage?
     private(set) var savedURL: URL?
+    private(set) var savedScan: StoredScan?
     private(set) var problem: String?
     private(set) var warnings: [String] = []
     var hasFrame: Bool { latest != nil }
@@ -381,6 +382,7 @@ final class ScanController {
                     endFrame: endFrame)
             }
             savedURL = try store.save(raster, mode: plan.mode, details: details(notes: notes), walk: recording)
+            savedScan = store.scans.first { $0.captureId == captureId && $0.url.lastPathComponent == savedURL?.lastPathComponent }
             problem = nil
             phase = .saved
         } catch { problem = error.localizedDescription }

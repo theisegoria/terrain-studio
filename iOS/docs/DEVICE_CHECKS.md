@@ -66,9 +66,9 @@ reports, and the coverage percentage.
 | 27 | `terrain-studio import-scan <scan> --out <project>` on a real field scan | A project is created; the capture is copied beside it and listed as a reference | Unverified |
 | 28 | Run drainage on the imported real map in Terrain Studio | Water collects where it does on the real ground | Unverified |
 | 29 | File protection: with a passcode set, lock the phone during a scan and for a minute after | The scan in progress keeps recording (its log is readable while open); saved scans cannot be read over a cable while locked | Unverified |
-| 30 | The app's Documents folder in Files | Shows `Scans` and `Recordings`; deleting a scan in the app removes both its entries | Unverified |
-| 31 | Settings, "Delete all scans" | Storage used drops to zero | Unverified |
-| 32 | Run with no network (aeroplane mode) | Everything works; the app never asks for network or location access | Unverified |
+| 30 | Duplicate a scan in Files, then delete one copy in Ground Scan | The other copy keeps its recording. Deleting the last copy removes the completed recording. | Unverified |
+| 31 | Choose Settings → Delete all scans in a library containing only saved scans and their complete recordings | Storage used drops to zero | Unverified |
+| 32 | Record and review in aeroplane mode | Recording and review work offline without location access. A Mac transfer needs local Wi-Fi. | Unverified |
 
 ## Mac link
 
@@ -87,6 +87,17 @@ reports, and the coverage percentage.
 | --- | --- | --- | --- |
 | 39 | Replay the sample field, then toggle **Follow local slopes in gaps** twice before saving. | The preview reports 17 of 18 cells and about 17.4 cm largest change. Disabling restores the first map and both previews show identical measured coverage. | Unverified |
 | 40 | Scan a known incline, leave an interior gap, correct drift, enable the slope option and import the saved field on the Mac. | The height agrees with the selected preview to centimetre rounding. Coverage keeps the hole marked as estimated. Compare both estimates with a level and record the errors. | Unverified |
+
+## Library and sharing safety
+
+Use disposable sample scans and a dummy text file. Keep real walks elsewhere during these checks.
+
+| # | Check | Expected | Result |
+| --- | --- | --- | --- |
+| 41 | Put a dummy text file inside a saved `.groundscan` in Files. Share from the library row, detail screen and saved review. Repeat with Send to Mac. | Each received copy contains exactly the original manifest and its listed files. The dummy file stays on the phone. | Unverified |
+| 42 | Replace the selected scan in Files before sharing, editing puddles or confirming deletion. | Ground Scan refuses the old selection. The replacement stays intact. | Unverified |
+| 43 | Add a text file to Scans and an unfinished walk to Recordings. Choose Delete all scans. | Only the listed scans and their completed, unshared recordings go away. Unrelated files and the unfinished walk remain. | Unverified |
+| 44 | Cancel the share sheet, then share the same scan again. | The original remains available. Each share uses a new temporary folder that is removed after dismissal. | Unverified |
 
 ## Session records
 
