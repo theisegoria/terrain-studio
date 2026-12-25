@@ -212,7 +212,9 @@ struct TerrainPad: View {
                 .clipped()
                 .overlay { SurfacePointer { input($0,side:side) }.accessibilityHidden(true) }
                 .onChange(of:revision) { cancel() }
-                .onChange(of:side) { cancel() }
+                // A sidebar or width-only resize can move this centred square
+                // under a stationary pointer without changing its side length.
+                .onGeometryChange(for:CGRect.self) { $0.frame(in:.global) } action: { _,_ in cancel() }
                 .onChange(of:ready) { if !ready { cancel() } }
                 .onChange(of:active) { if !active { cancel() } }
                 .onDisappear { cancel() }

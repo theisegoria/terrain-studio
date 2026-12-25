@@ -351,6 +351,26 @@ extension Renderer {
         try requireBrush(document.project == beforeMap,"A stale or busy map stroke was applied.")
         mapHost.rootView = pad(2)
         pump()
+
+        // Height still limits the square. A narrower window only translates
+        // its origin, so a stationary pointer must not paint across the map.
+        let cursor = document.history?.cursor
+        try pointer(.leftMouseDown,720,450)
+        guard let padView = pressed else { throw StudioError("Map did not receive the resize test press.") }
+        let initialMap = padView.convert(padView.bounds,to:nil)
+        window.setContentSize(CGSize(width:viewportSize.width-160,height:viewportSize.height))
+        pump(0.1)
+        let movedMap = padView.convert(padView.bounds,to:nil)
+        try requireBrush(padView.window === window && movedMap.size == initialMap.size &&
+                         abs(movedMap.minX - initialMap.minX + 80) < 0.01,
+                         "Width-only resize did not translate the same map square.")
+        try pointer(.leftMouseUp,720,450)
+        try requireBrush(document.project == beforeMap && document.history?.cursor == cursor,
+                         "Moving the map under a stationary pointer committed a stroke.")
+        window.setContentSize(viewportSize)
+        pump(0.1)
+        print("Width-only resize moved the map 80 points without changing its size, terrain or undo history.")
+
         try pointer(.leftMouseDown,501,231)
         try pointer(.leftMouseDragged,720,450)
         mapHost.rootView = pad(2,tool:.lower)
