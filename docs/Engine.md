@@ -99,9 +99,11 @@ Run `swift test -c release --filter TerrainReliefTests` to check grid sampling, 
 
 Choose **Brushes** (Shift-Command-B). Select **3D** for the surface or **Map** for a top-down view. Choose **Apply at coordinates…** (Option-Command-P) to enter precise start and end points, radius and strength. The upper-left corner of the map is (0, 0). The brush radius is a fraction of the map width.
 
-In **Map**, press and drag to paint, then release to commit one undoable stroke. Escape cancels it. The stroke keeps the tool, radius and strength you chose when you pressed. Long strokes simplify the least pronounced bends to keep the start and release positions within the 256-point limit. Resizing the map or changing its preview cancels an unfinished stroke.
+In **Map**, press and drag to paint, then release to commit one undoable stroke. Escape cancels it. The stroke keeps the tool, radius and strength you chose when you pressed. Resizing the map or changing its preview cancels an unfinished stroke.
 
 In **3D**, hold Option before pressing the mouse button to orbit. Each drag keeps the mode it started in, even if you change the modifier key. Point at the slope and check the white radius ring. Click to dab or drag to trace a stroke. The gold trail previews its footprint. Release to add one undoable layer. Esc cancels an active 3D stroke. To prevent accidental edits across a gap, the path stops when the pointer leaves the terrain or jumps across a depth discontinuity. Wait for the new surface before starting another stroke. Switch to **Orbit camera** (Shift-Command-B) to navigate without the brush.
+
+Both views keep the first and last points of a long stroke. At the 256-point limit, each new point replaces the least pronounced bend along the path. This helps preserve tight turns when you double back to protect a strip of land before raising the ground beside it. Existing projects replay their saved points unchanged.
 
 Picking follows the visible triangles of the current preview, including the water surface. A stroke on water edits the land beneath the selected point. Flow lines and scatter markers do not intercept the brush. The footprint follows map coordinates, so a brush near a ridge can reach over its crest. The trail shows the input area before protection, erosion and drainage. Cave interiors use the separate volume tools.
 

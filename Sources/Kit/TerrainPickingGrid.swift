@@ -43,9 +43,30 @@ public struct TerrainStroke: Sendable {
     public private(set) var stopped = false
     private var previousScreen: SIMD2<Double>?
     private var lastHit: SIMD2<Double>?
-    private var spacing = 0.003
+    private let spacing = 0.003
 
     public init() {}
+
+    /// Map and surface drags share the document's 256-point limit. Keep the
+    /// press and latest hit. At capacity, discard the point whose removal
+    /// changes its local path least. Distance to the finite segment preserves
+    /// a reversal even when all three points lie on a straight line.
+    public static func append(_ point: SIMD2<Double>, to path: inout [SIMD2<Double>]) {
+        path.append(point)
+        guard path.count > 256 else { return }
+        var remove = 1, minimum = Double.infinity
+        for i in 1..<(path.count - 1) {
+            let a = path[i-1], ab = path[i+1] - a, ap = path[i] - a
+            let t = min(1,max(0,simd_dot(ap,ab)/max(1e-18,simd_length_squared(ab))))
+            let error = simd_length_squared(ap - t * ab)
+            if error < minimum {
+                remove = i
+                minimum = error
+                if minimum == 0 { break }
+            }
+        }
+        path.remove(at: remove)
+    }
 
     public mutating func extend(to screen: SIMD2<Double>, on surface: TerrainPickingGrid, aspect: Double,
                                 camera: TerrainCamera, final: Bool = false) {
@@ -68,12 +89,7 @@ public struct TerrainStroke: Sendable {
                 let distance = simd_distance(prior,hit)
                 if distance < 1e-10 || (distance < spacing && !(final && s == steps)) { continue }
             }
-            if path.count == 256 {
-                // Preserve the start and make room for the end of long ramps.
-                path = stride(from:0,to:path.count,by:2).map { path[$0] }
-                spacing *= 2
-            }
-            path.append(hit)
+            Self.append(hit, to: &path)
         }
     }
 }

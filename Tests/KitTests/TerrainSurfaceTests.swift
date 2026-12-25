@@ -137,6 +137,84 @@ private func flat(_ cells: Int = 64) -> TerrainPickingGrid {
         try BrushLayer.validate(layers)
     }
 
+    @Test func longSurfaceProtectionSurvivesRaiseUndoRedoAndExport() throws {
+        // The pointer traces 13 switchbacks on a flat 129 × 129 map. The
+        // screen-space interpolator supplies over 2,600 hits between turns.
+        let n = 129, grid = flat(n-1), camera = TerrainCamera(yaw: 0, pitch: .pi/2)
+        var corners = [SIMD2<Double>]()
+        for row in 0...12 {
+            let z = Double(16 + row * 8) / 128
+            let start = row.isMultiple(of: 2) ? 0.125 : 0.875
+            corners += [SIMD2(start, z), SIMD2(1 - start, z)]
+        }
+        var stroke = TerrainStroke()
+        let middle = SIMD2<Double>(repeating: 0.5)
+        for (i, corner) in corners.enumerated() {
+            let screen = middle + (corner - middle) * (Double(TerrainPickingGrid.span) * 0.305)
+            stroke.extend(to: screen, on: grid, aspect: 1, camera: camera, final: i == corners.count - 1)
+        }
+        #expect(!stroke.stopped && stroke.path.count == 256)
+        let lost = corners.filter { turn in !stroke.path.contains { simd_distance($0, turn) < 1e-8 } }
+        #expect(lost.isEmpty)
+
+        let flatHeights = [UInt16](repeating: 500, count: n*n)
+        var project = try Engine.importing(TerrainWriter.binary(flatHeights), named: "pad.u16", into: Project())
+        let protect = BrushLayer(kind: .protect, path: stroke.path, radius: 0.01, strength: 1)
+        let raise = BrushLayer(kind: .raise, path: corners, radius: 0.02, strength: 1)
+        var history = try HistoryTimeline(data: project.encoded(), tool: Studio.cli)
+        history.enable()
+        project.brushes = [protect]
+        try history.record(project.encoded(), op: "Protect")
+        project.brushes = [protect, raise]
+        try history.record(project.encoded(), op: "Raise")
+
+        // Ground truth is the piecewise-linear trace of the actual pointer
+        // targets, with no sampling, decimation or picking in the reference.
+        var ideal = project
+        ideal.brushes?[0].path = corners
+        let reference = try Landscape(ideal, size: n)
+        var cache = TerrainPreviewCache()
+        let painted = try cache.prepare(project, size: n).0
+        let holes = reference.protected.indices.filter { reference.protected[$0] && !painted.protected[$0] }.count
+        let extras = reference.protected.indices.filter { !reference.protected[$0] && painted.protected[$0] }.count
+        let wrong = reference.height.indices.filter { reference.height[$0] != painted.height[$0] }.count
+        print("Switchbacks: lost turns", lost.count, "missed cells", holes, "extra cells", extras, "wrong heights", wrong)
+        #expect(holes == 0 && extras == 0 && wrong == 0)
+        #expect(painted.height[16*n+112] == 500 && painted.height[14*n+64] > 500)
+
+        var restored = try HistoryTimeline(data: history.encoded(), tool: Studio.cli)
+        try restored.undo()
+        let undone = try cache.prepare(Project.read(restored.current), size: n).0
+        #expect(cache.reused.restored == 1 && undone.height == flatHeights)
+        #expect(undone.protected == reference.protected)
+        try restored.redo()
+        let reopened = try Project.read(restored.current)
+        #expect(reopened == project)
+        let redone = try cache.prepare(reopened, size: n).0
+        #expect(redone.height == painted.height && redone.protected == painted.protected)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Engine.export(reopened, to: folder)
+        let result = try Data(contentsOf: folder.appendingPathComponent("height.u16"))
+        #expect(result == TerrainWriter.binary(reference.height))
+    }
+
+    @Test func longStrokeKeepsCollinearReversalsAndReleasePoint() throws {
+        let grid = flat(), camera = TerrainCamera(yaw: 0, pitch: .pi/2)
+        var stroke = TerrainStroke()
+        let waypoints: [Double] = [0.26, 0.78, 0.28, 0.74, 0.22, 0.72, 0.7199]
+        for (i, x) in waypoints.enumerated() {
+            stroke.extend(to: [x, 0.5], on: grid, aspect: 1, camera: camera, final: i == waypoints.count - 1)
+        }
+        var remaining = stroke.path[...]
+        for x in waypoints {
+            let hit = try #require(grid.hit(at: [x, 0.5], aspect: 1, camera: camera))
+            let i = try #require(remaining.firstIndex { simd_distance($0, hit) < 1e-8 })
+            remaining = remaining.dropFirst(i - remaining.startIndex + 1)
+        }
+        #expect(remaining.isEmpty && !stroke.stopped && stroke.path.count == 256)
+    }
+
     @Test func fullPreviewUsesTheVisibleGrid() throws {
         var project = Project()
         project["power"] = 9

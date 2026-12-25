@@ -146,21 +146,7 @@ struct MapDrag {
         if let last = layer.path.last {
             guard last != next, final || simd_distance_squared(last,next) >= 0.006 * 0.006 else { return }
         }
-        layer.path.append(next)
-        if layer.path.count > 256 {
-            var remove = 1, minimum = Double.infinity
-            for i in 1..<(layer.path.count - 1) {
-                let a = layer.path[i-1], ab = layer.path[i+1] - a, ap = layer.path[i] - a
-                let t = min(1,max(0,simd_dot(ap,ab)/max(1e-18,simd_length_squared(ab))))
-                let error = simd_length_squared(ap - t * ab)
-                if error < minimum {
-                    remove = i
-                    minimum = error
-                    if minimum == 0 { break }
-                }
-            }
-            layer.path.remove(at:remove)
-        }
+        TerrainStroke.append(next, to: &layer.path)
     }
 }
 
