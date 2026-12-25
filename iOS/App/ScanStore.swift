@@ -43,6 +43,17 @@ struct StoredScan: Identifiable, Hashable, Sendable {
         return capture
     }
 
+    /// Hash the payloads in bounded chunks off the main actor. A replacement
+    /// can have the original size, name and manifest but different contents.
+    @concurrent func verifyForDeletion() async throws {
+        try Task.checkCancellation()
+        try checkRevision(at: url)
+        let _: GroundScan.Manifest = try CaptureBundle.open(url, format: GroundScan.format,
+                                                           maximumVersion: GroundScan.formatVersion) { _, _ in
+            try Task.checkCancellation()
+        }
+    }
+
     /// Export only the listed files. A user can add unrelated documents to a
     /// saved scan through Files.
     @concurrent func prepareShare() async throws -> SharedScan {
@@ -86,6 +97,7 @@ final class ScanStore {
     let root: URL
     private(set) var scans: [StoredScan] = []
     private(set) var problem: String?
+    private(set) var deleting = false
 
     var scansFolder: URL { root.appendingPathComponent("Scans", isDirectory: true) }
     var recordingsFolder: URL { root.appendingPathComponent("Recordings", isDirectory: true) }
@@ -309,11 +321,14 @@ final class ScanStore {
         try fm.removeItem(at: folder)
     }
 
-    func delete(_ scan: StoredScan) { deleteAll([scan]) }
+    func delete(_ scan: StoredScan) async { await deleteAll([scan]) }
 
     /// Delete only the revisions confirmed by the user. Files may have added
     /// other captures, a second copy of a walk, or unrelated documents since.
-    func deleteAll(_ selection: [StoredScan]? = nil) {
+    func deleteAll(_ selection: [StoredScan]? = nil) async {
+        guard !deleting else { return }
+        deleting = true
+        defer { deleting = false }
         let visible = Set(scans)
         var recordings = Set<UUID>()
         var failure: String?
@@ -322,6 +337,8 @@ final class ScanStore {
                 guard visible.contains(scan), Self.localDirectory(scansFolder) else {
                     throw CaptureError("This scan changed. Check the library before deleting it.")
                 }
+                try await scan.verifyForDeletion()
+                try Task.checkCancellation()
                 let (manifest, id, digest) = try Self.entry(at: scan.url)
                 guard id == scan.captureId, digest == scan.manifestHash else {
                     throw CaptureError("This scan changed. Check the library before deleting it.")

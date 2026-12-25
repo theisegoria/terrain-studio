@@ -23,7 +23,8 @@ struct LibraryView: View {
                     Button("Send", systemImage: "square.and.arrow.up") { sharing = scan }.tint(.accentColor)
                 }
                 .swipeActions(edge: .trailing) {
-                    Button("Delete", role: .destructive) { store.delete(scan) }
+                    Button("Delete", role: .destructive) { Task { await store.delete(scan) } }
+                        .disabled(store.deleting)
                 }
             }
         }

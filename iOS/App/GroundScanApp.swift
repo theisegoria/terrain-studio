@@ -64,13 +64,14 @@ struct LaunchOptions {
 struct GroundScanApp: App {
     @State private var link = PhoneLink()
     @State private var store: ScanStore
+    @State private var resetting: Bool
     @State private var settings = ScanSettings()
     @AppStorage("firstRunDone") private var firstRunDone = false
     private let launch = LaunchOptions()
 
     init() {
         let store = ScanStore(root: ScanStore.documents)
-        if launch.resetStore { store.deleteAll() }
+        _resetting = State(initialValue: launch.resetStore)
         if launch.resetFirstRun { UserDefaults.standard.removeObject(forKey: "firstRunDone") }
         _store = State(initialValue: store)
     }
@@ -78,7 +79,13 @@ struct GroundScanApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if firstRunDone || launch.skipFirstRun {
+                if resetting {
+                    ProgressView("Preparing the library…")
+                        .task {
+                            await store.deleteAll()
+                            resetting = false
+                        }
+                } else if firstRunDone || launch.skipFirstRun {
                     TabView {
                         Tab("Scan", systemImage: "viewfinder") {
                             NavigationStack { ModeView(replayRate: launch.replayRate) }
@@ -258,7 +265,8 @@ struct SettingsView: View {
                     confirmDelete = !selection.isEmpty
                 }
                 .accessibilityIdentifier("deleteAll")
-                .disabled(store.scans.isEmpty)
+                .disabled(store.scans.isEmpty || store.deleting)
+                if store.deleting { ProgressView("Checking saved scans…") }
                 if let problem = store.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
@@ -269,8 +277,10 @@ struct SettingsView: View {
         .confirmationDialog("Delete all listed scans and their recordings? This cannot be undone.",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete all", role: .destructive) {
-                store.deleteAll(selection)
-                bytesUsed = store.bytesUsed
+                Task { [selection] in
+                    await store.deleteAll(selection)
+                    bytesUsed = store.bytesUsed
+                }
             }
         } message: {
             Text("You selected \(selection.count) scans. Unfinished walks and unrelated files will be kept.")

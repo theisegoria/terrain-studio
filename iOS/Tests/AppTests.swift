@@ -177,7 +177,7 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     try store.setPuddles(PuddleOutlines(outlines: [[SIMD2(10, 10), SIMD2(14, 10), SIMD2(14, 13)]]), for: listed)
     #expect(store.scans.first?.hasPuddles == true)
     #expect(try GroundScan.read(url).puddles?.outlines.count == 1)
-    store.delete(try #require(store.scans.first))
+    await store.delete(try #require(store.scans.first))
     #expect(store.scans.isEmpty && !FileManager.default.fileExists(atPath: recorded.path))
 }
 
@@ -198,7 +198,7 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     #expect(store.bytesUsed > 0)
     // Two scans in the same minute get different names.
     #expect(try store.save(capture.raster, mode: .patch, details: details) != older)
-    store.deleteAll()
+    await store.deleteAll()
     #expect(store.scans.isEmpty && store.bytesUsed == 0)
 }
 
@@ -315,7 +315,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     return (try #require(store.scans.first { $0.url.lastPathComponent == url.lastPathComponent }), frames)
 }
 
-@Test @MainActor func copiedScansShareTheWalkUntilTheLastCopyIsDeleted() throws {
+@Test @MainActor func copiedScansShareTheWalkUntilTheLastCopyIsDeleted() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -323,20 +323,20 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let copy = store.scansFolder.appendingPathComponent("Duplicate.groundscan", isDirectory: true)
     // A copy made in Files after the library was shown must keep the walk.
     try fm.copyItem(at: scan.url, to: copy)
-    store.delete(scan)
+    await store.delete(scan)
     #expect(fm.fileExists(atPath: frames.path))
     let remaining = try #require(store.scans.first)
     #expect(remaining.hasRecording && remaining.url.lastPathComponent == copy.lastPathComponent)
     try fm.copyItem(at: copy, to: scan.url)
     store.reload()
     #expect(store.stitchPartners(for: remaining).isEmpty)
-    store.delete(remaining)
+    await store.delete(remaining)
     #expect(fm.fileExists(atPath: frames.path))
-    store.delete(try #require(store.scans.first))
+    await store.delete(try #require(store.scans.first))
     #expect(!fm.fileExists(atPath: frames.path) && store.scans.isEmpty)
 }
 
-@Test @MainActor func staleDeleteCannotRemoveAReplacementScan() throws {
+@Test @MainActor func staleDeleteCannotRemoveAReplacementScan() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -344,14 +344,14 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let second = try libraryField(in: store)
     try fm.removeItem(at: first.scan.url)
     try fm.moveItem(at: second.scan.url, to: first.scan.url)
-    store.delete(first.scan)
+    await store.delete(first.scan)
     #expect(store.problem != nil)
     #expect(fm.fileExists(atPath: first.scan.url.path))
     #expect(fm.fileExists(atPath: first.frames.path) && fm.fileExists(atPath: second.frames.path))
     #expect(store.scans.first?.captureId == second.scan.captureId)
 }
 
-@Test @MainActor func incompleteLibraryDoesNotLoseWalksOrCrashOnInvalidGridSizes() throws {
+@Test @MainActor func incompleteLibraryDoesNotLoseWalksOrCrashOnInvalidGridSizes() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -364,7 +364,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     try JSONEncoder().encode(manifest).write(to: file)
     store.reload()
     #expect(store.scans == [scan])
-    store.delete(scan)
+    await store.delete(scan)
     #expect(store.scans.isEmpty && fm.fileExists(atPath: frames.path))
     manifest.studio.side = 65
     manifest.captureId = "invalid"
@@ -402,7 +402,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     #expect(try Data(contentsOf: frames) == Data("walk".utf8))
 }
 
-@Test @MainActor func deleteAllLeavesUnlistedFilesAndUnfinishedWalksAlone() throws {
+@Test @MainActor func deleteAllLeavesUnlistedFilesAndUnfinishedWalksAlone() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -412,13 +412,13 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let extra = store.recordingsFolder.appendingPathComponent("Original.bin")
     try fm.createDirectory(at: walk.deletingLastPathComponent(), withIntermediateDirectories: true)
     for file in [note, walk, extra] { try Data("Keep me".utf8).write(to: file) }
-    store.deleteAll()
+    await store.deleteAll()
     #expect(!fm.fileExists(atPath: scan.url.path))
     #expect(!fm.fileExists(atPath: frames.path))
     for file in [note, walk, extra] { #expect((try? Data(contentsOf: file)) == Data("Keep me".utf8)) }
 }
 
-@Test @MainActor func deletionKeepsUnlistedFilesInsideScansAndRecordings() throws {
+@Test @MainActor func deletionKeepsUnlistedFilesInsideScansAndRecordings() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -427,14 +427,14 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let note = first.scan.url.appendingPathComponent("private.txt")
     let extra = second.frames.deletingLastPathComponent().appendingPathComponent("backup.txt")
     for file in [note, extra] { try Data("Keep me".utf8).write(to: file) }
-    store.deleteAll()
+    await store.deleteAll()
     #expect(store.problem != nil)
     for file in [note, extra] { #expect((try? Data(contentsOf: file)) == Data("Keep me".utf8)) }
     #expect(fm.fileExists(atPath: first.frames.path))
     #expect(fm.fileExists(atPath: first.scan.url.path))
 }
 
-@Test @MainActor func staleScanCannotOverwritePuddlesOrDeleteAnotherRevision() throws {
+@Test @MainActor func staleScanCannotOverwritePuddlesOrDeleteAnotherRevision() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -443,7 +443,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     try GroundScan.setPuddles(other, in: scan.url)
     #expect(throws: CaptureError.self) { try store.setPuddles(PuddleOutlines(outlines: []), for: scan) }
     #expect(try GroundScan.read(scan.url).puddles == other)
-    store.delete(scan)
+    await store.delete(scan)
     #expect(store.problem != nil)
     #expect(fm.fileExists(atPath: frames.path))
     #expect(fm.fileExists(atPath: scan.url.path))
@@ -489,7 +489,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     await #expect(throws: CaptureError.self) { _ = try await fresh.prepareShare() }
 }
 
-@Test @MainActor func confirmedDeletionKeepsNewScansAndSharedRecordings() throws {
+@Test @MainActor func confirmedDeletionKeepsNewScansAndSharedRecordings() async throws {
     let store = try temporaryStore()
     let fm = FileManager.default
     defer { try? fm.removeItem(at: store.root) }
@@ -498,11 +498,31 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let next = try libraryField(in: store)
     let copy = store.scansFolder.appendingPathComponent("Copy.groundscan", isDirectory: true)
     try fm.copyItem(at: first.scan.url, to: copy)
-    store.deleteAll(selected)
+    await store.deleteAll(selected)
     #expect(!fm.fileExists(atPath: first.scan.url.path))
     #expect(fm.fileExists(atPath: first.frames.path))
     #expect(fm.fileExists(atPath: next.frames.path))
     #expect(store.scans.count == 2)
     #expect(store.scans.contains { $0.captureId == next.scan.captureId })
     #expect(store.scans.contains { $0.url.lastPathComponent == copy.lastPathComponent })
+}
+
+@Test @MainActor func changedPayloadWithTheSameSizeKeepsItsScanAndWalk() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let (scan, frames) = try libraryField(in: store)
+    let selected = store.scans
+    let file = scan.url.appendingPathComponent("height.f32")
+    var replacement = try Data(contentsOf: file)
+    replacement[0] ^= 1
+    try replacement.write(to: file, options: .atomic)
+    await store.deleteAll(selected)
+    #expect(store.problem != nil && !store.deleting)
+    #expect(try Data(contentsOf: file) == replacement)
+    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
+    await store.delete(scan)
+    #expect(store.problem != nil && store.scans.count == 1)
+    #expect(try Data(contentsOf: file) == replacement)
+    #expect(try Data(contentsOf: frames) == Data("walk".utf8))
 }
