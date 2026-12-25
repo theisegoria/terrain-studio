@@ -188,6 +188,16 @@ public enum Engine {
         }
         let row = surface.cells + 1
         let points = surface.points
+        // Full solves can be up to eight times denser than the displayed
+        // surface. Anchor decorations to the triangles the user can pick,
+        // including the water plane, even at omitted solver samples.
+        func visiblePoint(_ i: Int) -> V {
+            if step == 1 { return points[i] }
+            let p = SIMD2(Double(i % n), Double(i / n)) / Double(step)
+            let (indices, weights) = TerrainSurface.triangle(at: p, side: row)
+            return points[indices.x] * Float(weights.x) + points[indices.y] * Float(weights.y)
+                 + points[indices.z] * Float(weights.z)
+        }
         for z in 0..<surface.cells {
             try Task.checkCancellation()
             for x in 0..<surface.cells {
@@ -203,7 +213,20 @@ public enum Engine {
                 guard let j = map.water.downstream(i) else { continue }
                 let lift = V(0,0.006,0)
                 let width = min(0.021, 0.005 * sqrt(Float(map.water.area[i]) / Float(map.threshold)))
-                mesh.line(point(i) + lift, point(j) + lift, V(0.10,0.69,0.95), width: width)
+                let a = visiblePoint(i) + lift, b = visiblePoint(j) + lift
+                let tint = V(0.10,0.69,0.95)
+                // A single D8 step can cross the b–c seam only on the
+                // opposite diagonal, halfway between its endpoints.
+                let first = min(i, j)
+                if abs(j - i) == n + 1 && (first % n + first / n + 1).isMultiple(of: step) {
+                    let mid = (visiblePoint(first + 1) + visiblePoint(first + n)) * 0.5 + lift
+                    if abs(mid.y - (a.y + b.y) * 0.5) > 1e-6 {
+                        mesh.line(a, mid, tint, width: width)
+                        mesh.line(mid, b, tint, width: width)
+                        continue
+                    }
+                }
+                mesh.line(a, b, tint, width: width)
             }
         }
         let instanceCount = scatter.reduce(0) { $0 + $1.points.count }
@@ -214,7 +237,7 @@ public enum Engine {
                 defer { drawn += 1 }
                 guard drawn % interval == 0 else { continue }
                 let plant = layer.rules.classes[site.classIndex].kind == .plant
-                let base = point(site.cell) + V(0,0.003,0)
+                let base = visiblePoint(site.cell) + V(0,0.003,0)
                 let radius = max(0.003,min(0.035,Float(site.radius)*1.7/Float(n-1)))
                 let apex = base + V(0,radius*(plant ? 3.4 : 1.15),0)
                 let tint = plant ? V(0.07,0.40,0.24) : V(0.76,0.64,0.53)

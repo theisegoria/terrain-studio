@@ -107,6 +107,8 @@ Both views keep the first and last points of a long stroke. At the 256-point lim
 
 Picking follows the visible triangles of the current preview, including the water surface. A stroke on water edits the land beneath the selected point. Flow lines and scatter markers do not intercept the brush. The footprint follows map coordinates, so a brush near a ridge can reach over its crest. The trail shows the input area before protection, erosion and drainage. Cave interiors use the separate volume tools.
 
+The Full view solves the entire map and draws the terrain with up to 257 samples per side. River lines and the bases of plant and rock markers follow those visible triangles even when a narrow valley falls between samples. Exports keep the original full-resolution flow paths and placement heights.
+
 Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the checkbox, arrows and trash buttons to toggle, reorder or remove layers.
 
 Flatten uses the ground elevation at the start of the stroke. Ramp grades between the two endpoints. New strokes read the current layer's input heights at the exact coordinates, using the same triangle diagonal as the mesh. For example, a ramp along a straight slope keeps its centreline grade even when both ends fall between samples.

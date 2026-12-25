@@ -215,6 +215,75 @@ private func flat(_ cells: Int = 64) -> TerrainPickingGrid {
         #expect(remaining.isEmpty && !stroke.stopped && stroke.path.count == 256)
     }
 
+    @Test func riversAndScatterFollowRenderedTrianglesAcrossNarrowValleys() throws {
+        // One sample wide. At 65 the banks make a ridge across the centre
+        // of each diagonal step. At 513 the entire channel falls between
+        // visible samples. Reverse the flow so both directions are covered.
+        for n in [65, 513] {
+            let offset = n == 65 ? 0 : 1
+            var heights = [UInt16]()
+            for z in 0..<n {
+                let floorCM = 1000 + 2 * (n == 65 ? n - 1 - z : z)
+                for x in 0..<n {
+                    let bank = abs(x - z - offset)
+                    heights.append(UInt16(floorCM + (bank == 0 ? 0 : 2000 + 8 * bank)))
+                }
+            }
+            var project = try Engine.importing(TerrainWriter.binary(heights), named: "valley.u16", into: Project())
+            project["overlay.flow"] = 1
+            project["overlay.relief"] = 1
+            var layer = ScatterLayer()
+            layer.classes = [ScatterClass("pebble", kind: .rock, radiusM: 0.1)]
+            layer.maxHeightM = 22 // Only the original channel qualifies.
+            layer.densityPerHectare = 10_000
+            layer.riverSetbackM = 0
+            layer.maxSlopeDegrees = 90
+            project.scatterLayers = [layer]
+            let preview = try Engine.preview(project, mode: 5, time: 0)
+            let surface = try #require(preview.surface)
+            let vertices = preview.mesh.vertices
+            let cells = surface.cells
+            // Interpolate the emitted triangle's three vertices directly.
+            func ground(_ p: SIMD3<Float>) -> Float {
+                let x = (p.x / TerrainPickingGrid.span + 0.5) * Float(cells)
+                let z = (p.z / TerrainPickingGrid.span + 0.5) * Float(cells)
+                let col = min(cells - 1, max(0, Int(x))), row = min(cells - 1, max(0, Int(z)))
+                let u = x - Float(col), v = z - Float(row)
+                let i = (row * cells + col) * 6
+                if u + v <= 1 {
+                    return (1 - u - v) * vertices[i].position.y + v * vertices[i + 1].position.y
+                         + u * vertices[i + 2].position.y
+                }
+                return (1 - v) * vertices[i + 3].position.y + (1 - u) * vertices[i + 4].position.y
+                     + (u + v - 1) * vertices[i + 5].position.y
+            }
+            var index = surface.vertexCount, segments = 0, markers = 0
+            var flowError: Float = 0, markerError: Float = 0
+            while index < vertices.count, vertices[index].color == SIMD3<Float>(0.10, 0.69, 0.95) {
+                try #require(index + 24 <= vertices.count)
+                // Recover both ends of the centreline from opposite sides of the tube.
+                let a = (vertices[index].position + vertices[index + 12].position) * 0.5
+                let b = (vertices[index + 1].position + vertices[index + 13].position) * 0.5
+                for p in [a, b, (a + b) * 0.5] {
+                    flowError = max(flowError, abs(p.y - ground(p) - 0.006))
+                }
+                index += 24
+                segments += 1
+            }
+            try #require((vertices.count - index).isMultiple(of: 12))
+            while index < vertices.count {
+                let base = (vertices[index].position + vertices[index + 6].position) * 0.5
+                markerError = max(markerError, abs(base.y - ground(base) - 0.003))
+                index += 12
+                markers += 1
+            }
+            print("Terrain decorations", n, "segments", segments, "markers", markers,
+                  "maximum centreline error", flowError, "maximum base error", markerError)
+            #expect(segments > 0 && markers == n - 1 - offset)
+            #expect(flowError < 0.00005 && markerError < 0.00005)
+        }
+    }
+
     @Test func fullPreviewUsesTheVisibleGrid() throws {
         var project = Project()
         project["power"] = 9
