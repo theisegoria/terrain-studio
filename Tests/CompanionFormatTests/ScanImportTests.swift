@@ -116,6 +116,73 @@ func importRejectsSourceChangesWhileCopying(changeManifest: Bool) throws {
     #expect(fm.fileExists(atPath: url.path))
 }
 
+@Test(arguments: [false, true])
+func importRejectsStagedHeightChangeAtFinalProgress(existingFolder: Bool) throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let (url, capture) = try bundle(.field, in: folder)
+    let original = try #require(capture.heightCM)
+    let project = folder.appendingPathComponent("Out.terrainproject")
+    let copies = folder.appendingPathComponent("captures")
+    let note = copies.appendingPathComponent("keep.txt")
+    let sentinel = Data("Keep this file".utf8)
+    if existingFolder {
+        try fm.createDirectory(at: copies, withIntermediateDirectories: false)
+        try sentinel.write(to: note)
+    }
+    var changed = false
+    #expect(throws: StudioError.self) {
+        _ = try Engine.importScan(url, to: project) { fraction in
+            guard fraction >= 0.98 else { return }
+            let names = try fm.contentsOfDirectory(atPath: copies.path)
+            let staging = try #require(names.first { $0.hasPrefix(".scan-") })
+            let file = copies.appendingPathComponent(staging).appendingPathComponent("height.u16")
+            var bytes = try Data(contentsOf: file)
+            try #require(bytes == original)
+            bytes[0] ^= 1
+            try bytes.write(to: file)
+            changed = true
+        }
+    }
+    #expect(changed)
+    #expect(!fm.fileExists(atPath: project.path))
+    #expect(try GroundScan.read(url).heightCM == original)
+    if existingFolder {
+        #expect(try fm.contentsOfDirectory(atPath: copies.path) == [note.lastPathComponent])
+        #expect(try Data(contentsOf: note) == sentinel)
+    } else {
+        #expect(!fm.fileExists(atPath: copies.path))
+    }
+}
+
+@Test func importLeavesAReplacedStagingFolderAlone() throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let (url, capture) = try bundle(.field, in: folder)
+    let project = folder.appendingPathComponent("Out.terrainproject")
+    let copies = folder.appendingPathComponent("captures")
+    let moved = folder.appendingPathComponent("Moved.groundscan")
+    var replacement: URL?
+    #expect(throws: StudioError.self) {
+        _ = try Engine.importScan(url, to: project) { fraction in
+            guard fraction >= 0.98 else { return }
+            let names = try fm.contentsOfDirectory(atPath: copies.path)
+            let name = try #require(names.first { $0.hasPrefix(".scan-") })
+            let staging = copies.appendingPathComponent(name)
+            try fm.moveItem(at: staging, to: moved)
+            try fm.copyItem(at: url, to: staging)
+            replacement = staging
+        }
+    }
+    let kept = try #require(replacement)
+    #expect(!fm.fileExists(atPath: project.path))
+    #expect(try fm.contentsOfDirectory(atPath: copies.path) == [kept.lastPathComponent])
+    #expect(try GroundScan.read(kept).heightCM == capture.heightCM)
+    #expect(try GroundScan.read(moved).heightCM == capture.heightCM)
+}
+
 @Test func cancelledImportKeepsACompetingCaptureAtTheDestination() throws {
     let folder = try ScanFixture.temporary()
     let fm = FileManager.default

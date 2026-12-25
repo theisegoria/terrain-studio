@@ -22,7 +22,8 @@ extension Engine {
 
     /// Import a field scan into a new project file. The bundle is copied to
     /// `captures/` beside the project and pinned in the project's suite block.
-    /// `progress` runs from 0 to 1. Throwing from it stops the import and removes what it had copied.
+    /// `progress` reports fractions up to 0.98, just before the final verification.
+    /// Throwing from it stops the import and removes what it had copied.
     @discardableResult
     public static func importScan(_ bundle: URL, to project: URL,
                                   progress: (Double) throws -> Void = { _ in }) throws -> String {
@@ -55,7 +56,7 @@ extension Engine {
         let staging = folder.appendingPathComponent(".scan-" + UUID().uuidString, isDirectory: true)
         do {
             try CaptureBundle.copy(bundle, files: capture.manifest.files.map(\.path), to: staging) {
-                try progress(0.7 + 0.1 * Double($0) / Double(max(1, $1)))
+                try progress(0.7 + 0.25 * Double($0) / Double(max(1, $1)))
             }
             var owned = stat()
             guard lstat(staging.path, &owned) == 0 else {
@@ -69,21 +70,26 @@ extension Engine {
                     try? fm.removeItem(at: cleanup)
                 }
             }
-            // The source can change between checking it and copying it. Check every
-            // staged payload and require the revision used to build the terrain.
-            let copied: GroundScan.Manifest = try CaptureBundle.open(staging, format: GroundScan.format,
-                                                                    maximumVersion: GroundScan.formatVersion) {
-                try progress(0.8 + 0.15 * Double($0) / Double(max(1, $1)))
-            }
-            guard copied == capture.manifest else {
-                throw StudioError("The scan changed during import. Import the scan again.")
-            }
             var next = try importing(heights, named: "height.u16", into: Project())
             next.name = bundle.deletingPathExtension().lastPathComponent
             var history = try HistoryTimeline(data: next.encoded(), tool: Studio.cli)
             history.enable()
             try progress(0.98)
+            // A callback can change a staged file even after its last chunk was
+            // hashed. Keep all caller code before this pass and poll cancellation
+            // directly while checking every payload against the source revision.
+            try Task.checkCancellation()
+            let copied: GroundScan.Manifest = try CaptureBundle.open(staging, format: GroundScan.format,
+                                                                    maximumVersion: GroundScan.formatVersion) { _, _ in
+                try Task.checkCancellation()
+            }
+            var checked = stat()
+            guard copied == capture.manifest, lstat(staging.path, &checked) == 0,
+                  checked.st_dev == owned.st_dev, checked.st_ino == owned.st_ino else {
+                throw StudioError("The scan changed during import. Import the scan again.")
+            }
             // Keep cancellation before publication. A concurrently arriving capture wins.
+            try Task.checkCancellation()
             guard renamex_np(staging.path, copy.path, UInt32(RENAME_EXCL)) == 0 else {
                 if errno == EEXIST {
                     throw StudioError("\(copy.lastPathComponent) already exists. Existing captures are kept.")
