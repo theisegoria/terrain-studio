@@ -19,6 +19,73 @@ private func wait(_ what: String, seconds: Double = 60, until done: () -> Bool) 
     }
 }
 
+/// Let the test press Finish between the start frame and the rest of the walk.
+@MainActor
+private final class PausedWalk: ScanSource {
+    private let feed = AsyncStream.makeStream(of: ScanEvent.self)
+    var events: AsyncStream<ScanEvent> { feed.stream }
+    let isReplay = true
+    let recordedPlacement: GridPlacement?
+    private(set) var stops = 0
+
+    init(_ placement: GridPlacement) { recordedPlacement = placement }
+    func begin(mode: GroundScan.Mode, recordColour: Bool) { send(.tracking(.normal)) }
+    func markerSet() {}
+    func send(_ event: ScanEvent) { feed.continuation.yield(event) }
+    func stop() {
+        stops += 1
+        feed.continuation.finish()
+    }
+}
+
+@Test @MainActor func earlyFinishKeepsTheWalkAndLogOpenUntilRetry() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    let folder = try #require(ReplayScanSource.folder())
+    let walk = try ReplayScanSource.recording(named: "patch-65", in: folder)
+    let log = try Data(contentsOf: folder.appendingPathComponent(walk.log))
+    var empty = try FrameLog.frame(0, in: log)
+    empty.confidence = Array(repeating: 0, count: empty.confidence.count)
+    let source = PausedWalk(walk.placement)
+    let plan = ScanPlan(mode: walk.mode, side: walk.placement.side, cellM: walk.placement.cellM)
+    let controller = ScanController(plan: plan, source: source, options: walk.options, recordColour: false,
+                                    recordingsFolder: store.recordingsFolder)
+    let running = Task { await controller.run() }
+    defer { running.cancel() }
+    try await wait("tracking") { controller.tracking == .normal }
+    source.send(.frame(empty, rgb: nil))
+    try await wait("a frame with no reliable depth") { controller.hasFrame }
+    await controller.setStartMarker()
+    #expect(controller.frames == 1 && controller.points == 0)
+    await controller.finish()
+    #expect(controller.phase == .scanning && controller.problem != nil && controller.outcome == nil)
+    try #require(source.stops == 0)
+
+    for index in 0..<walk.frames {
+        source.send(.frame(try FrameLog.frame(index, in: log), rgb: nil))
+    }
+    source.send(.finished)
+    try await wait("the continued walk") { controller.replayFinished }
+    #expect(controller.frames == walk.frames + 1 && controller.points > 0)
+    await controller.finish()
+    try #require(controller.phase == .review && controller.problem == nil && source.stops == 1)
+    await running.value
+    controller.save(notes: "Retry", to: store)
+    try #require(controller.phase == .saved && store.scans.count == 1)
+    let scan = try #require(store.scans.first)
+    let saved = try GroundScan.read(scan.url)
+    #expect(scan.hasRecording && saved.raster == controller.reviewRaster)
+    let directory = store.recording(for: scan.captureId)
+    let metadata = try Data(contentsOf: directory.appendingPathComponent("recording.json"))
+    let recording = try JSONDecoder().decode(ScanRecording.self, from: metadata)
+    #expect(recording.frames == walk.frames + 1 && recording.placement == walk.placement)
+    let bytes = try Data(contentsOf: directory.appendingPathComponent(recording.log))
+    var expected = Data(log.prefix(FrameLog.headerBytes))
+    expected.append(FrameLog.encode(empty))
+    expected.append(log.dropFirst(FrameLog.headerBytes))
+    #expect(bytes == expected)
+}
+
 /// Run a bundled replay through the same controller the Scan screen uses.
 @MainActor
 private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = false,
@@ -140,15 +207,20 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     defer { try? FileManager.default.removeItem(at: store.root) }
     let (_, first, recording) = try await replay("field-65", into: store)
     let (_, second, _) = try await replay("field-65", into: store, correctDrift: true)
-    #expect(try GroundScan.read(first).manifest.studio.driftCorrected == nil)
+    let original = try GroundScan.read(first)
+    #expect(original.manifest.studio.driftCorrected == nil)
     let corrected = try GroundScan.read(second)
     #expect(corrected.manifest.studio.driftCorrected == true)
     // The sample walk has no drift, so the corrected map is the same map.
-    #expect(corrected.raster == (try GroundScan.read(first).raster))
+    #expect(corrected.raster == original.raster)
 
-    let base = try #require(store.scans.first { $0.url == first })
+    // The temporary directory may appear as /var on save and /private/var
+    // in a listing. Check both standardized file paths and recording identity.
+    let base = try #require(store.scans.first { $0.url.standardizedFileURL.path == first.standardizedFileURL.path })
+    #expect(base.captureId.uuidString == original.manifest.captureId)
     let partners = store.stitchPartners(for: base)
-    #expect(partners.map(\.url) == [second])
+    #expect(partners.map(\.url.standardizedFileURL.path) == [second.standardizedFileURL.path])
+    #expect(partners.map(\.captureId.uuidString) == [corrected.manifest.captureId])
     let stitched = try GroundScan.read(try await store.stitch(base, with: try #require(partners.first)))
     #expect(stitched.manifest.studio.walks == 2 && stitched.manifest.notes?.hasPrefix("Stitched from ") == true)
     #expect(stitched.manifest.captureId != corrected.manifest.captureId && store.scans.count == 3)

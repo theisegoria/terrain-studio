@@ -33,6 +33,7 @@ actor ScanWorker {
     private var grid: ScanGrid
     private var log: FileHandle?
     private var logSize: (width: Int, height: Int)?
+    private var finished = false
     private var frames = 0
     private var firstTimestamp: Double?
     private var lastTimestamp = 0.0
@@ -53,7 +54,8 @@ actor ScanWorker {
     }
 
     /// Add a frame to the grid and the log. Returns frames and points so far.
-    func add(_ frame: DepthFrame, rgb: [UInt8]?) -> (frames: Int, points: Int) {
+    func add(_ frame: DepthFrame, rgb: [UInt8]?) -> (frames: Int, points: Int)? {
+        guard !finished else { return nil }
         if let rgb { grid.add(frame, rgb: rgb) } else { grid.add(frame) }
         frames += 1
         firstTimestamp = firstTimestamp ?? frame.timestamp
@@ -78,6 +80,7 @@ actor ScanWorker {
     }
 
     func vote(_ votes: [MeshVote]) {
+        guard !finished else { return }
         for vote in votes { grid.vote(vote.point, isGround: vote.isGround) }
     }
 
@@ -89,10 +92,13 @@ actor ScanWorker {
     }
 
     func finish() throws -> Outcome {
+        // An early Finish can fail before a cell has enough depth hits.
+        // Keep the same grid and log open for the rest of that walk.
+        let raster = try grid.raster()
+        finished = true
         try? log?.synchronize()
         try? log?.close()
         log = nil
-        let raster = try grid.raster()
         return Outcome(raster: raster, slopeFill: raster.followingFieldSlopes(),
                        pointCount: grid.pointCount, orthophoto: grid.orthophoto(),
                        durationS: lastTimestamp - (firstTimestamp ?? lastTimestamp), frames: frames)
@@ -188,8 +194,10 @@ final class ScanController {
             lastDepthImage = now
             depthImage = MapImage.depth(frame)
         }
-        guard phase == .scanning, let worker, let placement else { return }
-        let progress = await worker.add(frame, rgb: rgb)
+        // A frame can arrive while Finish is waiting for the worker. The
+        // worker accepts it after a failed attempt and ignores it after success.
+        guard phase == .scanning || phase == .finishing, let worker, let placement,
+              let progress = await worker.add(frame, rgb: rgb) else { return }
         frames = progress.frames
         points = progress.points
         path.add(frame.position)
@@ -258,9 +266,10 @@ final class ScanController {
     func finish() async {
         guard phase == .scanning, let worker else { return }
         phase = .finishing
-        source.stop()
         do {
             outcome = try await worker.finish()
+            source.stop()
+            problem = nil
             refreshReview()
             phase = .review
         } catch {
