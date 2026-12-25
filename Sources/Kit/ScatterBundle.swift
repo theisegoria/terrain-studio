@@ -231,7 +231,10 @@ enum ScatterBundle {
 
     static func command(_ args: [String]) throws -> String {
         guard args.count >= 4, args.count.isMultiple(of:2) else { throw StudioError(verbatim:Engine.help) }
-        var project = try Project.read(Data(contentsOf:URL(fileURLWithPath:args[1])))
+        let source = URL(fileURLWithPath:args[1])
+        var history = try HistoryTimeline(data:Data(contentsOf:source),tool:Studio.cli)
+        let original = try Project.read(history.current)
+        var project = original
         var options = [String:String]()
         for i in stride(from:2,to:args.count,by:2) {
             guard options.updateValue(args[i+1],forKey:args[i]) == nil else { throw StudioError(verbatim:Engine.help) }
@@ -270,7 +273,14 @@ enum ScatterBundle {
         guard layers.contains(where:\.enabled) else { throw StudioError("Enable at least one scatter layer.") }
         project.scatterLayers = layers
         if destination.pathExtension == Studio.projectExtension {
-            try project.encoded().write(to:destination,options:.withoutOverwriting)
+            guard !history.enrolled || source.deletingLastPathComponent().resolvingSymlinksInPath() ==
+                    destination.deletingLastPathComponent().resolvingSymlinksInPath() else {
+                throw StudioError(verbatim:"Save the copy beside the original so history links stay valid.")
+            }
+            if project != original {
+                try history.record(project.encoded(),op:"Edit scatter layers",params:["layers":String(layers.count)])
+            }
+            try history.encoded().write(to:destination,options:.withoutOverwriting)
             return "Saved \(layers.count) scatter layers in \(destination.lastPathComponent)."
         }
         try Engine.export(project,to:destination)

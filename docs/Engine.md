@@ -240,6 +240,8 @@ When replacing an export, Terrain Studio reads the previous manifest to identify
 
 ### Placement
 
+Use a new file for `demo` and for project copies from `scatter`. If history is enabled, save the copy beside the source so linked assets stay valid. A change records **Edit scatter layers** under the project's history budget. Reapplying identical settings preserves redo.
+
 Each 1 m² ground cell proposes its minimum-X, minimum-Z sample. Eligibility applies the authored height range, slope from finite differences, wetness, upstream area in cells, sediment thickness, protection, depth and river filters. Without transient water the filled level minus height supplies lake depth. With it, the authored tick result supplies depth. Setback measures distance to D8 river segments. At integer sample positions the closest point is an endpoint or the midpoint of a diagonal.
 
 Each 64 m tile has a coordinate-derived seed per layer. The integral of eligible density determines its stochastically rounded target. A weighted random order favours denser samples and, with clustering enabled, selected 8 m patches. The sampler accepts candidates until it reaches the target or exhausts the tile. Classes use relative weights. Each footprint reserves its nominal radius multiplied by the larger of one and the stored uniform scale. Neighbours closer than the sum of those radii conflict, including across layers. Earlier layers have first choice inside a tile.
