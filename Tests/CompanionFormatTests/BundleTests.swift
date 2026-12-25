@@ -58,6 +58,54 @@ private func message(_ body: () throws -> Void) -> String {
     }
 }
 
+@Test func fieldScanRejectsConflictingHeightMapsEvenWithValidHashes() throws {
+    let folder = try ScanFixture.temporary()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (url, _, _) = try fieldBundle(in: folder)
+    var bytes = try Data(contentsOf: url.appendingPathComponent("height.u16"))
+    bytes[1] ^= 1
+    try CaptureBundle.update(url, payload: .init(path: "height.u16", role: GroundScan.Role.height, data: bytes))
+    // The Mac imports these centimetres, while the phone and Compare use height.f32.
+    let checked: GroundScan.Manifest = try CaptureBundle.open(url, format: GroundScan.format,
+                                                              maximumVersion: GroundScan.formatVersion)
+    #expect(checked.file(role: GroundScan.Role.height)?.sha256 == CaptureBundle.sha256(bytes))
+    #expect(throws: CaptureError.self) { _ = try GroundScan.read(url) }
+}
+
+@Test(arguments: ["baseM", "measuredCells", "filledCells"])
+func scanRejectsMetadataThatDisagreesWithItsRasters(key: String) throws {
+    let folder = try ScanFixture.temporary()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (url, _, manifest) = try fieldBundle(in: folder)
+    var changed = manifest
+    switch key {
+    case "baseM": changed.studio.baseM += 1
+    case "measuredCells": changed.studio.measuredCells -= 1
+    default: changed.studio.filledCells -= 1
+    }
+    try JSONEncoder().encode(changed).write(to: url.appendingPathComponent("manifest.json"))
+    #expect(throws: CaptureError.self) { _ = try GroundScan.read(url) }
+}
+
+@Test func scanRejectsCoverageReplacedBetweenVerificationAndDecode() throws {
+    let folder = try ScanFixture.temporary()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (url, _, _) = try fieldBundle(in: folder)
+    let file = url.appendingPathComponent("coverage.u8")
+    var bytes = try Data(contentsOf: file)
+    let i = try #require(bytes.firstIndex { $0 >= 2 })
+    bytes[i] ^= 1 // Change confidence without changing the measured or filled totals.
+    var replaced = false
+    #expect(throws: CaptureError.self) {
+        _ = try GroundScan.read(url) { done, total in
+            guard done == total, !replaced else { return }
+            try bytes.write(to: file, options: .atomic)
+            replaced = true
+        }
+    }
+    #expect(replaced)
+}
+
 @Test func damagedOrForeignBundlesAreRejectedWhole() throws {
     let folder = try ScanFixture.temporary()
     defer { try? FileManager.default.removeItem(at: folder) }

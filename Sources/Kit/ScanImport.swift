@@ -29,7 +29,7 @@ extension Engine {
         let bundle = bundle.absoluteURL.standardizedFileURL, project = project.absoluteURL.standardizedFileURL
         guard project.pathExtension.lowercased() == Studio.projectExtension else { throw StudioError(verbatim:scanHelp) }
         let capture: GroundScan.Capture
-        do { capture = try GroundScan.read(bundle) { try progress(0.7 * Double($0) / Double(max(1, $1))) } }
+        do { capture = try GroundScan.read(bundle) { try progress(0.7 * (Double($0) / Double(max(1, $1)))) } }
         catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         guard capture.manifest.studio.mode == .field, let heights = capture.heightCM else {
             throw StudioError("A patch scan is a reference, not terrain. Use compare-scan to read it against a project.")
@@ -38,33 +38,68 @@ extension Engine {
         guard !fm.fileExists(atPath: project.path) else {
             throw StudioError("Choose a new project path. Existing files are preserved.")
         }
+        let manifestHash = try CaptureBundle.sha256(of: bundle.appendingPathComponent(CaptureBundle.manifestName)).digest
         let folder = project.deletingLastPathComponent().appendingPathComponent(captureFolder, isDirectory: true)
         let hadFolder = fm.fileExists(atPath: folder.path)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw StudioError("Choose a project folder where captures is a local directory.")
+        }
         var finished = false
         // rmdir only takes a folder away while it is empty.
         defer { if !finished && !hadFolder { rmdir(folder.path) } }
         let copy = folder.appendingPathComponent(bundle.lastPathComponent, isDirectory: true)
+        guard !fm.fileExists(atPath: copy.path) else {
+            throw StudioError("\(copy.lastPathComponent) already exists. Existing captures are kept.")
+        }
+        let staging = folder.appendingPathComponent(".scan-" + UUID().uuidString, isDirectory: true)
         do {
-            try CaptureBundle.copy(bundle, files: capture.manifest.files.map(\.path), to: copy) {
-                try progress(0.7 + 0.25 * Double($0) / Double(max(1, $1)))
+            try CaptureBundle.copy(bundle, files: capture.manifest.files.map(\.path), to: staging) {
+                try progress(0.7 + 0.1 * Double($0) / Double(max(1, $1)))
             }
-        } catch let error as CaptureError { throw StudioError(verbatim:error.message) }
-        do {
+            var owned = stat()
+            guard lstat(staging.path, &owned) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            var cleanup = staging
+            defer {
+                var item = stat()
+                if !finished, lstat(cleanup.path, &item) == 0,
+                   item.st_dev == owned.st_dev, item.st_ino == owned.st_ino {
+                    try? fm.removeItem(at: cleanup)
+                }
+            }
+            // The source can change between checking it and copying it. Check every
+            // staged payload and require the revision used to build the terrain.
+            let copied: GroundScan.Manifest = try CaptureBundle.open(staging, format: GroundScan.format,
+                                                                    maximumVersion: GroundScan.formatVersion) {
+                try progress(0.8 + 0.15 * Double($0) / Double(max(1, $1)))
+            }
+            guard copied == capture.manifest else {
+                throw StudioError("The scan changed during import. Import the scan again.")
+            }
             var next = try importing(heights, named: "height.u16", into: Project())
             next.name = bundle.deletingPathExtension().lastPathComponent
             var history = try HistoryTimeline(data: next.encoded(), tool: Studio.cli)
             history.enable()
-            try history.link(HistoryReference.make(file: copy, relativeTo: project, kind: scanReferenceKind,
-                                                   role: scanReferenceRole))
-            let encoded = try history.encoded()
             try progress(0.98)
-            try encoded.write(to: project, options: .withoutOverwriting)
+            // Keep cancellation before publication. A concurrently arriving capture wins.
+            guard renamex_np(staging.path, copy.path, UInt32(RENAME_EXCL)) == 0 else {
+                if errno == EEXIST {
+                    throw StudioError("\(copy.lastPathComponent) already exists. Existing captures are kept.")
+                }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            cleanup = copy
+            let reference = try HistoryReference.make(file: copy, relativeTo: project, kind: scanReferenceKind,
+                                                       role: scanReferenceRole)
+            guard reference.sha256 == manifestHash else {
+                throw StudioError("The scan changed during import. Import the scan again.")
+            }
+            try history.link(reference)
+            try history.encoded().write(to: project, options: .withoutOverwriting)
             finished = true
-        } catch {
-            try? fm.removeItem(at: copy)
-            throw error
-        }
+        } catch let error as CaptureError { throw StudioError(verbatim:error.message) }
         let studio = capture.manifest.studio
         var lines = ["Imported \(studio.side)² scan heights at one metre spacing from \(bundle.lastPathComponent)."]
         lines.append(String(format: "Lowest cell %.3f m in the scan frame. Measured %d cells, filled %d.",

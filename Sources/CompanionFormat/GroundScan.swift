@@ -217,12 +217,21 @@ public enum GroundScan {
             throw CaptureError("The ground scan has an invalid grid description.")
         }
         let cells = studio.side * studio.side
+        // Files or Studio Link can replace a payload after the streamed verification.
+        // Check the actual bytes we decode before indexing into a raster.
+        func payload(_ file: Manifest.File) throws -> Data {
+            let bytes = try Data(contentsOf: url.appendingPathComponent(file.path))
+            guard bytes.count == file.bytes, CaptureBundle.sha256(bytes) == file.sha256 else {
+                throw CaptureError("\(file.path) changed while the scan was opening. Open the scan again.")
+            }
+            return bytes
+        }
         func data(_ role: String, bytes: Int) throws -> Data? {
             guard let file = manifest.file(role: role) else { return nil }
             guard file.bytes == bytes else {
                 throw CaptureError("\(file.path) does not hold \(studio.side) by \(studio.side) samples.")
             }
-            return try Data(contentsOf: url.appendingPathComponent(file.path))
+            return try payload(file)
         }
         guard let heightBytes = try data(Role.heightFloat, bytes: cells * 4),
               let coverage = try data(Role.coverage, bytes: cells) else {
@@ -233,6 +242,12 @@ public enum GroundScan {
             throw CaptureError("The ground scan has heights or coverage classes outside their range.")
         }
         let raster = ScanRaster(side: studio.side, cellM: studio.cellM, height: height, coverage: [UInt8](coverage))
+        guard studio.measuredCells == raster.measuredCells, studio.filledCells == raster.filledCells else {
+            throw CaptureError("The measured and filled cell counts do not match coverage.u8.")
+        }
+        guard Float(studio.baseM) == height.min() else {
+            throw CaptureError("The scan base does not match the lowest cell in height.f32.")
+        }
         try checkSlopeCount(studio.slopeFilledCells, mode: studio.mode, raster: raster)
         var capture = Capture(manifest: manifest, raster: raster)
         if studio.mode == .field {
@@ -240,18 +255,20 @@ public enum GroundScan {
                   let exact = try data(Role.height, bytes: cells * 2) else {
                 throw CaptureError("A field scan needs a height.u16 of 65, 129 or 257 samples per side.")
             }
+            guard try centimetres(raster).data == exact else {
+                throw CaptureError("height.u16 does not match the centimetres derived from height.f32.")
+            }
             capture.heightCM = exact
         }
         if let windows = studio.roughnessWindowsM, let file = manifest.file(role: Role.roughness) {
             guard file.bytes == cells * 4 * windows.count else {
                 throw CaptureError("roughness.f32 does not hold one raster per window.")
             }
-            let all = floats(try Data(contentsOf: url.appendingPathComponent(file.path)))
+            let all = floats(try payload(file))
             capture.roughness = windows.indices.map { Array(all[($0 * cells)..<(($0 + 1) * cells)]) }
         }
         if let file = manifest.file(role: Role.puddles) {
-            let outlines = try JSONDecoder().decode(PuddleOutlines.self,
-                                                    from: Data(contentsOf: url.appendingPathComponent(file.path)))
+            let outlines = try JSONDecoder().decode(PuddleOutlines.self, from: payload(file))
             try outlines.validate(side: studio.side)
             capture.puddles = outlines
         }

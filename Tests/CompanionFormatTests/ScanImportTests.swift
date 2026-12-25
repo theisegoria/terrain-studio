@@ -85,6 +85,87 @@ private func centimetres(_ data: Data) -> [UInt16] {
     #expect(throws: StudioError.self) { try Engine.run(["import-scan", url.path]) }
 }
 
+@Test(arguments: [false, true])
+func importRejectsSourceChangesWhileCopying(changeManifest: Bool) throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let (url, capture) = try bundle(.field, in: folder)
+    let work = folder.appendingPathComponent("Work", isDirectory: true)
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    let project = work.appendingPathComponent("Paddock.terrainproject")
+    let copies = work.appendingPathComponent("captures")
+    var changed = false
+    #expect(throws: StudioError.self) {
+        _ = try Engine.importScan(url, to: project) { _ in
+            guard !changed, fm.fileExists(atPath: copies.path) else { return }
+            changed = true
+            if changeManifest {
+                var revision = capture.manifest
+                revision.notes = "A different revision"
+                try JSONEncoder().encode(revision).write(to: url.appendingPathComponent("manifest.json"), options: .atomic)
+            } else {
+                var bytes = try #require(capture.heightCM)
+                bytes[0] ^= 1
+                try bytes.write(to: url.appendingPathComponent("height.u16"), options: .atomic)
+            }
+        }
+    }
+    #expect(changed)
+    #expect(try fm.contentsOfDirectory(atPath: work.path).isEmpty)
+    #expect(fm.fileExists(atPath: url.path))
+}
+
+@Test func cancelledImportKeepsACompetingCaptureAtTheDestination() throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let (url, _) = try bundle(.field, in: folder)
+    let project = folder.appendingPathComponent("Out.terrainproject")
+    let target = folder.appendingPathComponent("captures/Paddock.groundscan")
+    let other = Data("Another writer's capture".utf8)
+    #expect(throws: CancellationError.self) {
+        _ = try Engine.importScan(url, to: project) { fraction in
+            guard fraction >= 0.98 else { return }
+            if fm.fileExists(atPath: target.path) {
+                try fm.moveItem(at: target, to: folder.appendingPathComponent("Moved.groundscan"))
+            }
+            try other.write(to: target, options: .withoutOverwriting)
+            throw CancellationError()
+        }
+    }
+    #expect(!fm.fileExists(atPath: project.path))
+    #expect((try? Data(contentsOf: target)) == other)
+    #expect(try fm.contentsOfDirectory(atPath: target.deletingLastPathComponent().path) == [target.lastPathComponent])
+}
+
+@Test(arguments: [false, true])
+func importDoesNotReplaceALateDestination(projectAppears: Bool) throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let (url, _) = try bundle(.field, in: folder)
+    let project = folder.appendingPathComponent("Out.terrainproject")
+    let copies = folder.appendingPathComponent("captures")
+    let target = copies.appendingPathComponent("Paddock.groundscan")
+    let contested = projectAppears ? project : target
+    let other = Data("Keep this file".utf8)
+    #expect(throws: (any Error).self) {
+        _ = try Engine.importScan(url, to: project) { fraction in
+            guard fraction >= 0.98 else { return }
+            #expect(!fm.fileExists(atPath: target.path))
+            try other.write(to: contested, options: .withoutOverwriting)
+        }
+    }
+    #expect(try Data(contentsOf: contested) == other)
+    if projectAppears {
+        #expect(!fm.fileExists(atPath: copies.path))
+    } else {
+        #expect(!fm.fileExists(atPath: project.path))
+        #expect(try fm.contentsOfDirectory(atPath: copies.path) == [target.lastPathComponent])
+    }
+}
+
 @Test func largeCaptureReportsProgressAndStopsWithoutLeavingAnything() throws {
     let folder = try ScanFixture.temporary()
     let fm = FileManager.default
