@@ -33,6 +33,113 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
 }
 
 @Suite struct TerrainPreviewTests {
+    @Test func fractionalAnchorsPreserveUnmarkedLayersAndMixedProjectReplay() throws {
+        let n = 65
+        let heights = (0..<(n * n)).map { UInt16(1000 + 100 * ($0 % n)) }
+        var project = try Engine.importing(TerrainWriter.binary(heights), named: "plane.u16", into: Project())
+        func stroke(_ kind: BrushKind, row: Double) -> BrushLayer {
+            BrushLayer(kind: kind, path: [SIMD2(10.25, row) / 64, SIMD2(20.25, row) / 64], radius: 0.05, strength: 1)
+        }
+        project.brushes = [stroke(.ramp, row: 8), stroke(.flatten, row: 24)]
+        var cache = TerrainPreviewCache()
+        let current = try cache.prepare(project, size: n).0
+        #expect(current.height[8 * n + 14] == 2400 && current.height[24 * n + 14] == 2025)
+
+        // Strip just the new JSON field. Same UUIDs and paths must invalidate
+        // the brush journal when crossing between sampling conventions.
+        var object = try #require(try JSONSerialization.jsonObject(with: project.encoded()) as? [String: Any])
+        var layers = try #require(object["brushes"] as? [[String: Any]])
+        for i in layers.indices {
+            #expect(layers[i]["anchorSampling"] as? String == "surface")
+            layers[i].removeValue(forKey: "anchorSampling")
+        }
+        object["brushes"] = layers
+        let old = try Project.read(JSONSerialization.data(withJSONObject: object))
+        let historical = try cache.prepare(old, size: n).0
+        #expect(cache.reused.strokes == 0 && cache.reused.restored == 2)
+        #expect(historical.height[8 * n + 14] == 2375 && historical.height[24 * n + 14] == 2000)
+        let saved = String(decoding: try old.encoded(), as: UTF8.self)
+        #expect(!saved.contains("anchorSampling"))
+
+        var mixed = old
+        mixed.brushes?.append(stroke(.ramp, row: 40))
+        mixed.brushes?.append(stroke(.flatten, row: 56))
+        let reopened = try Project.read(mixed.encoded())
+        let markers = try #require(reopened.brushes).map(\.anchorSampling)
+        #expect(markers == [nil, nil, .surface, .surface])
+        let replay = try cache.prepare(reopened, size: n).0
+        #expect(cache.reused.strokes == 2)
+        #expect(replay.height[8 * n + 14] == 2375 && replay.height[24 * n + 14] == 2000)
+        #expect(replay.height[40 * n + 14] == 2400 && replay.height[56 * n + 14] == 2025)
+        #expect(try Landscape(reopened, size: n).height == replay.height)
+    }
+
+    @Test func fractionalRampKeepsAnExistingStraightGradeInBothDirections() throws {
+        let n = 65, span = Double(n - 1)
+        let heights = (0..<(n * n)).map { UInt16(1000 + 100 * ($0 % n)) }
+        let a = SIMD2(10.25, 32.0) / span, b = SIMD2(20.25, 32.0) / span
+        for path in [[a, b], [b, a]] {
+            var surface = TerrainSurface(n: n, relief: 74, height: heights, protected: Array(repeating: false, count: heights.count))
+            try surface.apply(BrushLayer(kind: .ramp, path: path, radius: 0.05, strength: 1))
+            // The source rises one metre per cell. Rounding both endpoints
+            // down to the nearest sample used to cut a 25 cm trench here.
+            let row = (32 * n + 11)...(32 * n + 20)
+            #expect(surface.height[row] == heights[row])
+        }
+    }
+
+    @Test func fractionalFlattenSamplesBothTrianglesAndOuterEdges() throws {
+        let n = 65, last = n * n - 1
+        var heights = [UInt16](repeating: 0, count: n * n)
+        heights[last - n - 1] = 200
+        heights[last - n] = 600
+        heights[last - 1] = 1000
+        heights[last] = 2200
+        // This quad is deliberately non-planar. A bilinear average would
+        // give 1000 cm on the central diagonal instead of 800 cm.
+        let cases: [(Double, Double, UInt16)] = [
+            (0.25, 0.25, 500), (0.75, 0.75, 1500), (0.5, 0.5, 800),
+            (1, 0.25, 1000), (0.25, 1, 1300), (1, 1, 2200)
+        ]
+        for (u, v, expected) in cases {
+            var surface = TerrainSurface(n: n, relief: 22, height: heights, protected: Array(repeating: false, count: heights.count))
+            let start = SIMD2(63 + u, 63 + v) / 64
+            let end = SIMD2(60.0, 60.0) / 64
+            try surface.apply(BrushLayer(kind: .flatten, path: [start, end], radius: 0.05, strength: 1))
+            #expect(surface.height[60 * n + 60] == expected)
+        }
+    }
+
+    @Test func fractionalFlattenUsesEarlierStrokesAndSurvivesUndoAndExport() throws {
+        let n = 65, row = 32 * n
+        let heights = (0..<(n * n)).map { UInt16(1000 + 100 * ($0 % n)) }
+        var project = try Engine.importing(TerrainWriter.binary(heights), named: "plane.u16", into: Project())
+        func point(_ x: Double) -> SIMD2<Double> { SIMD2(x, 32) / 64 }
+        let raise = BrushLayer(kind: .raise, path: [point(10)], radius: 0.01, strength: 0.4)
+        let protect = BrushLayer(kind: .protect, path: [point(13)], radius: 0.01, strength: 1)
+        let flatten = BrushLayer(kind: .flatten, path: [point(10.25), point(22)], radius: 0.05, strength: 1)
+        var cache = TerrainPreviewCache()
+        project.brushes = [raise, protect, flatten]
+        let edited = try cache.prepare(project, size: n).0
+        // After Raise the endpoint lies a quarter of the way from 2740 to 2100 cm.
+        #expect(edited.height[row + 12] == 2580)
+        #expect(edited.height[row + 13] == 2300 && edited.protected[row + 13])
+        #expect(edited.height[row + 22] == 2580)
+        project.brushes?.removeLast()
+        let undone = try cache.prepare(project, size: n).0
+        #expect(cache.reused.restored == 1)
+        #expect(undone.height[row + 10] == 2740 && undone.height[row + 12] == heights[row + 12])
+        project.brushes?.append(flatten)
+        let reopened = try Project.read(project.encoded())
+        let redone = try cache.prepare(reopened, size: n).0
+        #expect(redone.height == edited.height)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Engine.export(reopened, to: folder)
+        let exported = try Data(contentsOf: folder.appendingPathComponent("height.u16"))
+        #expect(exported == TerrainWriter.binary(edited.height))
+    }
+
     @Test func brushRowsMatchExhaustiveDistances() throws {
         let n = 129, span = Double(n - 1)
         let paths: [[SIMD2<Double>]] = [

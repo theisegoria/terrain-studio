@@ -105,7 +105,11 @@ In **3D**, hold Option before pressing the mouse button to orbit. Each drag keep
 
 Picking follows the visible triangles of the current preview, including the water surface. A stroke on water edits the land beneath the selected point. Flow lines and scatter markers do not intercept the brush. The footprint follows map coordinates, so a brush near a ridge can reach over its crest. The trail shows the input area before protection, erosion and drainage. Cave interiors use the separate volume tools.
 
-Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Flatten uses the start elevation. Ramp interpolates between the elevations at each end. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the checkbox, arrows and trash buttons to toggle, reorder or remove layers.
+Raise and Lower change elevation by up to one quarter of the relief multiplied by strength. Smooth blends a 3 × 3 neighbourhood. Protect locks cells against later strokes and erosion. Protected areas appear gold on the map. Use the checkbox, arrows and trash buttons to toggle, reorder or remove layers.
+
+Flatten uses the ground elevation at the start of the stroke. Ramp grades between the two endpoints. New strokes read the current layer's input heights at the exact coordinates, using the same triangle diagonal as the mesh. For example, a ramp along a straight slope keeps its centreline grade even when both ends fall between samples.
+
+The editor writes `"anchorSampling": "surface"` on new Flatten and Ramp layers. Include this field when writing these layers in project JSON for the CLI. Layers without it keep the original nearest-vertex heights, including after saving and reopening a project that mixes old and new strokes. Earlier versions ignore the field, so use the current app or CLI to replay new strokes accurately.
 
 Strokes are stored as normalized points in the document, so changing the export grid replays the same path. Each layer stores up to 256 points. There are at most 256 layers. The map first evaluates base heights and an optional protected plateau, then the ordered brush layers, erosion and drainage. The solver preview uses a 65 × 65 grid. The U-Net view uses up to 257 × 257 samples. Exports run the full configured resolution of 2 raised to the grid exponent, plus one sample on each axis. Exponents 6–11 span 65–2049 samples.
 

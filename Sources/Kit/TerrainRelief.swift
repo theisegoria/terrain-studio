@@ -28,14 +28,9 @@ public struct TerrainRelief: Sendable {
     public func reading(at point: SIMD2<Double>) -> Reading? {
         guard (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
         let p = point * Double(side-1)
-        let x = min(Int(p.x),side-2), z = min(Int(p.y),side-2)
-        let u = p.x-Double(x), v = p.y-Double(z)
-        let i = z*side+x
         let unit = Double(millimetresPerDepthUnit)
-        let diagonal = u+v
-        let second = diagonal > 1
-        let a = material[second ? i+side+1 : i], b = material[i+1], c = material[i+side]
-        let weights = second ? SIMD3(diagonal-1,1-v,1-u) : SIMD3(1-diagonal,u,v)
+        let (indices, weights) = TerrainSurface.triangle(at: p, side: side)
+        let a = material[indices.x], b = material[indices.y], c = material[indices.z]
         let ground = SIMD3(Double(a.x),Double(b.x),Double(c.x)) * 10
         let depth = SIMD3(Double(a.z),Double(b.z),Double(c.z)) * unit
         var wet = 0.0, level = 0.0

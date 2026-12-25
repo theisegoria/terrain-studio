@@ -13,12 +13,16 @@ public enum BrushKind: String, Codable, Sendable, CaseIterable {
 /// Positions and radius are fractions of the square map, so editing survives
 /// a change of export resolution. A layer stores a complete mouse stroke.
 public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
+    public enum AnchorSampling: String, Codable, Sendable { case surface }
+
     public let id: UUID
     public var kind: BrushKind
     public var path: [SIMD2<Double>]
     public var radius: Double
     public var strength: Double
     public var enabled: Bool
+    /// Missing in earlier projects. Those strokes keep their nearest-vertex anchors.
+    public let anchorSampling: AnchorSampling?
 
     public init(kind: BrushKind, path: [SIMD2<Double>], radius: Double, strength: Double) {
         id = UUID()
@@ -27,6 +31,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
         self.radius = radius
         self.strength = strength
         self.enabled = true
+        anchorSampling = kind == .flatten || kind == .ramp ? .surface : nil
     }
 
     static func validate(_ layers: [BrushLayer]) throws {
@@ -126,8 +131,18 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
         let span = Double(n - 1)
         let r = radius * span
         let start = first * span, end = last * span
-        func index(_ point: SIMD2<Double>) -> Int { Int(point.y.rounded()) * n + Int(point.x.rounded()) }
-        let from = Double(h[index(start)]), to = Double(h[index(end)])
+        // Grade from the pre-stroke ground at each pointer location. Snapping
+        // only the sampled height would shift a ramp on an already planar slope.
+        func elevation(_ point: SIMD2<Double>) -> Double {
+            guard anchorSampling == .surface else {
+                return Double(h[Int(point.y.rounded()) * n + Int(point.x.rounded())])
+            }
+            let (indices, weights) = TerrainSurface.triangle(at: point, side: n)
+            let cm = SIMD3(Double(h[indices.x]), Double(h[indices.y]), Double(h[indices.z]))
+            return simd_dot(cm, weights)
+        }
+        let from = kind == .flatten || kind == .ramp ? elevation(start) : 0
+        let to = kind == .ramp ? elevation(end) : 0
         func offset(_ x: Int, _ z: Int) -> Int {
             let row = bounds.row(z)
             return row.offset + x - row.x.lowerBound

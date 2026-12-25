@@ -215,6 +215,18 @@ struct TerrainSurface: Sendable {
     var height: [UInt16]
     var protected: [Bool]
 
+    /// Grid coordinates, including the last row and column. Match the b–c
+    /// diagonal used for picking, the visible mesh and the glTF export.
+    static func triangle(at p: SIMD2<Double>, side: Int) -> (indices: SIMD3<Int>, weights: SIMD3<Double>) {
+        let x = min(Int(p.x), side - 2), z = min(Int(p.y), side - 2)
+        let u = p.x - Double(x), v = p.y - Double(z)
+        let i = z * side + x
+        if u + v > 1 {
+            return (SIMD3(i + side + 1, i + 1, i + side), SIMD3(u + v - 1, 1 - v, 1 - u))
+        }
+        return (SIMD3(i, i + 1, i + side), SIMD3(1 - (u + v), u, v))
+    }
+
     mutating func apply(_ brush: BrushLayer, bounds: BrushLayer.Bounds? = nil) throws {
         try brush.apply(to: &height, mask: &protected, size: n, relief: relief, bounds: bounds ?? brush.bounds(size: n))
     }
