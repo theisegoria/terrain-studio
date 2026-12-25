@@ -81,6 +81,93 @@ private func recording(_ walk: ScanFixture.Walk, name: String) -> ScanRecording 
     #expect(try ScanRebuild.grid(unmarked, log: log, correctDrift: true).raster() == raw)
 }
 
+@Test func flatWalksStayOnTheSharedMarkerWhenOnlyElevationDiffers() throws {
+    let n = 65, cells = n * n
+    let base = ScanRaster(side: n, cellM: 1, height: Array(repeating: 0, count: cells),
+                          coverage: Array(repeating: 3, count: cells))
+    var walk = base
+    walk.height = Array(repeating: 0.25, count: cells)
+    let offset = try #require(ScanStitch.offset(of: walk, onto: base))
+    #expect(offset.eastM == 0 && offset.southM == 0)
+    #expect(offset.upM == -0.25 && offset.rmsM == 0)
+    #expect(offset.cells == cells)
+}
+
+@Test func floatNoiseOnAFlatStripDoesNotDisplaceTheBank() throws {
+    let n = 65
+    var base = ScanRaster(side: n, cellM: 1, height: Array(repeating: .nan, count: n * n),
+                          coverage: Array(repeating: 0, count: n * n))
+    var walk = base
+    for row in 0..<n {
+        for x in 30...34 {
+            let i = row * n + x
+            walk.coverage[i] = 3
+            walk.height[i] = x == 30 ? 0.75 : 0.25
+            if x >= 32 {
+                base.coverage[i] = 3
+                base.height[i] = x == 32 ? 0 : Float.ulpOfOne
+            }
+        }
+    }
+    // A shift west can achieve exactly zero RMS by discarding two columns.
+    let aligned = try #require(ScanStitch.offset(of: walk, onto: base))
+    #expect(aligned.eastM == 0 && aligned.southM == 0 && aligned.cells == 195)
+    #expect(aligned.rmsM > 5e-8 && aligned.rmsM < 6e-8)
+    #expect(abs(aligned.upM + 0.25 - 2 * Double(Float.ulpOfOne) / 3) < 1e-12)
+}
+
+@Test func nearTiesStayWithinToleranceOfTheBestMeasuredFit() throws {
+    let n = 65
+    var base = ScanRaster(side: n, cellM: 1, height: Array(repeating: .nan, count: n * n),
+                          coverage: Array(repeating: 0, count: n * n))
+    var walk = base
+    for row in 0..<n {
+        base.coverage[row * n + 32] = 3
+        base.height[row * n + 32] = 0
+        for x in 32...34 {
+            let i = row * n + x
+            walk.coverage[i] = 3
+            walk.height[i] = Float((34 - x) * row) * 0.000002
+        }
+    }
+    // At -2 m RMS is zero. At -1.75 m it is 9.38 µm. Each subsequent
+    // fine step adds only 1.88 µm, but none remain within 10 µm of zero.
+    let fit = try #require(ScanStitch.offset(of: walk, onto: base))
+    #expect(fit.eastM == -1.75 && fit.southM == 0 && fit.cells == n)
+    #expect(fit.rmsM > 9e-6 && fit.rmsM <= 1e-5)
+}
+
+@Test func narrowWalkOverlapUsesOnlyContributingMeasuredCorners() throws {
+    let n = 65
+    var walk = ScanRaster(side: n, cellM: 1, height: Array(repeating: .nan, count: n * n),
+                          coverage: Array(repeating: 0, count: n * n))
+    // Only the east edge was measured. There is no adjacent column to blend.
+    for row in 0..<n {
+        let i = row * n + n - 1
+        walk.height[i] = Float((17 * row + 11 * row * row) % 37) / 16
+        walk.coverage[i] = 2
+    }
+    let aligned = try #require(ScanStitch.offset(of: walk, onto: walk))
+    #expect(aligned.cells == 65 && aligned.eastM == 0 && aligned.southM == 0 && aligned.upM == 0)
+
+    // Shift by half a row. Both vertical contributors must be real hits.
+    var base = walk
+    base.coverage[n - 1] = 0
+    for row in 1..<n {
+        let i = row * n + n - 1
+        base.height[i] = (walk.height[i] + walk.height[i - n]) / 2 + 0.25
+    }
+    let moved = try #require(ScanStitch.offset(of: walk, onto: base))
+    #expect(moved.cells == 64 && moved.rmsM == 0)
+    #expect(moved.southM == 0.5 && moved.eastM == 0 && moved.upM == 0.25)
+    let fixed = try #require(ScanStitch.offset(of: walk, onto: base, searchCells: 0))
+    #expect(fixed.eastM == 0 && fixed.southM == 0 && fixed.rmsM > 0)
+
+    // A filled height is finite but cannot stand in for a measurement.
+    for row in 0..<6 { walk.coverage[row * n + n - 1] = 1 }
+    #expect(ScanStitch.offset(of: walk, onto: base) == nil)
+}
+
 @Test func overlappingWalksFromSeparateSessionsStitchIntoOneField() throws {
     // Two walks of the same square. Each covers nine pass lines and they share two.
     let west = ScanFixture.field(passes: 0..<9, hole: false)

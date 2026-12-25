@@ -86,36 +86,44 @@ public enum ScanStitch {
         }
     }
 
-    private static func sample(_ raster: ScanRaster, column: Double, row: Double) -> Float? {
+    private static func sample(_ raster: ScanRaster, column: Double, row: Double) -> Double? {
         let n = raster.side
         guard column >= 0, row >= 0, column <= Double(n - 1), row <= Double(n - 1) else { return nil }
-        let c0 = min(n - 2, Int(column)), r0 = min(n - 2, Int(row))
-        let i = r0 * n + c0
+        let c0 = Int(column), r0 = Int(row)
+        let fx = column - Double(c0), fz = row - Double(r0)
+        let a = r0 * n + c0
         let measured = ScanRaster.Coverage.measuredLow.rawValue
-        guard raster.coverage[i] >= measured, raster.coverage[i + 1] >= measured,
-              raster.coverage[i + n] >= measured, raster.coverage[i + n + 1] >= measured else { return nil }
-        let fx = Float(column - Double(c0)), fz = Float(row - Double(r0))
-        let top = raster.height[i] * (1 - fx) + raster.height[i + 1] * fx
-        let bottom = raster.height[i + n] * (1 - fx) + raster.height[i + n + 1] * fx
+        guard raster.coverage[a] >= measured else { return nil }
+        if fx == 0, fz == 0 { return Double(raster.height[a]) }
+        // A zero-weight neighbour can be a hole (NaN) or outside the grid.
+        // A sample on a grid line needs just the two hits on that line.
+        let b = fx == 0 ? a : a + 1
+        let step = fz == 0 ? 0 : n
+        guard raster.coverage[b] >= measured, raster.coverage[a + step] >= measured,
+              raster.coverage[b + step] >= measured else { return nil }
+        let top = Double(raster.height[a]) * (1 - fx) + Double(raster.height[b]) * fx
+        let bottom = Double(raster.height[a + step]) * (1 - fx) + Double(raster.height[b + step]) * fx
         return top * (1 - fz) + bottom * fz
     }
 
-    private static func score(_ walk: ScanRaster, _ base: ScanRaster, east: Double, south: Double)
+    private static func score(_ walk: ScanRaster, _ base: ScanRaster, measured: [Int], east: Double, south: Double)
         -> (up: Double, rms: Double, cells: Int) {
-        var sum = 0.0, squares = 0.0, cells = 0
+        var origin = 0.0, sum = 0.0, squares = 0.0, cells = 0
         let n = base.side
-        for row in 0..<n {
-            for column in 0..<n where base.coverage[row * n + column] >= ScanRaster.Coverage.measuredLow.rawValue {
-                guard let moved = sample(walk, column: Double(column) - east, row: Double(row) - south) else { continue }
-                let difference = Double(base.height[row * n + column] - moved)
-                sum += difference
-                squares += difference * difference
-                cells += 1
-            }
+        for i in measured {
+            guard let moved = sample(walk, column: Double(i % n) - east, row: Double(i / n) - south),
+                  moved.isFinite else { continue }
+            let difference = Double(base.height[i]) - moved
+            // A constant vertical offset should give exactly zero residual.
+            if cells == 0 { origin = difference }
+            let residual = difference - origin
+            sum += residual
+            squares += residual * residual
+            cells += 1
         }
         guard cells > 0 else { return (0, .infinity, 0) }
         let mean = sum / Double(cells)
-        return (mean, max(0, squares / Double(cells) - mean * mean).squareRoot(), cells)
+        return (origin + mean, max(0, squares / Double(cells) - mean * mean).squareRoot(), cells)
     }
 
     /// Find the move that best lines a walk up with the base where both have
@@ -123,25 +131,56 @@ public enum ScanStitch {
     /// Returns nil when fewer than `minimumCells` overlap.
     public static func offset(of walk: ScanRaster, onto base: ScanRaster, searchCells: Double = 3,
                               minimumCells: Int = 60) -> Offset? {
-        guard walk.side == base.side, walk.cellM == base.cellM, walk.side >= 2 else { return nil }
-        var best: (east: Double, south: Double, up: Double, rms: Double, cells: Int)?
+        let n = base.side
+        guard (2...2049).contains(n), walk.side == n, walk.cellM == base.cellM, base.cellM.isFinite, base.cellM > 0,
+              walk.height.count == n * n, walk.coverage.count == n * n,
+              base.height.count == n * n, base.coverage.count == n * n,
+              searchCells.isFinite, searchCells >= 0, minimumCells > 0 else { return nil }
+        let measured = base.coverage.indices.filter {
+            base.coverage[$0] >= ScanRaster.Coverage.measuredLow.rawValue && base.height[$0].isFinite
+        }
+        guard measured.count >= minimumCells, walk.measuredCells >= minimumCells else { return nil }
+        // One hundredth of a millimetre is below the recorded depth step.
+        // Float rounding on level ground must not move the shared marker.
+        let toleranceM = 0.00001
+        typealias Candidate = (east: Double, south: Double, up: Double, rms: Double, cells: Int)
+        var candidates = [Candidate]()
+        var minimumRMS = Double.infinity
+        func nearestFit() -> Candidate? {
+            // Use the lowest observed RMS, never the last preferred candidate.
+            // Otherwise a chain of near ties can accumulate a large error.
+            candidates.lazy.filter { $0.rms <= minimumRMS + toleranceM }.min { lhs, rhs in
+                let a = lhs.east * lhs.east + lhs.south * lhs.south
+                let b = rhs.east * rhs.east + rhs.south * rhs.south
+                return a == b ? lhs.rms < rhs.rms : a < b
+            }
+        }
+        let marker = score(walk, base, measured: measured, east: 0, south: 0)
+        if marker.cells >= minimumCells {
+            if marker.rms <= toleranceM {
+                return Offset(eastM: 0, southM: 0, upM: marker.up, rmsM: marker.rms, cells: marker.cells)
+            }
+            minimumRMS = marker.rms
+            candidates.append((0, 0, marker.up, marker.rms, marker.cells))
+        }
+        let limit = min(searchCells, Double(n - 1))
         func search(centreEast: Double, centreSouth: Double, reach: Double, step: Double) {
             let steps = Int((reach / step).rounded())
             for j in -steps...steps {
                 for i in -steps...steps {
                     let east = centreEast + Double(i) * step, south = centreSouth + Double(j) * step
-                    let result = score(walk, base, east: east, south: south)
-                    guard result.cells >= minimumCells else { continue }
-                    if result.rms < (best?.rms ?? .infinity) {
-                        best = (east, south, result.up, result.rms, result.cells)
-                    }
+                    guard (east != 0 || south != 0), abs(east) <= limit, abs(south) <= limit else { continue }
+                    let result = score(walk, base, measured: measured, east: east, south: south)
+                    guard result.cells >= minimumCells, result.rms <= minimumRMS + toleranceM else { continue }
+                    minimumRMS = min(minimumRMS, result.rms)
+                    candidates.append((east, south, result.up, result.rms, result.cells))
                 }
             }
         }
-        search(centreEast: 0, centreSouth: 0, reach: searchCells, step: 0.25)
-        guard let coarse = best else { return nil }
+        search(centreEast: 0, centreSouth: 0, reach: limit, step: 0.25)
+        guard let coarse = nearestFit() else { return nil }
         search(centreEast: coarse.east, centreSouth: coarse.south, reach: 0.25, step: 0.05)
-        guard let found = best else { return nil }
+        guard let found = nearestFit() else { return nil }
         return Offset(eastM: found.east * base.cellM, southM: found.south * base.cellM, upM: found.up,
                       rmsM: found.rms, cells: found.cells)
     }

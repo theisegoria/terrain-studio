@@ -447,6 +447,58 @@ private func replay(_ name: String, into store: ScanStore, correctDrift: Bool = 
     #expect(!result.hasRecording && store.stitchPartners(for: result).isEmpty)
 }
 
+@Test @MainActor func stitchingFlatStripsPreservesTheBankAndBothRecordings() async throws {
+    let store = try temporaryStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+
+    // A downward ray at each cell centre. Three observations qualify as a hit.
+    // The west pass has a 25 cm vertical bias and a 50 cm bank at column 30.
+    @MainActor
+    func strip(_ columns: ClosedRange<Int>, bias: Float) async throws -> StoredScan {
+        let source = PausedWalk(.field(startX: 0, startZ: 64, heading: 0, side: 65))
+        let controller = ScanController(plan: ScanPlan(mode: .field, side: 65, cellM: 1), source: source,
+                                        options: .init(), recordColour: false, recordingsFolder: store.recordingsFolder)
+        let running = Task { await controller.run() }
+        defer { running.cancel() }
+        var frame = DepthFrame(timestamp: 0, width: 1, height: 1, intrinsics: SIMD4(1, 1, 0, 0),
+                               position: SIMD3(0, 1 + bias, 64),
+                               orientation: simd_quatf(ix: -0.5, iy: 0.5, iz: 0.5, r: 0.5),
+                               depthMM: [0], confidence: [2])
+        source.send(.frame(frame, rgb: nil))
+        try await wait("the shared start marker") { controller.hasFrame }
+        await controller.setStartMarker()
+        for x in columns {
+            frame.depthMM = [x == 30 ? 500 : 1000]
+            for z in 0..<65 {
+                frame.position = SIMD3(Float(x), 1 + bias, Float(z))
+                for _ in 0..<3 {
+                    frame.timestamp += 0.2
+                    source.send(.frame(frame, rgb: nil))
+                }
+            }
+        }
+        source.send(.finished)
+        try await wait("the strip to finish") { controller.replayFinished }
+        await controller.finish()
+        controller.save(notes: "Bank", to: store)
+        return try #require(controller.savedScan)
+    }
+
+    let east = try await strip(32...34, bias: 0)
+    let west = try await strip(30...32, bias: 0.25)
+    let result = try GroundScan.read(try await store.stitch(east, with: west))
+    #expect(result.manifest.studio.walks == 2 && result.raster.measuredCells == 5 * 65)
+    let bank = 32 * 65 + 30
+    #expect(result.raster.coverage[bank] == 2 && result.raster.height[bank] == 0.5)
+    #expect(result.raster.height[bank + 1] == 0 && result.raster.height[bank + 2] == 0)
+    let exact = try #require(result.heightCM)
+    #expect(exact[bank * 2] == 50 && exact[bank * 2 + 1] == 0)
+    store.reload()
+    #expect(store.scans.count == 3 && store.scans.count(where: { $0.hasRecording }) == 2)
+    #expect(try GroundScan.read(west.url).raster.height[bank] == 0.75)
+    #expect(try GroundScan.read(east.url).raster.measuredCells == 3 * 65)
+}
+
 @Test @MainActor func discardingAScanRemovesItsRecording() async throws {
     let store = try temporaryStore()
     defer { try? FileManager.default.removeItem(at: store.root) }
