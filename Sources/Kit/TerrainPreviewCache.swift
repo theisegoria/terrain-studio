@@ -76,7 +76,11 @@ public struct TerrainPreviewCache: Sendable {
                 reuse.strokes = common
                 reuse.restored = rewind
                 unchanged = rewind == 0 && common == layers.count
-                if unchanged { runoff = old.runoff }
+                if unchanged {
+                    // With erosion bypassed the output drainage is already
+                    // the painted input's drainage. Share its area on restart.
+                    runoff = old.settings.skipsErosion ? old.map.water.area : old.runoff
+                }
             }
         }
         for layer in layers.dropFirst(reuse.strokes) {
@@ -87,11 +91,11 @@ public struct TerrainPreviewCache: Sendable {
         }
 
         let map: Landscape
-        if let old, unchanged, settings == old.settings {
+        if let old, unchanged, settings == old.settings || (settings.skipsErosion && old.settings.skipsErosion) {
             reuse.landscape = true
             map = old.map.updatingMetadata(project)
         } else {
-            reuse.runoff = runoff != nil && !learned && settings.passes >= 1
+            reuse.runoff = runoff != nil && settings.needsRunoff
             let model = learned ? try TerrainUNet.cached.get() : nil
             map = try Landscape(project, surface: surface, settings: settings, model: model, runoff: &runoff)
         }

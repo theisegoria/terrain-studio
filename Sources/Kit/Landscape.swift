@@ -70,21 +70,31 @@ struct Landscape {
         if let model {
             h = try model.predict(h, n: n, project: p, mask: mask)
             soil = h.map { min($0 / 7, 160) }
-        } else if settings.passes >= 1 {
-            let areas: [UInt32]
-            if let runoff { areas = runoff }
-            else {
-                areas = try Drainage(h, size: n, checkpoint: checkpoint).area
-                runoff = areas
-            }
-            let cut = areas.map { area in
-                let channel = min(8,sqrt(Double(area)) * 0.31)
-                return settings.hydraulicFactor * (settings.rain * min(0.31,channel) + settings.power * max(0,channel - 0.31))
+        } else if !settings.skipsErosion {
+            // Each sample contributes at least itself, so the rain term is
+            // constant. Only fluvial incision needs the initial drainage.
+            let rain = settings.rain * 0.31
+            let constantCut = settings.hasHydraulicErosion ? settings.hydraulicFactor * rain : 0
+            let cut: [Double]?
+            if settings.needsRunoff {
+                let areas: [UInt32]
+                if let runoff { areas = runoff }
+                else {
+                    areas = try Drainage(h, size: n, checkpoint: checkpoint).area
+                    runoff = areas
+                }
+                cut = areas.map { area in
+                    let channel = min(8,sqrt(Double(area)) * 0.31)
+                    return settings.hydraulicFactor * (rain + settings.power * max(0,channel - 0.31))
+                }
+            } else {
+                cut = nil
             }
             let cardinal = [1, -1, n, -n]
             // Mutate pairs conservatively. Reverse scan order every pass to reduce directional bias.
             for pass in 0..<Int(settings.passes) {
                 if cancellable { try Task.checkCancellation() }
+                var moved = false
                 for index in (n + 1)..<(count - n - 1) {
                     if cancellable && index.isMultiple(of: 16_384) { try Task.checkCancellation() }
                     let i = pass % 2 == 0 ? index : count - 1 - index
@@ -94,10 +104,15 @@ struct Landscape {
                     if target == i { continue }
                     let drop = Int(h[i]) - Int(h[target])
                     let thermal = max(0, Double(drop) - settings.talus * 100) * settings.thermalFactor
-                    let hardness = sediment[i] > 0 ? settings.sand : (soil[i] > 0 ? settings.earth : settings.bedrock)
-                    let hydraulic = cut[i] * sqrt(Double(drop)) * hardness * (2 - settings.deposition)
+                    let rate = cut?[i] ?? constantCut
+                    var hydraulic = 0.0
+                    if rate > 0 {
+                        let hardness = sediment[i] > 0 ? settings.sand : (soil[i] > 0 ? settings.earth : settings.bedrock)
+                        hydraulic = rate * sqrt(Double(drop)) * hardness * (2 - settings.deposition)
+                    }
                     let transfer = UInt16(min(drop / 2, Int((thermal + hydraulic).rounded())))
                     if transfer == 0 { continue }
+                    moved = true
                     let loose = min(transfer, sediment[i])
                     sediment[i] -= loose
                     soil[i] -= min(soil[i], transfer - loose)
@@ -105,6 +120,9 @@ struct Landscape {
                     h[target] += transfer
                     sediment[target] += transfer
                 }
+                // With no changes, reversing the visit order cannot change
+                // any sample's chosen neighbour, material or transfer.
+                if !moved { break }
             }
         }
         gridReference = p.gridReference
@@ -236,6 +254,18 @@ struct ErosionSettings: Equatable, Sendable {
     let learned: Bool
     let passes, rain, talus, power, deposition: Double
     let thermalFactor, hydraulicFactor, bedrock, earth, sand: Double
+
+    var hasHydraulicErosion: Bool {
+        hydraulicFactor > 0 && rain > 0 && deposition < 2 && (bedrock > 0 || earth > 0 || sand > 0)
+    }
+
+    var skipsErosion: Bool {
+        !learned && (passes < 1 || (thermalFactor == 0 && !hasHydraulicErosion))
+    }
+
+    var needsRunoff: Bool {
+        !learned && passes >= 1 && hasHydraulicErosion && power > 0
+    }
 
     init(_ p: Project, learned: Bool) {
         self.learned = learned

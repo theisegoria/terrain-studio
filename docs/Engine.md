@@ -125,7 +125,7 @@ Each window keeps its last successful terrain solve in memory. Another edit canc
 | --- | --- |
 | Add a stroke | All earlier strokes, including protected cells |
 | Undo, disable, reorder or change a stroke | The brush stack before the first difference, when its patches are available |
-| Edit erosion parameters | Painted heights, protection and the starting runoff area |
+| Edit erosion parameters | Painted heights, protection and the starting runoff area when available |
 | Change the river threshold | Eroded heights, strata, flow directions and accumulation |
 | Change rainfall or water ticks | The terrain and its steady drainage |
 | Edit a cave or switch overlays | The same solved ground at that resolution |
@@ -136,7 +136,9 @@ See the [2049 × 2049 edit measurements](Benchmarks.md#editor-refresh) for timin
 
 ## Erosion, drainage and learning
 
-The conservative solver uses a thermal slope threshold and a runoff-weighted incision term. Each pass moves material to a lower cardinal neighbour, preferring loose sediment, then soil and finally bedrock. Protected cells never transfer material. The solver alternates scan direction, computes runoff from the initial field and recomputes drainage after the last pass. It is a simplified transport model. Enable [transient water](DEFORMATION_CONTRACT.md) to follow that solve with fixed time steps. Erosion and transient flow remain separate.
+The conservative solver uses a thermal slope threshold and a runoff-weighted incision term. Each pass moves material to a lower cardinal neighbour, preferring loose sediment, then soil and finally bedrock. Protected cells never transfer material. The solver alternates scan direction and stops when a full pass moves no material. It skips all passes when both transport mechanisms are inactive. The editor can then reuse the painted surface's drainage when you turn erosion back on.
+
+Only fluvial incision needs runoff from the initial field. With fluvial erosion off, hydraulic erosion still uses the uniform rain term. All modes calculate final drainage for rivers, wetness and water. Enable [transient water](DEFORMATION_CONTRACT.md) to follow the simplified erosion model with fixed time steps. Erosion and transient flow remain separate.
 
 An integer priority flood fills closed basins from the perimeter. Eight-direction routing chooses the steepest downhill slope. For a positive drop of `d` centimetres, both Swift and C++ compare `2 × d²` for cardinal steps and `d²` for diagonal steps using 64-bit integers. This ranks slopes exactly without a square root. Equal slopes keep the first direction clockwise from east. Flat cells retain a flood parent. Reverse traversal calculates upstream area, including the current cell.
 

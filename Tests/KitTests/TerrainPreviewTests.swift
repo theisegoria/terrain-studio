@@ -387,6 +387,77 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
         #expect(!cache.reused.base)
     }
 
+    @Test func inactiveErosionPreservesPaintAndSharesDrainageWhenReenabled() throws {
+        var p = Project(), cache = TerrainPreviewCache()
+        p.brushes = [brush(.raise), brush(.protect)]
+        p["iterations"] = 40
+        p["thermalEnabled"] = 0
+        p["hydraulicEnabled"] = 0
+        p["waterEnabled"] = 1
+        p["waterTicks"] = 2
+        let (painted, water) = try cache.prepare(p, size: 65)
+        #expect(painted.height == painted.original && painted.protected.contains(true))
+        #expect(water != nil)
+
+        // Each setting below independently suppresses hydraulic transfer.
+        // The original frame, including its water, is still valid.
+        for key in ["pickup", "transport", "rain", "deposition", "hardness", "iterations"] {
+            var edit = p
+            edit["hydraulicEnabled"] = 1
+            switch key {
+            case "hardness":
+                edit["soilHardness"] = 1
+                edit["bedrockHardness"] = 1
+                edit["sandHardness"] = 1
+            case "deposition": edit[key] = 2
+            default: edit[key] = 0
+            }
+            try compareFields(edit, &cache)
+            #expect(cache.reused.landscape && cache.reused.water && !cache.reused.runoff)
+        }
+
+        p["hydraulicEnabled"] = 1
+        p["iterations"] = 3
+        try compareFields(p, &cache)
+        #expect(cache.reused.runoff && !cache.reused.landscape && !cache.reused.water)
+        p.brushes?.append(brush(.lower))
+        try compareFields(p, &cache)
+        #expect(!cache.reused.runoff && !cache.reused.landscape)
+    }
+
+    @Test func thermalAndUniformRainTransferExactCentimetresWithoutInputRunoff() throws {
+        let n = 65, peak = 32 * n + n - 2
+        var heights = [UInt16](repeating: 1000, count: n * n)
+        heights[peak] = 1100
+        var p = try Engine.importing(TerrainWriter.binary(heights), named: "mound.u16", into: Project())
+        p["iterations"] = 1
+        p["talus"] = 0
+        p["rain"] = 2
+        p["pickup"] = 0.5
+        p["transport"] = 1.5
+        p["deposition"] = 0.5
+        // The first downhill neighbour is the east boundary. Thermal
+        // transport moves 18 cm and uniform rain moves round(6.975) cm.
+        for (thermal, hydraulic, flow, cm) in [(false,false,true,0), (true,false,true,18),
+                                               (false,true,false,7), (true,true,false,25)] {
+            p["thermalEnabled"] = thermal ? 1 : 0
+            p["hydraulicEnabled"] = hydraulic ? 1 : 0
+            p["flowEnabled"] = flow ? 1 : 0
+            let settings = ErosionSettings(p, learned: false)
+            let surface = try TerrainSource(p, size: n).generate()
+            var runoff: [UInt32]?
+            let map = try Landscape(p, surface: surface, settings: settings, model: nil, runoff: &runoff)
+            #expect(runoff == nil)
+            var expected = heights
+            expected[peak] -= UInt16(cm)
+            expected[peak + 1] += UInt16(cm)
+            #expect(map.height == expected)
+            #expect(map.soil[peak] == 157 - UInt16(cm) && map.sediment[peak + 1] == UInt16(cm))
+            let final = Drainage(expected, size: n)
+            #expect(map.water.direction == final.direction && map.water.area == final.area)
+        }
+    }
+
     @Test func erosionDrainageAndRainHaveSeparateReuseBoundaries() throws {
         var p = Project(), cache = TerrainPreviewCache()
         p.brushes = [brush(.lower)]
@@ -399,7 +470,8 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
                              ("flowEnabled", 0.0), ("hydraulicEnabled", 0.0)] {
             p[key] = value
             try compareFields(p, &cache)
-            #expect(cache.reused.strokes == 1 && cache.reused.runoff)
+            #expect(cache.reused.strokes == 1)
+            #expect(cache.reused.runoff == (key != "flowEnabled" && key != "hydraulicEnabled"))
             #expect(!cache.reused.landscape && !cache.reused.water)
         }
         for (key, value) in [("catchment", 0.15), ("waterTicks", 5.0), ("waterRain", 2.0)] {
