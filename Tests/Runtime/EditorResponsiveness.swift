@@ -8,7 +8,39 @@ enum Renderer { static func verifySample(_: Project) {} }
 /// Exercise the native document and undo callbacks, without creating a window.
 /// The background job uses the same API and priority as Editor.refresh.
 @main struct EditorResponsiveness {
+    private static func checkWaterPrompt() throws {
+        for request in [WaterSaveState.Exit.close, .open] {
+            var saves = WaterSaveState()
+            saves.changed()
+            saves.exportedSnapshot()
+            saves.requestExit(request)
+            guard saves.asking, saves.unsaved, saves.snapshotSaved, !saves.sessionSaved, saves.exit == request else {
+                throw StudioError("Exporting a snapshot dismissed the unsaved water session warning.")
+            }
+            // Cancelling the dialog or the save panel must leave the same work at risk.
+            saves.asking = false
+            saves.requestExit(request)
+            guard saves.asking else { throw StudioError("Cancelling skipped the next water session warning.") }
+            saves.asking = false
+            saves.savedSession()
+            guard saves.exit == request else { throw StudioError("Saving lost the requested water action.") }
+            saves.exportedSnapshot()
+            saves.requestExit(request)
+            guard !saves.asking, !saves.unsaved, saves.snapshotSaved, saves.sessionSaved else {
+                throw StudioError("A snapshot made a saved water session look unsaved.")
+            }
+            saves.changed()
+            saves.requestExit(request)
+            guard saves.asking, !saves.snapshotSaved, !saves.sessionSaved else {
+                throw StudioError("A later water edit kept an obsolete save receipt.")
+            }
+        }
+        print("Water session prompts passed for Done and Open session")
+    }
+
     @MainActor static func main() async throws {
+        try checkWaterPrompt()
+        if CommandLine.arguments.dropFirst().first == "--water-only" { return }
         let document = StudioDocument()
         let undo = UndoManager()
         undo.groupsByEvent = false

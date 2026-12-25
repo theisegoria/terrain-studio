@@ -67,8 +67,35 @@ private enum WaterAction: Sendable {
     case restart, select, cut(Int), advance, resume(URL), rates(WaterCellRates), clearRates, levelPools, settle
 }
 
-/// What the person asked for when unsaved work was in the way.
-private enum WaterExit { case close, open }
+/// A snapshot keeps the exported terrain. Only a session file can resume the solver.
+struct WaterSaveState {
+    enum Exit { case close, open }
+    private(set) var exit = Exit.close
+    private(set) var unsaved = false
+    private(set) var sessionSaved = false
+    private(set) var snapshotSaved = false
+    var asking = false
+
+    mutating func changed(unsaved: Bool = true) {
+        self.unsaved = unsaved
+        sessionSaved = false
+        snapshotSaved = false
+    }
+
+    mutating func exportedSnapshot() {
+        snapshotSaved = true
+    }
+
+    mutating func savedSession() {
+        sessionSaved = true
+        unsaved = false
+    }
+
+    mutating func requestExit(_ request: Exit) {
+        exit = request
+        asking = unsaved
+    }
+}
 
 /// All edits, reads and exports are serialized on the same owner of the C state.
 private actor WaterWorker {
@@ -122,11 +149,7 @@ struct WaterSheet: View {
     @State private var running = false
     @State private var busy = false
     @State private var message: String?
-    @State private var saved = false
-    @State private var savedSession = false
-    @State private var unsaved = false
-    @State private var asking = false
-    @State private var exit = WaterExit.close
+    @State private var saves = WaterSaveState()
     @State private var editingRates: WaterCellRates?
 
     init(project: Project) {
@@ -155,8 +178,8 @@ struct WaterSheet: View {
                     if busy && !running { ProgressView().controlSize(.small) }
                     Button("Open session…") { leave(.open) }.disabled(busy || running)
                     Button("Save session…") { saveSession() }.disabled(busy || running)
-                    if saved { Text("Snapshot saved").foregroundStyle(.secondary) }
-                    if savedSession { Text("Session saved").foregroundStyle(.secondary) }
+                    if saves.snapshotSaved { Text("Snapshot saved").foregroundStyle(.secondary) }
+                    if saves.sessionSaved { Text("Session saved").foregroundStyle(.secondary) }
                     Spacer()
                     Button("Export snapshot…",action:export).disabled(busy || running)
                     Button("Done") { leave(.close) }.keyboardShortcut(.cancelAction).disabled(busy)
@@ -169,13 +192,17 @@ struct WaterSheet: View {
             if let message { Text(message).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
         }
         .padding(24).frame(width:724)
-        .interactiveDismissDisabled(busy || unsaved)
-        .confirmationDialog("Save this session first?",isPresented:$asking) {
+        .interactiveDismissDisabled(busy || saves.unsaved)
+        .confirmationDialog("Save this session first?",isPresented:$saves.asking) {
             Button("Save…") { saveSession { finish() } }
             Button("Discard",role:.destructive) { finish() }
             Button("Cancel",role:.cancel) {}
         } message: {
-            Text("Your digs, water and local rates will be lost if you don’t save them.")
+            if saves.snapshotSaved {
+                Text("The snapshot is saved. Save the session to resume the simulation later.")
+            } else {
+                Text("Your digs, water and local rates will be lost if you don’t save them.")
+            }
         }
         .task { await apply(.restart) }
         .task(id:running) {
@@ -354,14 +381,15 @@ struct WaterSheet: View {
         do {
             let next = try await worker.apply(action,project:project,rain:rain,x:column ?? x,z:row ?? z)
             frame = next
-            if let column, let row { x = column; z = row } else { saved = false; savedSession = false }
-            if case .resume = action { rain = next.ledger.rainMM }
+            if let column, let row { x = column; z = row }
             switch action {
             case .select: break
-            case .resume: unsaved = false
+            case .resume:
+                rain = next.ledger.rainMM
+                saves.changed(unsaved: false)
             // Reset keeps local rates, so rates that were never saved still count.
-            case .restart: unsaved = unsaved && next.ledger.cellRates != nil
-            default: unsaved = true
+            case .restart: saves.changed(unsaved: saves.unsaved && next.ledger.cellRates != nil)
+            default: saves.changed()
             }
             if next.ledger.ticks >= 120 { running = false }
             var bytes = [UInt8]()
@@ -386,14 +414,14 @@ struct WaterSheet: View {
         }
     }
 
-    private func leave(_ request:WaterExit) {
+    private func leave(_ request:WaterSaveState.Exit) {
         running = false
-        exit = request
-        if unsaved { asking = true } else { finish() }
+        saves.requestExit(request)
+        if !saves.asking { finish() }
     }
 
     private func finish() {
-        switch exit {
+        switch saves.exit {
         case .close: dismiss()
         case .open: openSession()
         }
@@ -418,8 +446,7 @@ struct WaterSheet: View {
             defer { busy = false }
             do {
                 try await worker.saveSession(to:url)
-                savedSession = true
-                unsaved = false
+                saves.savedSession()
                 next()
             } catch { message = error.localizedDescription }
         }
@@ -436,8 +463,7 @@ struct WaterSheet: View {
             defer { busy = false }
             do {
                 try await worker.save(to:url)
-                saved = true
-                unsaved = false
+                saves.exportedSnapshot()
             } catch { message = error.localizedDescription }
         }
     }
