@@ -197,6 +197,8 @@ All rasters are `side` × `side`, row major, north row first, west column first,
 | `ortho.heic` | `image` | both, optional | Mean camera colour per cell |
 | `puddles.json` | `puddles` | field, optional | `version` 1 and `outlines`, a list of closed polygons as `[column, row]` pairs in fractional grid samples |
 
+Ground Scan checks the complete encoded manifest against the reader's 1 MiB limit before publishing a scan or its recording description. Notes share this space with metadata and the file list. The UTF-8 text and JSON escapes both count. The manifest and listed payloads together must fit in 1 GiB. If a note is too long, shorten it in Review and save again. The map, undo state and recorded walk remain available.
+
 Ground Scan builds the map live. If its separate depth recording fails, the map and notes can still be saved. Drift correction and stitching require a complete walk with the recorded frame count and an in-range return index when present.
 
 The walk stores depth and camera poses. The photo is already averaged by cell, so a sideways correction cannot move the original colours with the terrain. Ground Scan asks before omitting the photo. Undo restores the original map, photo and slope choice until the scan is saved. Vertical correction alone keeps the photo. If HEIC encoding fails, retry the save or explicitly choose to save without the photo.

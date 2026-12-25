@@ -244,6 +244,41 @@ private func colouredField(in store: ScanStore, drift: SIMD3<Float>, resize: Boo
     #expect(fm.fileExists(atPath: folder.appendingPathComponent("frames.gsfl").path))
 }
 
+@Test @MainActor func oversizedNotesKeepReviewUndoAndTheWalkUntilRetry() async throws {
+    let store = try temporaryStore()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: store.root) }
+    let controller = try await colouredField(in: store, drift: SIMD3(2, 0, 0))
+    let live = try #require(controller.outcome)
+    let folders = try fm.contentsOfDirectory(at: store.recordingsFolder, includingPropertiesForKeys: nil)
+    let folder = try #require(folders.first)
+    let frames = folder.appendingPathComponent("frames.gsfl")
+    let original = try Data(contentsOf: frames)
+    await controller.correctDrift(allowPhotoOmission: true)
+    try #require(controller.driftCorrected && controller.correctionOmittedPhoto)
+    let reviewed = try #require(controller.reviewRaster)
+    let notes = String(repeating: "\"", count: GroundScan.maximumManifestBytes / 2)
+    let result = controller.save(notes: notes, to: store)
+    #expect(result == .failed && controller.phase == .review)
+    #expect(controller.problem?.contains("1 MiB") == true)
+    #expect(controller.savedURL == nil && controller.savedScan == nil && store.scans.isEmpty)
+    #expect(controller.reviewRaster == reviewed && controller.correctionOmittedPhoto)
+    #expect(try fm.contentsOfDirectory(atPath: store.scansFolder.path).isEmpty)
+    #expect(try fm.contentsOfDirectory(atPath: folder.path) == ["frames.gsfl"])
+    #expect(try Data(contentsOf: frames) == original)
+
+    controller.undoDriftCorrection()
+    #expect(controller.reviewRaster == live.raster && controller.outcome?.orthophoto == live.orthophoto)
+    let shorter = "北側の杭 🌧️\n\"water\" / 12"
+    let retry = controller.save(notes: shorter, to: store, omitPhoto: true)
+    #expect(retry == .saved && controller.phase == .saved && controller.problem == nil)
+    let scan = try #require(controller.savedScan)
+    let saved = try scan.read()
+    #expect(store.scans.count == 1 && scan.hasRecording)
+    #expect(saved.manifest.notes == shorter && saved.raster == live.raster)
+    #expect(try Data(contentsOf: frames) == original)
+}
+
 @Test @MainActor func verticalCorrectionRetainsPhotoAndEncodingFailureLeavesReviewOpen() async throws {
     let store = try temporaryStore()
     defer { try? FileManager.default.removeItem(at: store.root) }
@@ -543,7 +578,7 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     defer { try? fm.removeItem(at: store.root) }
     let raster = ScanRaster(side: 65, cellM: 1, height: Array(repeating: 0, count: 65 * 65),
                             coverage: Array(repeating: 3, count: 65 * 65))
-    var details = GroundScan.Details(app: .init(name: "Ground Scan", version: "0.1.0", build: "1"),
+    let details = GroundScan.Details(app: .init(name: "Ground Scan", version: "0.1.0", build: "1"),
                                      device: .init(model: "Test", systemVersion: "27", capabilities: []))
     let folder = store.recording(for: details.captureId)
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -551,11 +586,14 @@ private func libraryField(in store: ScanStore) throws -> (scan: StoredScan, fram
     let metadata = folder.appendingPathComponent("recording.json")
     let (walk, bytes) = try shortWalk()
     try bytes.write(to: frames)
-    details.slopeFilledCells = 1 // No filled cells. Fail bundle validation after writing the sidecar.
-    #expect(throws: CaptureError.self) { try store.save(raster, mode: .field, details: details, walk: walk) }
+    #expect(throws: CancellationError.self) {
+        try store.save(raster, mode: .field, details: details, walk: walk) {
+            guard fm.fileExists(atPath: metadata.path) else { throw CaptureError("Expected the pending sidecar.") }
+            throw CancellationError()
+        }
+    }
     #expect(!fm.fileExists(atPath: metadata.path) && store.scans.isEmpty)
     #expect(try Data(contentsOf: frames) == bytes)
-    details.slopeFilledCells = nil
     let prefix = Data(bytes.dropLast(FrameLog.frameBytes(width: 2, height: 1)))
     try prefix.write(to: frames)
     #expect(throws: CaptureError.self) { try store.save(raster, mode: .field, details: details, walk: walk) }

@@ -100,6 +100,7 @@ Use disposable sample scans and a dummy text file. Keep real walks elsewhere dur
 | 44 | Cancel the share sheet, then share the same scan again. | The original remains available. Each share uses a new temporary folder that is removed after dismissal. | Unverified |
 | 45 | Record colour on a field with sideways drift, add notes and try Correct drift. Cancel once, then correct and undo. | The warning precedes any change. Undo restores the original map, slope setting and colour. Notes survive. Correct again and save, then check that the map has no photo and puddle marking uses shaded heights. | Unverified |
 | 46 | On a test phone, interrupt a test recording while the live map still updates. Finish and save. | The warning explains the missing walk. The saved map includes later measurements, with no drift correction or stitching offered for that walk. | Unverified |
+| 47 | In Review, paste a note larger than 1 MiB into a disposable field scan and tap Save. Shorten the note to a few Japanese characters and quotes, then save again. | The field scrolls within five lines. The first attempt leaves the text, map and undo controls available. The retry creates one scan that reopens on both the phone and Mac with the edited text intact. | Unverified |
 
 ## Session records
 

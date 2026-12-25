@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "The scan description exceeds 1 MiB. Shorten the notes and save again.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The scan description exceeds 1 MiB. Shorten the notes and save again."}},"ja":{"stringUnit":{"state":"translated","value":"スキャンの説明が 1 MiB を超えています。メモを短くしてから、もう一度保存してください。"}}}},
     "The capture changed or contains a conflicting file. Reopen it and check its files.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The capture changed or contains a conflicting file. Reopen it and check its files."}},"ja":{"stringUnit":{"state":"translated","value":"キャプチャが変更されたか、競合するファイルが含まれています。開き直してファイルを確認してください。"}}}},
     "Another edit prevented rollback. Check the capture and its hidden recovery files before sharing.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Another edit prevented rollback. Check the capture and its hidden recovery files before sharing."}},"ja":{"stringUnit":{"state":"translated","value":"別の編集があったため、元の状態に戻せませんでした。共有する前にキャプチャと非表示の復旧用ファイルを確認してください。"}}}},
     "The scan lists more than one puddle file.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The scan lists more than one puddle file."}},"ja":{"stringUnit":{"state":"translated","value":"スキャンに水たまりのファイルが複数登録されています。"}}}},

@@ -25,6 +25,7 @@ public enum GroundScan {
     public static let format = "io.github.theisegoria.groundscan"
     public static let formatVersion = 1
     public static let fileExtension = "groundscan"
+    public static let maximumManifestBytes = CaptureBundle.maximumManifestBytes
     /// Sides the studio's centimetre import accepts and field mode writes.
     public static let fieldSides = [65, 129, 257]
 
@@ -155,7 +156,34 @@ public enum GroundScan {
         }
     }
 
-    /// Build the payload files and the manifest for a finished raster.
+    /// Match the shared reader's two limits before publishing anything. The
+    /// writer replaces the file list, so include its paths, roles, lengths and
+    /// fixed-width hex digests in the encoded size without hashing every file twice.
+    static func checkWriteSize(_ manifest: Manifest, payloads: [CapturePayload],
+                               maximumBytes: Int = CaptureBundle.maximumBytes) throws {
+        func tooLarge() -> CaptureError {
+            if manifest.notes?.isEmpty == false {
+                return CaptureError("The scan description exceeds 1 MiB. Shorten the notes and save again.")
+            }
+            return CaptureError("The capture manifest is too large.")
+        }
+        // JSON escaping can only increase the UTF-8 byte count of a note.
+        if let notes = manifest.notes, notes.utf8.count > maximumManifestBytes { throw tooLarge() }
+        var sized = manifest
+        let digest = String(repeating: "0", count: 64)
+        sized.files = payloads.map {
+            .init(path: $0.path, role: $0.role, bytes: $0.data.count, sha256: digest)
+        }
+        let bytes = try CaptureBundle.encode(sized).count
+        guard bytes <= maximumManifestBytes else { throw tooLarge() }
+        var available = maximumBytes
+        for size in [bytes] + sized.files.map(\.bytes) {
+            guard size <= available else { throw CaptureError("The capture is larger than 1 GiB.") }
+            available -= size
+        }
+    }
+
+    /// Build the payload files and check the publication size for a finished raster.
     public static func bundle(_ raster: ScanRaster, mode: Mode,
                               details: Details) throws -> (manifest: Manifest, payloads: [CapturePayload]) {
         guard raster.height.count == raster.side * raster.side, raster.coverage.count == raster.height.count,
@@ -199,6 +227,7 @@ public enum GroundScan {
         let manifest = Manifest(format: format, formatVersion: formatVersion, captureId: details.captureId,
                                 createdAt: details.createdAt, app: details.app, device: details.device,
                                 clock: details.clock, notes: details.notes, studio: studio)
+        try checkWriteSize(manifest, payloads: payloads)
         return (manifest, payloads)
     }
 

@@ -59,6 +59,80 @@ private func message(_ body: () throws -> Void) -> String {
     }
 }
 
+@Test func groundScanChecksThePublishedManifestAtTheExactByteBoundary() throws {
+    let folder = try ScanFixture.temporary()
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    let raster = ScanRaster(side: 65, cellM: 1, height: .init(repeating: 2, count: 65 * 65),
+                            coverage: .init(repeating: 3, count: 65 * 65))
+    var details = GroundScan.Details(app: .init(name: "Ground Scan", version: "1", build: "2"),
+                                     device: .init(model: "Test", systemVersion: "27", capabilities: ["replay"]))
+    let text = "北側の斜面 / 水路 🌧️\n\"quoted\"\t\\trail\u{001F}e\u{0301}"
+    details.notes = text
+    details.orthophotoHEIC = Data(repeating: 0x71, count: 10_000)
+    let small = folder.appendingPathComponent("small.groundscan")
+    let saved = try GroundScan.write(raster, mode: .field, details: details, to: small)
+    let metadata = small.appendingPathComponent(CaptureBundle.manifestName)
+    let old = try Data(contentsOf: metadata)
+    let limit = CaptureBundle.maximumManifestBytes
+    #expect(limit == 1 << 20)
+    #expect(saved.files.count == 4)
+    let exact = text + String(repeating: "x", count: limit - old.count)
+    details.notes = exact
+    let atLimit = folder.appendingPathComponent("limit.groundscan")
+    try GroundScan.write(raster, mode: .field, details: details, to: atLimit)
+    let published = try Data(contentsOf: atLimit.appendingPathComponent(CaptureBundle.manifestName))
+    #expect(published.count == limit)
+    let reopened = try GroundScan.read(atLimit)
+    let notes = try #require(reopened.manifest.notes)
+    #expect(notes.utf8.elementsEqual(exact.utf8))
+    #expect(reopened.raster == raster)
+    let prepared = try GroundScan.bundle(raster, mode: .field, details: details)
+    let total = published.count + reopened.manifest.files.reduce(0) { $0 + $1.bytes }
+    try GroundScan.checkWriteSize(prepared.manifest, payloads: prepared.payloads, maximumBytes: total)
+    #expect(throws: CaptureError.self) {
+        try GroundScan.checkWriteSize(prepared.manifest, payloads: prepared.payloads, maximumBytes: total - 1)
+    }
+    // A later outline must also respect the cap without altering the original.
+    #expect(throws: CaptureError.self) { try GroundScan.setPuddles(PuddleOutlines(outlines: []), in: atLimit) }
+    #expect(try Data(contentsOf: atLimit.appendingPathComponent(CaptureBundle.manifestName)) == published)
+    #expect(!fm.fileExists(atPath: atLimit.appendingPathComponent("puddles.json").path))
+
+    let retry = folder.appendingPathComponent("retry.groundscan")
+    details.notes = exact + "x"
+    #expect(try #require(details.notes).utf8.count < limit)
+    #expect(throws: CaptureError.self) { _ = try GroundScan.bundle(raster, mode: .field, details: details) }
+    #expect(throws: CaptureError.self) { try GroundScan.write(raster, mode: .field, details: details, to: retry) }
+    #expect(throws: CaptureError.self) { try GroundScan.write(raster, mode: .field, details: details, to: small) }
+    #expect(try Data(contentsOf: metadata) == old)
+    #expect(try GroundScan.read(small).manifest == saved)
+    #expect(try Set(fm.contentsOfDirectory(atPath: folder.path)) == Set(["limit.groundscan", "small.groundscan"]))
+    details.notes = text
+    try GroundScan.write(raster, mode: .field, details: details, to: retry)
+    #expect(try Data(contentsOf: retry.appendingPathComponent(CaptureBundle.manifestName)) == old)
+}
+
+@Test func patchManifestCountsUnicodeAndJSONEscapesBeforeWriting() throws {
+    let folder = try ScanFixture.temporary()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let raster = ScanRaster(side: 9, cellM: 0.05, height: .init(repeating: 0, count: 81),
+                            coverage: .init(repeating: 3, count: 81))
+    var details = GroundScan.Details(app: .init(name: "Ground Scan", version: "1", build: "2"),
+                                     device: .init(model: "Test", systemVersion: "27", capabilities: []))
+    let url = folder.appendingPathComponent("patch.groundscan")
+    let limit = CaptureBundle.maximumManifestBytes
+    for note in [String(repeating: "雪", count: limit / 3 + 1), String(repeating: "\"", count: limit / 2)] {
+        details.notes = note
+        #expect(note.count < limit)
+        let issue = message { try GroundScan.write(raster, mode: .patch, details: details, to: url) }
+        #expect(issue.contains("1 MiB"))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+    details.notes = "杭 3「水面」\nA/B"
+    try GroundScan.write(raster, mode: .patch, details: details, to: url)
+    #expect(try GroundScan.read(url).manifest.notes == details.notes)
+}
+
 @Test func fieldScanRejectsConflictingHeightMapsEvenWithValidHashes() throws {
     let folder = try ScanFixture.temporary()
     defer { try? FileManager.default.removeItem(at: folder) }

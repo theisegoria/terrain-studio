@@ -269,7 +269,10 @@ struct FinishView: View {
                 loop
                 correction
                 if controller.phase == .review {
-                    TextField("Notes (optional)", text: $notes, axis: .vertical).textFieldStyle(.roundedBorder)
+                    TextField("Notes (optional)", text: $notes, axis: .vertical)
+                        .lineLimit(1...5)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("scanNotes")
                     Button {
                         photoEncodingFailed = controller.save(notes: notes, to: store) == .photoUnavailable
                     } label: { Text("Save to library").frame(maxWidth: .infinity) }

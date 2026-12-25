@@ -193,7 +193,7 @@ final class ScanStore {
         }
         let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard info.isRegularFile == true, info.isSymbolicLink == false,
-              let bytes = info.fileSize, (1...(1 << 20)).contains(bytes) else {
+              let bytes = info.fileSize, (1...GroundScan.maximumManifestBytes).contains(bytes) else {
             throw CaptureError("The scan manifest is missing or too large.")
         }
         let data = try Data(contentsOf: file)
@@ -273,9 +273,16 @@ final class ScanStore {
 
     @discardableResult
     func save(_ raster: ScanRaster, mode: GroundScan.Mode, details: GroundScan.Details,
-              walk: ScanRecording? = nil) throws -> URL {
+              walk: ScanRecording? = nil,
+              beforePublish: () throws -> Void = { try Task.checkCancellation() }) throws -> URL {
+        // Check the encoded manifest and the full bundle before creating a walk sidecar.
+        let prepared = try GroundScan.bundle(raster, mode: mode, details: details)
         try FileManager.default.createDirectory(at: scansFolder, withIntermediateDirectories: true)
         let url = newURL(mode: mode, date: details.createdAt)
+        func publish() throws {
+            try beforePublish()
+            try CaptureBundle.write(prepared.manifest, payloads: prepared.payloads, to: url)
+        }
         // Publish the bundle last. If the recording metadata cannot be written,
         // the walk is still in Review and retrying Save cannot duplicate the scan.
         if var walk {
@@ -298,7 +305,7 @@ final class ScanStore {
             try FileManager.default.moveItem(at: staged, to: metadata)
             Self.protect(folder)
             do {
-                try GroundScan.write(raster, mode: mode, details: details, to: url)
+                try publish()
             } catch {
                 // Withdraw only our own unmodified sidecar. Keep the depth log for retry.
                 var current = stat()
@@ -310,7 +317,7 @@ final class ScanStore {
                 throw error
             }
         } else {
-            try GroundScan.write(raster, mode: mode, details: details, to: url)
+            try publish()
         }
         Self.protect(url)
         reload()
