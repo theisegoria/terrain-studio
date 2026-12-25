@@ -215,8 +215,8 @@ struct TerrainSurface: Sendable {
     var height: [UInt16]
     var protected: [Bool]
 
-    mutating func apply(_ brush: BrushLayer) throws {
-        try brush.apply(to: &height, mask: &protected, size: n, relief: relief)
+    mutating func apply(_ brush: BrushLayer, bounds: BrushLayer.Bounds? = nil) throws {
+        try brush.apply(to: &height, mask: &protected, size: n, relief: relief, bounds: bounds ?? brush.bounds(size: n))
     }
 }
 

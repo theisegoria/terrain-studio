@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import simd
 import Testing
 @testable import StudioKit
 
@@ -32,6 +33,85 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
 }
 
 @Suite struct TerrainPreviewTests {
+    @Test func brushRowsMatchExhaustiveDistances() throws {
+        let n = 129, span = Double(n - 1)
+        let paths: [[SIMD2<Double>]] = [
+            [[0,0], [1,1]], [[0,1], [1,0]], [[0.01,0.41], [0.97,0.44]],
+            [[0.56,0], [0.49,1]], [[0.19,0.36]], [[0,0], [0,0], [0,1], [1,1]],
+            [[0.98,0.1], [0,0.91], [0.87,0.95], [0.06,0.13], [0.98,0.1]]
+        ]
+        for path in paths {
+            for radius in [0.01, 0.0625, 0.2] {
+                let original = [UInt16](repeating: 400, count: n*n)
+                let mask = (0..<(n*n)).map { $0.isMultiple(of: 37) }
+                var raised = TerrainSurface(n: n, relief: 160, height: original, protected: mask)
+                var protected = raised
+                try raised.apply(BrushLayer(kind: .raise, path: path, radius: radius, strength: 1))
+                try protected.apply(BrushLayer(kind: .protect, path: path, radius: radius, strength: 1))
+                var heights = original, covered = mask
+                // Visit every sample without using either bounding implementation.
+                for i in original.indices where !mask[i] {
+                    let p = SIMD2(Double(i % n), Double(i / n))
+                    var a = path[0] * span, weight: Float = 0
+                    for point in path {
+                        let b = point * span, ab = b - a
+                        let t = min(1, max(0, simd_dot(p-a,ab) / max(1e-12,simd_length_squared(ab))))
+                        let d = simd_length((p-a) - ab*t) / (radius * span)
+                        if d < 1 {
+                            covered[i] = true
+                            weight = max(weight, Float((1-d)*(1-d)*(1+2*d)))
+                        }
+                        a = b
+                    }
+                    heights[i] = UInt16((400 + 4000 * Double(weight)).rounded())
+                }
+                #expect(raised.height == heights && raised.protected == mask)
+                #expect(protected.height == original && protected.protected == covered)
+            }
+        }
+    }
+
+    @Test func diagonalBrushHistory() throws {
+        let large = ProcessInfo.processInfo.environment["TERRAIN_TIMING_2049"] == "1"
+        let n = large ? 2049 : 129
+        var p = Project()
+        p["power"] = large ? 11 : 7
+        p["iterations"] = 0
+        let kinds: [BrushKind] = [.raise, .lower, .smooth, .protect, .ramp, .flatten]
+        p.brushes = kinds.enumerated().map { i, kind in
+            let inset = Double(i / 2) * 0.04
+            let start = i.isMultiple(of: 2) ? inset : 1 - inset
+            return BrushLayer(kind: kind, path: [[0,start], [1,1-start]], radius: 0.015, strength: 0.8)
+        }
+        var reduced = p
+        reduced.brushes?.removeLast(3)
+        let expected = try Landscape(reduced, size: n)
+        var cache = large ? TerrainPreviewCache() : TerrainPreviewCache(patchBudget: 4*n*n)
+        _ = try cache.prepare(p, size: n)
+        let painted = try TerrainSource(p, size: n).generate()
+        var paintMS = [Double](), undoMS = [Double]()
+        for pass in 0..<(large ? 6 : 1) {
+            var sample = painted
+            let t = DispatchTime.now().uptimeNanoseconds
+            for layer in reduced.brushes ?? [] { try sample.apply(layer) }
+            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+            #expect(sample.height == expected.original)
+            var copy = cache
+            let u = DispatchTime.now().uptimeNanoseconds
+            let (map, _) = try copy.prepare(reduced, size: n)
+            let undo = Double(DispatchTime.now().uptimeNanoseconds - u) / 1e6
+            #expect(copy.reused.restored == 3 && copy.reused.strokes == 3)
+            #expect(map.height == expected.height && map.protected == expected.protected)
+            #expect(map.water.direction == expected.water.direction && map.water.area == expected.water.area)
+            if pass > 0 { paintMS.append(elapsed); undoMS.append(undo) }
+            if large && pass == 0 {
+                let digest = BenchMetric.bytes("height", map.height.withUnsafeBytes { Data($0) }).hash ?? ""
+                print("Terrain diagonal height=\(digest) retainedBytes=\(cache.patchBytes) restored=\(copy.reused.restored) reused=\(copy.reused.strokes)")
+            }
+        }
+        if large { print("Terrain diagonal paintMS=\(paintMS) undoMS=\(undoMS)") }
+    }
+
     /// Repeat the same edit against an immutable baseline. Alternate call
     /// order and keep the pixel-data comparisons outside the timed interval.
     @Test func fullResolutionRefresh() throws {

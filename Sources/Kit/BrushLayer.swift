@@ -39,47 +39,111 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
               }) else { throw StudioError("Invalid terrain brush layers or points outside the map.") }
     }
 
-    /// Conservative sample bounds, including both ends of every line segment.
-    /// Shared by the weight buffer and the editor's reversible patch.
-    func bounds(size n: Int) -> (x: Range<Int>, z: Range<Int>) {
-        guard enabled, let first = path.first else { return (0..<0, 0..<0) }
+    /// A point within r of this segment is at most r away in each axis.
+    /// Intersect the expanded segment with each grid row. The extra sample
+    /// covers rounding and the inclusive endpoints of the original box.
+    private struct Segment {
+        let a: SIMD2<Double>
+        let x, z: Range<Int>
+        let slope, reach: Double
+
+        init(_ a: SIMD2<Double>, _ b: SIMD2<Double>, radius r: Double, size n: Int) {
+            self.a = a
+            let line = b - a
+            func range(_ u: Double, _ v: Double) -> Range<Int> {
+                max(0, Int(floor(min(u,v) - r)))..<min(n, Int(ceil(max(u,v) + r)) + 1)
+            }
+            x = range(a.x, b.x)
+            z = range(a.y, b.y)
+            // Dabs, nearly axial lines and short segments keep the simple box.
+            slope = abs(line.y) > 2*r && abs(line.x) > 2*r ? line.x / line.y : 0
+            reach = (r + 1) * (1 + abs(slope))
+        }
+
+        func columns(_ row: Int) -> Range<Int> {
+            guard slope != 0 else { return x }
+            let center = a.x + (Double(row) - a.y) * slope
+            return max(x.lowerBound, Int(floor(center - reach)))..<min(x.upperBound, Int(ceil(center + reach)) + 1)
+        }
+    }
+
+    /// A single contiguous run per row, shared by the weights and undo patch.
+    /// Folded strokes can include gaps. Their exact weights still come from
+    /// the closest point on each segment.
+    struct Bounds: Sendable {
+        struct Row: Sendable {
+            var x: Range<Int>
+            var offset: Int
+        }
+        let x, z: Range<Int>
+        let count: Int
+        let rows: [Row]
+        var bytes: Int { rows.capacity * MemoryLayout<Row>.stride }
+        func row(_ index: Int) -> Row {
+            let i = index - z.lowerBound
+            return rows.isEmpty ? Row(x: x, offset: i * x.count) : rows[i]
+        }
+    }
+
+    func bounds(size n: Int) throws -> Bounds {
+        guard enabled, let first = path.first else { return Bounds(x: 0..<0, z: 0..<0, count: 0, rows: []) }
         let span = Double(n - 1), r = radius * span
         var low = first, high = first
         for point in path.dropFirst() {
             low = simd_min(low, point)
             high = simd_max(high, point)
         }
-        func interval(_ a: Double, _ b: Double) -> Range<Int> {
-            max(0, Int(floor(a * span - r)))..<min(n, Int(ceil(b * span + r)) + 1)
+        let envelope = Segment(low * span, high * span, radius: r, size: n)
+        let x = envelope.x, z = envelope.z
+        let box = Bounds(x: x, z: z, count: x.count * z.count, rows: [])
+        let stride = kind == .protect ? MemoryLayout<Bool>.stride : MemoryLayout<UInt16>.stride
+        guard path.count > 1, x.count * stride > MemoryLayout<Bounds.Row>.stride else { return box }
+        var rows = [Bounds.Row](repeating: .init(x: 0..<0, offset: 0), count: z.count)
+        var a = first * span
+        for point in path {
+            try Task.checkCancellation()
+            let b = point * span
+            let segment = Segment(a, b, radius: r, size: n)
+            for row in segment.z {
+                let i = row - z.lowerBound
+                let old = rows[i].x, next = segment.columns(row)
+                rows[i].x = old.isEmpty ? next : min(old.lowerBound, next.lowerBound)..<max(old.upperBound, next.upperBound)
+            }
+            a = b
         }
-        return (interval(low.x, high.x), interval(low.y, high.y))
+        var count = 0
+        for i in rows.indices {
+            rows[i].offset = count
+            count += rows[i].x.count
+        }
+        // Only retain the index when the saved channel pays for it.
+        let compact = Bounds(x: x, z: z, count: count, rows: rows)
+        return compact.bytes < (box.count - count) * stride ? compact : box
     }
 
-    func apply(to h: inout [UInt16], mask: inout [Bool], size n: Int, relief: Double) throws {
+    func apply(to h: inout [UInt16], mask: inout [Bool], size n: Int, relief: Double, bounds: Bounds) throws {
         guard enabled, let first = path.first, let last = path.last else { return }
         let span = Double(n - 1)
         let r = radius * span
         let start = first * span, end = last * span
         func index(_ point: SIMD2<Double>) -> Int { Int(point.y.rounded()) * n + Int(point.x.rounded()) }
         let from = Double(h[index(start)]), to = Double(h[index(end)])
-        let box = bounds(size: n)
         func offset(_ x: Int, _ z: Int) -> Int {
-            (z - box.z.lowerBound) * box.x.count + x - box.x.lowerBound
+            let row = bounds.row(z)
+            return row.offset + x - row.x.lowerBound
         }
-        var weight = [Float](repeating: 0, count: box.x.count * box.z.count)
+        var weight = [Float](repeating: 0, count: bounds.count)
         var touched = [Int]()
         var a = start
         for point in path {
             try Task.checkCancellation()
             let b = point * span, line = b - a
             let length = max(1e-12, simd_length_squared(line))
-            let minX = max(0, Int(floor(min(a.x,b.x) - r)))
-            let maxX = min(n - 1, Int(ceil(max(a.x,b.x) + r)))
-            let minZ = max(0, Int(floor(min(a.y,b.y) - r)))
-            let maxZ = min(n - 1, Int(ceil(max(a.y,b.y) + r)))
-            for z in minZ...maxZ {
+            let segment = Segment(a, b, radius: r, size: n)
+            for z in segment.z {
                 if z.isMultiple(of: 64) { try Task.checkCancellation() }
-                for x in minX...maxX {
+                let base = offset(0, z)
+                for x in segment.columns(z) {
                     let i = z*n + x
                     if mask[i] { continue }
                     let p = SIMD2(Double(x),Double(z)) - a
@@ -87,7 +151,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
                     let distance = simd_length(p - line * fraction) / r
                     if distance >= 1 { continue }
                     let value = Float((1 - distance) * (1 - distance) * (1 + 2 * distance))
-                    let local = offset(x, z)
+                    let local = base + x
                     if weight[local] == 0 { touched.append(i) }
                     weight[local] = max(weight[local],value)
                 }

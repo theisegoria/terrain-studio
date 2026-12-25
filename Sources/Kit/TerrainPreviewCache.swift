@@ -81,8 +81,9 @@ public struct TerrainPreviewCache: Sendable {
         }
         for layer in layers.dropFirst(reuse.strokes) {
             try Task.checkCancellation()
-            journal.record(layer, before: surface)
-            try surface.apply(layer)
+            let bounds = try layer.bounds(size: size)
+            journal.record(layer, bounds: bounds, before: surface)
+            try surface.apply(layer, bounds: bounds)
         }
 
         let map: Landscape
@@ -124,38 +125,39 @@ public struct TerrainPreviewCache: Sendable {
 /// restores overlapping strokes and the original neighbours used by Smooth.
 private struct BrushJournal: Sendable {
     private struct Patch: Sendable {
-        let x, z: Range<Int>
+        let bounds: BrushLayer.Bounds
         let heights: [UInt16]
         let protection: [Bool]
 
         var bytes: Int {
-            heights.capacity * MemoryLayout<UInt16>.stride + protection.capacity * MemoryLayout<Bool>.stride
+            bounds.bytes + heights.capacity * MemoryLayout<UInt16>.stride + protection.capacity * MemoryLayout<Bool>.stride
         }
 
-        init(_ layer: BrushLayer, before surface: TerrainSurface) {
-            (x, z) = layer.bounds(size: surface.n)
-            func copy<T>(_ field: [T], x: Range<Int>, z: Range<Int>) -> [T] {
+        init(_ layer: BrushLayer, bounds: BrushLayer.Bounds, before surface: TerrainSurface) {
+            self.bounds = bounds
+            func copy<T>(_ field: [T]) -> [T] {
                 var samples = [T]()
-                samples.reserveCapacity(x.count * z.count)
-                for row in z {
+                samples.reserveCapacity(bounds.count)
+                for row in bounds.z {
+                    let x = bounds.row(row).x
                     let start = row * surface.n + x.lowerBound
                     samples.append(contentsOf: field[start..<(start + x.count)])
                 }
                 return samples
             }
-            heights = layer.kind == .protect ? [] : copy(surface.height, x: x, z: z)
-            protection = layer.kind == .protect ? copy(surface.protected, x: x, z: z) : []
+            heights = layer.kind == .protect ? [] : copy(surface.height)
+            protection = layer.kind == .protect ? copy(surface.protected) : []
         }
 
         func restore(_ surface: inout TerrainSurface) {
             let n = surface.n
             func write<T>(_ samples: [T], into field: inout [T]) {
                 guard !samples.isEmpty else { return }
-                var i = 0
-                for row in z {
+                for row in bounds.z {
+                    let slice = bounds.row(row)
+                    let x = slice.x, i = slice.offset
                     let start = row * n + x.lowerBound
                     field.replaceSubrange(start..<(start + x.count), with: samples[i..<(i + x.count)])
-                    i += x.count
                 }
             }
             write(heights, into: &surface.height)
@@ -170,8 +172,8 @@ private struct BrushJournal: Sendable {
 
     init(budget: Int) { self.budget = budget }
 
-    mutating func record(_ layer: BrushLayer, before surface: TerrainSurface) {
-        let patch = Patch(layer, before: surface)
+    mutating func record(_ layer: BrushLayer, bounds: BrushLayer.Bounds, before surface: TerrainSurface) {
+        let patch = Patch(layer, bounds: bounds, before: surface)
         patches.append(patch)
         bytes += patch.bytes
         while bytes > budget { bytes -= patches.removeFirst().bytes }

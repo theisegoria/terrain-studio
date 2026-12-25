@@ -36,6 +36,38 @@ The normal test run uses a 129 × 129 grid for this comparison. A separate test 
 
 From a source checkout, run `./script/check_editor_latency.sh` to exercise the native document and Undo Manager on a procedural 2049 × 2049 valley with history enabled. It applies and undoes three strokes, checks the restored map and profile and samples the main actor every 2 ms while the previews run. A synchronous edit, undo or scheduling gap of 100 ms or more fails this check. Run on an idle machine. This headless measurement excludes the window, SwiftUI layout and Metal presentation.
 
+## Long diagonal brush strokes
+
+The brush now checks a narrower range of columns on each row crossed by a long diagonal.
+The weight buffer and undo journal share these ranges when the saved samples outweigh
+the row index. Dabs and broad rectangular strokes keep the simpler layout.
+
+The 25 December 2026 fixture uses a 2049 × 2049 River valley, seed 19, zero erosion passes,
+and six diagonal strokes at 1.5% radius. The first measurement paints Raise, Lower and
+Smooth on a fresh copy of the source. The second starts with all six strokes and removes
+Protect, Ramp and Flatten in one refresh. It includes the final drainage calculation.
+Neither measurement includes mesh construction, drawing or SwiftUI.
+
+| Operation | `48f9e4b` | With row ranges |
+|---|---:|---:|
+| Paint three strokes | 19.19 ms | 4.73 ms |
+| Return from six strokes to three, including drainage | 151.15 ms | 131.02 ms |
+| Retained patch storage after six strokes | 8,404,960 bytes | 3,128,880 bytes |
+
+These are local Release medians from five runs after one warmup on the same Apple silicon Mac.
+The baseline ran first. Its 16 MiB journal had discarded the patches needed for this edit and
+replayed all three surviving strokes. The new journal restored the last three patches and
+reused the first three strokes. The resulting height rasters had identical SHA-256 digests.
+Both versions matched fresh solves for protection, flow direction and accumulation.
+
+~~~sh
+TERRAIN_TIMING_2049=1 swift test -c release -j 2 --no-parallel --filter TerrainPreviewTests/diagonalBrushHistory
+~~~
+
+The regular test uses a 129 × 129 grid and a smaller patch budget. A separate comparison
+against `48f9e4b` covered 318 seeded strokes with all six brush tools on grids from 65 to
+2049 samples per side. Heights and protection matched at all 39,850,302 sample positions.
+
 ## Confirm a timing alert
 
 Keep the original report and history. From the same clean revision, machine, build and gate, record four fresh runs in a **separate** file. Use a new folder for each investigation. This CPU example uses the executable selected above.
