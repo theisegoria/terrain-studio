@@ -52,7 +52,26 @@ public enum EngineExport {
             low = Int(height.min() ?? 0)
             span = max(100,Int(height.max() ?? 0) - low)
         }
+        /// Recover the integer scale used to write height.r16. A nearly flat
+        /// map can have a nominal upper bound up to 1 m above its lowest point.
+        init?(minimumMeters: Double, maximumMeters: Double, metersPerStep: Double) {
+            guard let base = Int(exactly: (minimumMeters * 100).rounded()), (0...65535).contains(base),
+                  let top = Int(exactly: (maximumMeters * 100).rounded()),
+                  (base + 100...max(65535,base + 100)).contains(top) else { return nil }
+            low = base
+            span = top - base
+            guard abs(self.minimumMeters - minimumMeters) < 1e-9,
+                  abs(self.maximumMeters - maximumMeters) < 1e-9,
+                  abs(self.metersPerStep - metersPerStep) < 1e-14 else { return nil }
+        }
         func step(_ centimetres: UInt16) -> UInt16 { UInt16(((Int(centimetres) - low) * 65535 + span / 2) / span) }
+        /// One encoded step is at most one centimetre, so rounding the inverse
+        /// recovers the original sample. Reject codes this scale cannot produce.
+        func centimetres(_ sample: UInt16) -> UInt16? {
+            let cm = low + (Int(sample) * span + 32767) / 65535
+            guard let height = UInt16(exactly: cm), step(height) == sample else { return nil }
+            return height
+        }
         var minimumMeters: Double { Double(low) / 100 }
         var maximumMeters: Double { Double(low + span) / 100 }
         var metersPerStep: Double { Double(span) / 100 / 65535 }
@@ -113,13 +132,17 @@ public enum EngineExport {
                 ["name":$0.name,"file":file($0.name),"source":$0.source,"unit":$0.unit,"from":$0.from,"to":$0.to]
             }
             rules.append(["name":ground,"file":file(ground),"source":"remainder"])
-            try TerrainWriter.json([
+            var manifest: [String:Any] = [
                 "format":"terrain-maps","version":1,"samplesPerSide":t.n,"spacingMeters":1,"sizeMeters":t.n - 1,
                 "height":["png":"height.png","raw":"height.r16","rawByteOrder":"little","bits":16,
                           "minimumMeters":scale.minimumMeters,"maximumMeters":scale.maximumMeters,"metersPerStep":scale.metersPerStep],
                 "rows":"The first row is minimum Z. X increases along each row.",
                 "weights":rules,"weightSum":255,"riverThresholdCells":Int(t.threshold),"notIncluded":omitting
-            ],to:folder.appendingPathComponent("manifest.json"))
+            ]
+            if let reference = t.gridReference {
+                manifest["gridReference"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reference))
+            }
+            try TerrainWriter.json(manifest,to:folder.appendingPathComponent("manifest.json"))
         }
     }
 

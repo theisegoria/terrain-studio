@@ -34,7 +34,7 @@ public enum Engine {
     public static let help = """
     import-height <height.u16> [--origin-m easting,northing,datum [--rotation-deg bearing] [--utm-zone 1...60N|S]]
         --out <new.terrainproject>
-    locate <project.terrainproject|folder.terrain> --cell x,z | --projected easting,northing | --geodetic latitude,longitude
+    locate <project.terrainproject|folder.terrain|maps folder> --cell x,z | --projected easting,northing | --geodetic latitude,longitude
         Convert between samples, projected metres and WGS 84 degrees with the saved grid reference.
     simulate <project.terrainproject> --ticks 0...120 [--rain-mm 0...10] [--resume saved.terrainsession]
         [--spring x,z,mm] [--evaporate x,z,mm] [--inflow x,z,mm] [--rain-at x,z,mm]
@@ -48,7 +48,8 @@ public enum Engine {
     export <project> --out <new.terrain> [--mesh 65|129|257|513|1025] [--glb]
         Set the vertices per side of scene.gltf, and also write it as scene.glb.
     \(EngineExport.usage)
-        Write height.png and height.r16 (16 bits), one 8-bit weight map per layer and the scale. No caves, scatter or water.
+        Write height.png and height.r16 (16 bits), one 8-bit weight map per layer, the scale and any grid reference.
+        No caves, scatter or water.
     build [map.pgm|map.r16|height.u16] [--size 65|129|257|513|1025|2049] [--seed N] --out folder.terrain
     generate --landform valley|highlands|canyon|caldera|islands [--size N] [--seed 0...999]
         [--scale 0.5...2] [--warp 0...1] [--relief-m 5...500] [--erosion 0...40]

@@ -220,9 +220,11 @@ The parity program reads `height.u16` through `Runtime/terrain_hydro.hpp`, recom
 |---|---|
 | height.png, height.r16 | The same 16-bit samples, as a grey PNG and as raw little-endian values |
 | weight_cliff.png, weight_channel.png, weight_wet.png, weight_sediment.png, weight_high.png, weight_ground.png | 8-bit weights that add up to 255 at every sample |
-| manifest.json | Size, spacing, the height scale and the rule behind each weight |
+| manifest.json | Size, spacing, the height scale, each weight rule and the optional grid reference |
 
 The height samples cover this terrain's own range, so 0 is its lowest point and 65535 its highest. Read `minimumMeters`, `maximumMeters` and `metersPerStep` from the manifest to restore metres. A terrain with less than one metre of relief keeps a range of one metre. The first row is minimum Z, and the images have no colour profile.
+
+When you set **Grid origin**, the maps manifest includes the same [grid reference](BUNDLE_FORMAT.md#optional-grid-transform) as the terrain folder. Add `datumM` to the local height in metres to get the elevation. Check a sample with `terrain-studio locate "Turned Maps" --cell 43,161`. To share the maps without their location, choose **Clear origin** before exporting.
 
 Each weight rises from none to full between two measured values, and takes its share of what the layers before it left:
 

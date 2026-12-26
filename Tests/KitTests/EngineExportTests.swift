@@ -89,6 +89,90 @@ private func folder() throws -> URL {
     #expect(scale.step(4200) == 0 && scale.minimumMeters == 42 && scale.maximumMeters == 43)
 }
 
+@Test func mapScaleRecoversCentimetresAcrossTheFullRange() throws {
+    for (low, high) in [(0,65535), (1234,45432), (23450,23451), (65499,65535), (65535,65535)] {
+        let written = EngineExport.Scale([UInt16(low),UInt16(high)])
+        let restored = try #require(EngineExport.Scale(minimumMeters: written.minimumMeters,
+                                                       maximumMeters: written.maximumMeters,
+                                                       metersPerStep: written.metersPerStep))
+        #expect(restored == written)
+        let exact = (low...high).allSatisfy { cm in
+            restored.centimetres(written.step(UInt16(cm))) == UInt16(cm)
+        }
+        #expect(exact)
+    }
+}
+
+@Test func mapExportsPreserveTheProjectedGridAndLocateRawSamples() throws {
+    let work = try folder()
+    defer { try? FileManager.default.removeItem(at:work) }
+    let side = 257
+    var samples = [UInt16](repeating: 4321, count: side * side)
+    samples[0] = 1234
+    samples[side * side - 1] = 45432
+    let input = work.appendingPathComponent("Relief.u16")
+    let project = work.appendingPathComponent("Turned.terrainproject")
+    let maps = work.appendingPathComponent("Turned Maps")
+    try TerrainWriter.binary(samples).write(to:input)
+    _ = try Engine.run(["import-height",input.path,"--origin-m","334000,6252000,-120.25",
+                        "--rotation-deg","30","--utm-zone","56S","--out",project.path])
+    _ = try Engine.run(["export-maps",project.path,"--out",maps.path])
+    let manifest = maps.appendingPathComponent("manifest.json")
+    struct Header: Decodable { let gridReference: GridReference? }
+    let reference = try #require(JSONDecoder().decode(Header.self,from:Data(contentsOf:manifest)).gridReference)
+    #expect(reference == GridReference(eastingM:334000,northingM:6252000,datumM:-120.25,
+                                       transform:GridTransform(rotationDeg:30,utmZone:56,southern:true)))
+    let point = reference.coordinate(x:43,z:161,heightCM:samples[161 * side + 43])
+    let place = try #require(reference.place(x:43,z:161))
+    for query in [["--cell","0,0"], ["--cell","256,256"], ["--cell","43,161"],
+                  ["--projected","\(point.x),\(point.z)"], ["--geodetic","\(place.latitudeDeg),\(place.longitudeDeg)"]] {
+        let expected = try Engine.run(["locate",project.path] + query)
+        let actual = try Engine.run(["locate",maps.path] + query)
+        #expect(actual == expected)
+    }
+    // The editor replaces this same export after Clear origin. No old position may survive.
+    var cleared = try Project.read(Data(contentsOf:project))
+    cleared.gridReference = nil
+    try EngineExport.export(cleared,to:maps,replacing:true)
+    let header = try JSONDecoder().decode(Header.self,from:Data(contentsOf:manifest))
+    #expect(header.gridReference == nil)
+    #expect(throws:StudioError.self) { try Engine.run(["locate",maps.path,"--cell","43,161"]) }
+}
+
+@Test func locateRejectsInconsistentMapScalesAndRasters() throws {
+    let work = try folder()
+    defer { try? FileManager.default.removeItem(at:work) }
+    let maps = work.appendingPathComponent("Maps")
+    let samples = [UInt16](repeating:65535,count:65*65)
+    var project = try Engine.importing(TerrainWriter.binary(samples),named:"flat.u16",into:Project())
+    project.gridReference = GridReference(datumM:-15)
+    try EngineExport.export(project,to:maps)
+    let query = ["locate",maps.path,"--cell","64,64"]
+    let text = try Engine.run(query)
+    let result = try #require(JSONSerialization.jsonObject(with:Data(text.utf8)) as? [String:Any])
+    #expect(result["elevationM"] as? Double == 640.35)
+    let file = maps.appendingPathComponent("manifest.json")
+    let original = try Data(contentsOf:file)
+    let manifest = try #require(JSONSerialization.jsonObject(with:original) as? [String:Any])
+    let changes: [(String,Any)] = [("metersPerStep",0), ("bits",8), ("rawByteOrder","big"), ("raw","other.r16")]
+    for (field,value) in changes {
+        var changed = manifest
+        var height = try #require(manifest["height"] as? [String:Any])
+        height[field] = value
+        changed["height"] = height
+        try TerrainWriter.json(changed,to:file)
+        #expect(throws:StudioError.self) { try Engine.run(query) }
+    }
+    try original.write(to:file)
+    let raw = maps.appendingPathComponent("height.r16")
+    var bytes = try Data(contentsOf:raw)
+    bytes[bytes.count-1] = 255 // This flat map's nominal maximum exceeds UInt16 in centimetres.
+    try bytes.write(to:raw)
+    #expect(throws:StudioError.self) { try Engine.run(query) }
+    try bytes.dropLast().write(to:raw)
+    #expect(throws:StudioError.self) { try Engine.run(query) }
+}
+
 @Test func mapsReplaceOnlyAnEarlierExportOfTheSameKind() throws {
     let work = try folder()
     defer { try? FileManager.default.removeItem(at:work) }

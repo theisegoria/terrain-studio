@@ -78,6 +78,10 @@ private struct ExportOptions: View {
             }
             .font(.callout).foregroundStyle(.secondary)
             .frame(width:420,height:34,alignment:.topLeading)
+            if project.gridReference != nil {
+                Label("The manifest includes this map’s location.", systemImage: "location")
+                    .font(.callout)
+            }
         }
         .padding(16)
     }

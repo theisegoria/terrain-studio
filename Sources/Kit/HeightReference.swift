@@ -188,29 +188,98 @@ extension Engine {
         var elevationM, latitudeDeg, longitudeDeg, pointScale, convergenceDeg, gridNorthBearingDeg: Double?
     }
 
+    /// A terrain folder stores centimetres directly. A maps folder stores the
+    /// same samples stretched over a 16-bit range. Identify them by manifest,
+    /// since the save panel allows arbitrary folder names.
+    private struct ExportGrid {
+        let reference: GridReference?
+        let side: Int
+        let raster: URL
+        let scale: EngineExport.Scale?
+
+        init(_ folder: URL) throws {
+            struct Header: Decodable {
+                let format: String
+                let version: Int
+                let gridReference: GridReference?
+            }
+            let data = try Data(contentsOf: folder.appendingPathComponent("manifest.json"))
+            let decoder = JSONDecoder()
+            let header = try decoder.decode(Header.self, from: data)
+            reference = header.gridReference
+            if header.format == "terrain-maps" {
+                struct Maps: Decodable {
+                    struct Height: Decodable {
+                        let raw, rawByteOrder: String
+                        let bits: Int
+                        let minimumMeters, maximumMeters, metersPerStep: Double
+                    }
+                    let samplesPerSide, spacingMeters, sizeMeters: Int
+                    let height: Height
+                }
+                let maps = try decoder.decode(Maps.self, from: data)
+                let h = maps.height
+                guard header.version == 1, (2...4097).contains(maps.samplesPerSide),
+                      maps.spacingMeters == 1, maps.sizeMeters == maps.samplesPerSide - 1,
+                      h.raw == "height.r16", h.rawByteOrder == "little", h.bits == 16,
+                      let scale = EngineExport.Scale(minimumMeters: h.minimumMeters, maximumMeters: h.maximumMeters,
+                                                    metersPerStep: h.metersPerStep) else {
+                    throw StudioError("Check the heightmap size, scale and raw format in the maps manifest.")
+                }
+                side = maps.samplesPerSide
+                raster = folder.appendingPathComponent("height.r16")
+                self.scale = scale
+            } else {
+                struct Terrain: Decodable { let width, height: Int }
+                let terrain = try decoder.decode(Terrain.self, from: data)
+                guard header.format == "terrain", header.version == 1, (2...4097).contains(terrain.width),
+                      terrain.height == terrain.width else {
+                    throw StudioError("Expected a terrain bundle with square centimetre heights.")
+                }
+                side = terrain.width
+                raster = folder.appendingPathComponent("height.u16")
+                scale = nil
+            }
+            let info = try raster.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true, info.fileSize == 2 * side * side else {
+                throw StudioError("Incorrect raster length for \(raster.lastPathComponent)")
+            }
+        }
+
+        /// Locating one cell need not load or rescale every height on a large grid.
+        func height(at index: Int) throws -> UInt16 {
+            let file = try FileHandle(forReadingFrom: raster)
+            defer { try? file.close() }
+            try file.seek(toOffset: UInt64(2 * index))
+            guard let bytes = try file.read(upToCount: 2), bytes.count == 2 else {
+                throw StudioError("Incorrect raster length for \(raster.lastPathComponent)")
+            }
+            let value = UInt16(bytes[0]) | UInt16(bytes[1]) << 8
+            guard let scale else { return value }
+            guard let cm = scale.centimetres(value) else {
+                throw StudioError("The height sample does not match the exported scale.")
+            }
+            return cm
+        }
+    }
+
     /// Convert between samples, projected metres and WGS 84 degrees with the saved reference.
     static func locateCommand(_ args: [String]) throws -> String {
         guard args.count == 4 else { throw StudioError(verbatim:help) }
         let url = URL(fileURLWithPath:args[1])
-        let reference: GridReference?, heights: [UInt16], n: Int
-        if url.pathExtension.lowercased() == outputExtension {
-            struct Manifest: Decodable {
-                let format: String
-                let version, width, height: Int
-                let gridReference: GridReference?
-            }
-            let m = try JSONDecoder().decode(Manifest.self,from:Data(contentsOf:url.appendingPathComponent("manifest.json")))
-            let bytes = try Data(contentsOf:url.appendingPathComponent("height.u16"))
-            guard m.format == "terrain", m.version == 1, (2...4097).contains(m.width), m.height == m.width,
-                  bytes.count == 2*m.width*m.width else { throw StudioError("Expected a terrain bundle with square centimetre heights.") }
-            reference = m.gridReference
-            n = m.width
-            heights = bytes.withUnsafeBytes { $0.bindMemory(to:UInt16.self).map { UInt16(littleEndian:$0) } }
+        let reference: GridReference?, height: (Int) throws -> UInt16, n: Int
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
+            let grid = try ExportGrid(url)
+            reference = grid.reference
+            n = grid.side
+            height = grid.height(at:)
         } else {
             let project = try Project.read(Data(contentsOf:url))
             n = (1<<Int(project["power"]))+1
             reference = project.gridReference
-            heights = reference == nil ? [] : try Landscape(project,size:n).height
+            let heights = reference == nil ? [] : try Landscape(project,size:n).height
+            height = { heights[$0] }
         }
         guard let reference else { throw StudioError("This map has no grid reference. Import it with --origin-m.") }
         try reference.validate()
@@ -242,7 +311,8 @@ extension Engine {
         if inside {
             result.cellX = Int(x)
             result.cellZ = Int(z)
-            result.elevationM = reference.coordinate(x:Int(x),z:Int(z),heightCM:heights[Int(z)*n+Int(x)]).y
+            let cm = try height(Int(z)*n+Int(x))
+            result.elevationM = reference.coordinate(x:Int(x),z:Int(z),heightCM:cm).y
         }
         if let place = reference.place(x:position.x,z:position.y) {
             result.latitudeDeg = place.latitudeDeg
