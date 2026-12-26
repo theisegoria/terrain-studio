@@ -90,6 +90,12 @@ struct Drainage {
         return i + Self.dx[d] + size * Self.dz[d]
     }
 
+    /// A centimetre reservoir can hold 655,350 mm. Only the transient
+    /// solver requires the initial column to fit in 16-bit millimetres.
+    func seedDepthMM(at i: Int, groundCM: UInt16, threshold: UInt32) -> Int {
+        max(10 * (Int(level[i]) - Int(groundCM)), area[i] >= threshold ? 10 : 0)
+    }
+
     /// Segments terminate at a confluence or an outlet. Coordinates are grid [x,z].
     func rivers(threshold: UInt32) -> [[[Int]]] {
         var incoming = [UInt8](repeating: 0, count: area.count)
@@ -133,7 +139,11 @@ struct Drainage {
 /// reuses the exact same ground, water, local grades and height advantages.
 public struct TraversalSnapshot: Sendable {
     public let size: Int
-    public let heightCM, depthMM, gradePercent: [UInt16]
+    public let heightCM, gradePercent: [UInt16]
+    /// Compact depths, saturated at 65,535 mm for deep static reservoirs.
+    /// Use waterDepthMM(at:) for a measurement or a threshold comparison.
+    public let depthMM: [UInt16]
+    fileprivate let deepLevelsCM: [UInt16]?
     public let advantageCM: [Int32]
     public let waterTicks: Int?
     let gridReference: GridReference?
@@ -143,20 +153,44 @@ public struct TraversalSnapshot: Sendable {
             throw StudioError("Use a whole terrain grid exponent from 6 through 11.")
         }
         let map = try Landscape(project, size: (1 << power) + 1)
-        let water = project["waterEnabled"] == 1 ? try TransientWater(map, project: project) : nil
-        let depths = try water?.depth ?? TransientWater.seed(ground: map.height, drainage: map.water, threshold: map.threshold)
-        try self.init(height: map.height, depthMM: depths, size: map.n, waterTicks: water?.ticks,
-                      gridReference: map.gridReference)
+        if project["waterEnabled"] == 1 {
+            let water = try TransientWater(map, project: project)
+            try self.init(height: map.height, depthMM: water.depth, size: map.n, waterTicks: water.ticks,
+                          gridReference: map.gridReference)
+        } else {
+            // Share the drainage levels only if some static depths overflow.
+            // All other snapshots keep their original memory footprint.
+            var deep = false
+            let depths = try map.height.indices.map { i -> UInt16 in
+                if i & 8191 == 0 { try Task.checkCancellation() }
+                let mm = map.water.seedDepthMM(at: i, groundCM: map.height[i], threshold: map.threshold)
+                if mm > UInt16.max { deep = true }
+                return UInt16(clamping: mm)
+            }
+            try self.init(height: map.height, depthMM: depths, size: map.n, gridReference: map.gridReference,
+                          deepLevelsCM: deep ? map.water.level : nil)
+        }
+    }
+
+    /// Exact depth in millimetres at a row-major sample index.
+    public func waterDepthMM(at i: Int) -> Int {
+        let mm = depthMM[i]
+        if mm == .max, let deepLevelsCM {
+            return 10 * (Int(deepLevelsCM[i]) - Int(heightCM[i]))
+        }
+        return Int(mm)
     }
 
     init(height: [UInt16], depthMM: [UInt16], size n: Int, waterTicks: Int? = nil,
-         gridReference: GridReference? = nil) throws {
-        guard (2...2049).contains(n), height.count == n*n, depthMM.count == n*n else {
+         gridReference: GridReference? = nil, deepLevelsCM: [UInt16]? = nil) throws {
+        guard (2...2049).contains(n), height.count == n*n, depthMM.count == n*n,
+              deepLevelsCM == nil || (waterTicks == nil && deepLevelsCM?.count == n*n) else {
             throw StudioError("Use matching square grids with at most 2049 cells on each side.")
         }
         size = n
         heightCM = height
         self.depthMM = depthMM
+        self.deepLevelsCM = deepLevelsCM
         self.waterTicks = waterTicks
         self.gridReference = gridReference
         // A 1 cm rise over 1 m is a 1% grade. Opposing edges are separate
@@ -196,7 +230,7 @@ public struct GameplayMaps: Sendable {
         var pass = [UInt8](repeating: 0, count: n*n), count = 0
         for i in pass.indices {
             if i & 8191 == 0 { try Task.checkCancellation() }
-            if depthMM[i] <= depth && snapshot.gradePercent[i] <= grade {
+            if snapshot.waterDepthMM(at: i) <= depth && snapshot.gradePercent[i] <= grade {
                 pass[i] = 255
                 count += 1
             }
@@ -343,9 +377,18 @@ public struct GameplayMaps: Sendable {
                 "advantageRadiusMeters": 8, "advantageUnit": "cm", "trueValue": 255,
                 "waterSource": snapshot.waterTicks == nil ? "drainage-seed" : "transient",
                 "waterTicks": snapshot.waterTicks ?? 0, "crc32": crc,
-                "heightCRC32": TransientWater.checksum(TerrainWriter.binary(snapshot.heightCM)),
-                "waterCRC32": TransientWater.checksum(TerrainWriter.binary(snapshot.depthMM))
+                "heightCRC32": TransientWater.checksum(TerrainWriter.binary(snapshot.heightCM))
             ]
+            if snapshot.deepLevelsCM != nil {
+                let depths = try snapshot.depthMM.indices.map { i -> UInt32 in
+                    if i & 8191 == 0 { try Task.checkCancellation() }
+                    return UInt32(snapshot.waterDepthMM(at: i))
+                }
+                manifest["waterSampleBits"] = 32
+                manifest["waterCRC32"] = TransientWater.checksum(TerrainWriter.binary(depths))
+            } else {
+                manifest["waterCRC32"] = TransientWater.checksum(TerrainWriter.binary(snapshot.depthMM))
+            }
             if let reference = snapshot.gridReference {
                 manifest["gridReference"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reference))
             }

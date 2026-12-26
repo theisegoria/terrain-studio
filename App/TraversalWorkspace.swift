@@ -85,7 +85,7 @@ private actor TraversalWorker {
             case .overview where choke[i] != 0: base = .choke
             case .overview where ford[i] != 0: base = .ford
             case .overview, .access:
-                base = pass[i] != 0 ? .open : depth[i] > maps.depth ? .deep : .steep
+                base = pass[i] != 0 ? .open : values.waterDepthMM(at: i) > maps.depth ? .deep : .steep
             case .ford: base = ford[i] != 0 ? .ford : depth[i] > 0 ? .water : .ground
             case .choke: base = choke[i] != 0 ? .choke : pass[i] != 0 ? .open : .ground
             case .relief: base = relief[i] > 0 ? .high : relief[i] < 0 ? .low : .level
@@ -352,10 +352,10 @@ private struct TraversalInspector: View {
                 if maps.chokepoints[i] != 0 { Label("Chokepoint",systemImage:"arrow.left.and.right") }
             } else {
                 if input.gradePercent[i] > maps.grade { Label("Too steep",systemImage:"mountain.2") }
-                if input.depthMM[i] > maps.depth { Label("Too deep",systemImage:"water.waves") }
+                if input.waterDepthMM(at:i) > maps.depth { Label("Too deep",systemImage:"water.waves") }
             }
             LabeledContent("Grade",value:"\(input.gradePercent[i])%")
-            LabeledContent("Water depth",value:"\(input.depthMM[i]) mm")
+            LabeledContent("Water depth",value:"\(input.waterDepthMM(at:i)) mm")
             LabeledContent("Ground",value:"\(input.heightCM[i]) cm")
             LabeledContent("Local relief",value:"\(input.advantageCM[i]) cm")
         }

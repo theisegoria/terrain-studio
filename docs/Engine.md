@@ -10,6 +10,10 @@ On the 257 × 257 River valley sample, those limits admit 4,683 of 66,049 cells,
 
 Run `terrain-studio gameplay sample.terrainproject --max-grade-pct 35 --max-depth-mm 450 --out maps` to analyse the full 1 m heightfield without changing the project or its bundle. The two limits are optional. Water comes from the project's transient simulation when enabled, otherwise from the initial lake and river depths. The manifest records this choice, both input checksums, grid reference when present, and a CRC32 for each raster.
 
+With transient water off, traversal measures lakes up to 655.35 m deep. The movement limit still tops out at 65,535 mm, so deeper water always blocks a crossing. StudioKit callers can read the exact depth with `TraversalSnapshot.waterDepthMM(at:)`. The compact `depthMM` array caps values at 65,535 mm. A genuine transient depth of exactly 65,535 mm remains passable at that limit if the grade allows it.
+
+`waterCRC32` covers row-major little-endian millimetres. For a static map with any depth above 65,535 mm, the manifest sets `waterSampleBits` to 32 and the checksum covers unsigned 32-bit samples across the whole grid. Otherwise the field is absent and the checksum keeps its original unsigned 16-bit encoding. Transient simulation still requires every initial depth to fit in 16 bits.
+
 Rows run west to east, ordered from the first to the last grid row. The three masks use 255 for true and 0 for false.
 
 - `passability.u8` marks cells within the depth limit whose elevation difference to every available orthogonal neighbour is within the grade limit. On this grid 35% means at most 35 cm in 1 m.

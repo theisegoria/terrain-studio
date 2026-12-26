@@ -17,9 +17,8 @@ struct TransientWater {
 
     static func seed(ground: [UInt16], drainage: Drainage, threshold: UInt32) throws -> [UInt16] {
         try ground.indices.map { i in
-            let lake = 10 * (Int(drainage.level[i]) - Int(ground[i]))
-            let river = drainage.area[i] >= threshold ? 10 : 0
-            guard let depth = UInt16(exactly: max(lake, river)) else {
+            let mm = drainage.seedDepthMM(at: i, groundCM: ground[i], threshold: threshold)
+            guard let depth = UInt16(exactly: mm) else {
                 throw StudioError("Initial lake depth exceeds 65.535 m. Reduce the relief or drain the basin.")
             }
             return depth

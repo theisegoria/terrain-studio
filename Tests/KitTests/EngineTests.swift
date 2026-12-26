@@ -93,6 +93,72 @@ import Testing
     #expect(throws:StudioError.self) { try TraversalSnapshot(project:p) }
 }
 
+@Test func gameplayKeepsDeepStaticLakesOutOfFordsAndExportsExactDepths() throws {
+    // Each pool has a flat centre, so only the water limit can block it.
+    let n = 65
+    var ground = [UInt16](repeating: .max, count: n*n)
+    for (x,drop) in [(10,6553),(32,6554),(54,65535)] {
+        for z in 31...33 { for col in (x-1)...(x+1) {
+            ground[z*n+col] -= UInt16(drop)
+        }}
+    }
+    var p = try Engine.importing(TerrainWriter.binary(ground),named:"reservoirs.u16",into:Project())
+    let snapshot = try TraversalSnapshot(project:p)
+    let shallow = 32*n+10, deep = 32*n+32, bottom = 32*n+54
+    #expect(snapshot.waterTicks == nil)
+    #expect(snapshot.waterDepthMM(at:shallow) == 65_530)
+    #expect(snapshot.waterDepthMM(at:deep) == 65_540)
+    #expect(snapshot.waterDepthMM(at:bottom) == 655_350)
+    let maps = try GameplayMaps(snapshot:snapshot,grade:0,depth:65_535)
+    #expect(maps.passability[shallow] == 255 && maps.passability[0] == 255)
+    for i in [deep,bottom] {
+        #expect(snapshot.gradePercent[i] == 0)
+        #expect(maps.passability[i] == 0 && maps.fords[i] == 0 && maps.chokepoints[i] == 0)
+    }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+    defer { try? FileManager.default.removeItem(at:root) }
+    let project = root.appendingPathComponent("reservoirs.terrainproject")
+    let output = root.appendingPathComponent("maps")
+    try p.encoded().write(to:project)
+    _ = try Engine.run(["gameplay",project.path,"--max-grade-pct","0","--max-depth-mm","65535","--out",output.path])
+    let pass = try Data(contentsOf:output.appendingPathComponent("passability.u8"))
+    #expect(pass == Data(maps.passability))
+    let bytes = try Data(contentsOf:output.appendingPathComponent("manifest.json"))
+    let meta = try #require(JSONSerialization.jsonObject(with:bytes) as? [String:Any])
+    #expect(meta["waterSource"] as? String == "drainage-seed")
+    #expect(meta["waterSampleBits"] as? Int == 32)
+    let map = try Landscape(p,size:n)
+    let expected = ground.indices.map { i -> UInt32 in
+        let lake = 10 * UInt32(UInt16.max-ground[i])
+        return max(lake, map.water.area[i] >= map.threshold ? 10 : 0)
+    }
+    #expect(meta["waterCRC32"] as? UInt32 == TransientWater.checksum(TerrainWriter.binary(expected)))
+    p["waterEnabled"] = 1
+    #expect(throws: StudioError.self) { try TraversalSnapshot(project:p) }
+}
+
+@Test func gameplayPreservesTheCompactSeedAndExactTransientMaximum() throws {
+    var project = Project()
+    project["power"] = 6
+    let map = try Landscape(project,size:65)
+    let seed = try TransientWater.seed(ground:map.height,drainage:map.water,threshold:map.threshold)
+    let snapshot = try TraversalSnapshot(project:project)
+    #expect(snapshot.depthMM == seed)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    try GameplayMaps(snapshot:snapshot,grade:35,depth:450).export(to:root)
+    let bytes = try Data(contentsOf:root.appendingPathComponent("manifest.json"))
+    let meta = try #require(JSONSerialization.jsonObject(with:bytes) as? [String:Any])
+    #expect(meta["waterSampleBits"] == nil)
+    #expect(meta["waterCRC32"] as? UInt32 == TransientWater.checksum(TerrainWriter.binary(seed)))
+
+    let exact = try TraversalSnapshot(height:[0,0,0,0],depthMM:[65535,0,0,0],size:2,waterTicks:1)
+    #expect(exact.waterDepthMM(at:0) == 65_535)
+    let maps = try GameplayMaps(snapshot:exact,grade:0,depth:65_535)
+    #expect(maps.passability[0] == 255)
+}
+
 @Test func drainageRoutesNearTiesToTheSteepestOutletAndWritesItsCatchment() throws {
     // 99² = 9801 beats 2 × 70² = 9800. The old diagonal weight rounded this down.
     let heights: [UInt16] = [1000, 1000, 1000,
