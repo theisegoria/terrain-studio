@@ -101,6 +101,8 @@ Choose **Brushes** (Shift-Command-B). Select **3D** for the surface or **Map** f
 
 In **Map**, press and drag to paint, then release to commit one undoable stroke. Escape cancels it. The stroke keeps the tool, radius and strength you chose when you pressed. Resizing the map or changing its preview cancels an unfinished stroke.
 
+With **Flow** on, the brush map marks each pixel containing a river sample, including the outlet. This keeps one-metre channels visible between the map’s terrain samples in **Full**. Gold protection markers take priority. A blue pixel shows the river’s route and can cover more than one metre. Use the exported grid for precise measurements.
+
 In **3D**, hold Option before pressing the mouse button to orbit. Each drag keeps the mode it started in, even if you change the modifier key. Point at the slope and check the white radius ring. Click to dab or drag to trace a stroke. The gold trail previews its footprint. Release to add one undoable layer. Esc cancels an active 3D stroke. To prevent accidental edits across a gap, the path stops when the pointer leaves the terrain or jumps across a depth discontinuity. Wait for the new surface before starting another stroke. Switch to **Orbit camera** (Shift-Command-B) to navigate without the brush.
 
 Both views keep the first and last points of a long stroke. At the 256-point limit, each new point replaces the least pronounced bend along the path. This helps preserve tight turns when you double back to protect a strip of land before raising the ground beside it. Existing projects replay their saved points unchanged.
@@ -134,7 +136,7 @@ Each window keeps its last successful terrain solve in memory. Another edit canc
 | Change transient rainfall or water ticks | The terrain, steady drainage and river drawing order |
 | Edit a cave or switch overlays | The same solved ground, peak and river reaches at that resolution |
 
-The preview keeps one 32-bit sample index per visible river segment, even when flow is hidden. It uses the same cutoff and junctions as `rivers.json` without building the export polylines on each redraw. A change to the terrain or the cutoff in cells rebuilds the index.
+The preview keeps one 32-bit sample index per visible river segment and a brush map mask of up to 129 × 129 bytes, even when flow is hidden. It uses the same cutoff and junctions as `rivers.json` without building the export polylines on each redraw. A change to the terrain or the cutoff in cells rebuilds the index and mask.
 
 The editor records each brush's previous heights or protection within its bounding rectangle. Up to 16 MiB of these patches are kept per window, in addition to the base, completed solve and scatter tiles. Older edits outside that budget replay from the cached base. Changing the source, generator, plateau or evaluation grid starts a fresh base. Learned and physical views keep their solver results separate. A brush can move a drainage divide far away, so erosion and drainage downstream of a height edit still cover the full evaluation grid.
 

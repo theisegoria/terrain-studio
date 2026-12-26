@@ -6,16 +6,26 @@ struct TerrainPreviewSummary: Sendable {
     let peak: UInt16
     let riverOrigins: [UInt32]
     let reaches: Int
+    let mapStep, mapSide: Int
+    let mapFlow: [Bool]
 
     init(_ map: Landscape) throws {
         try Task.checkCancellation()
         var highest: UInt16 = 0
         var origins = [UInt32]()
         var incoming = [UInt8](repeating: 0, count: map.height.count)
+        // MapDrag uses normalized coordinates across the entire image. Bin all
+        // river samples into those pixels, including the last row and column.
+        // Reading just the terrain colour sample would miss subpixel channels.
+        let span = map.n - 1, step = max(1, span / 128), side = span / step + 1
+        let pixel = (0..<map.n).map { min(side - 1, $0 * side / span) }
+        var flow = [Bool](repeating: false, count: side * side)
         for i in map.height.indices {
             if i.isMultiple(of: 16_384) { try Task.checkCancellation() }
             highest = max(highest, map.height[i])
-            guard map.water.area[i] >= map.threshold, let j = map.water.downstream(i) else { continue }
+            guard map.water.area[i] >= map.threshold else { continue }
+            flow[pixel[i / map.n] * side + pixel[i % map.n]] = true
+            guard let j = map.water.downstream(i) else { continue }
             origins.append(UInt32(i))
             incoming[j] += 1
         }
@@ -29,6 +39,9 @@ struct TerrainPreviewSummary: Sendable {
         peak = highest
         riverOrigins = origins
         reaches = count
+        mapStep = step
+        mapSide = side
+        mapFlow = flow
     }
 }
 

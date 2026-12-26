@@ -260,11 +260,11 @@ public enum Engine {
         var preview = Preview(mesh: mesh, metrics: metrics, curves: [profile.map { Float(map.original[$0]) / 100 }, profile.map { Float(map.height[$0]) / 100 }],
            labels: ["Start · m", learned ? "Estimate · m" : "Eroded · m"])
         preview.surface = surface
-        let mapStep = max(1,(n-1)/128), mapSize = (n-1)/mapStep + 1
+        let mapStep = summary.mapStep, mapSize = summary.mapSide
         preview.mapColors = (0..<(mapSize*mapSize)).map { position in
             let i = ((position / mapSize) * n + position % mapSize) * mapStep
             if showProtection && map.protected[i] { return V(0.98, 0.78, 0.26) }
-            if showFlow && map.water.area[i] >= map.threshold { return V(0.09, 0.53, 0.76) }
+            if showFlow && summary.mapFlow[position] { return V(0.09, 0.53, 0.76) }
             return color(i)
         }
         return preview

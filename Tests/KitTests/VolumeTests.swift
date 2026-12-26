@@ -285,7 +285,7 @@ private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
             if cursor == start { break }
         }
         guard count == link.count else {
-            throw StudioError("Disconnected triangle fans at \(surface.positions[index]).")
+            throw StudioError(verbatim: "Disconnected triangle fans at \(surface.positions[index]).")
         }
     }
 }

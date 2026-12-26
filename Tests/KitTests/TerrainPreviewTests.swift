@@ -57,6 +57,8 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
                 let summary = try TerrainPreviewSummary(map)
                 #expect(summary.peak == heights.max())
                 #expect(summary.reaches == lines.count)
+                #expect(summary.mapSide == n && summary.mapStep == 1)
+                #expect(summary.mapFlow == map.water.area.map { $0 >= map.threshold })
                 #expect(summary.riverOrigins.map { Int($0) } == origins)
                 #expect(summary.riverOrigins.count == lines.reduce(0) { $0 + $1.count - 1 })
                 if threshold == 0.05 {
@@ -64,6 +66,68 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
                 }
                 if !channel && threshold == 4 { #expect(summary.riverOrigins.isEmpty && summary.reaches == 0) }
             }
+        }
+    }
+
+    @Test func brushMapKeepsNarrowRiversBetweenDisplaySamples() throws {
+        let n = 257, side = 129
+        let blue = SIMD3<Float>(0.09, 0.53, 0.76), gold = SIMD3<Float>(0.98, 0.78, 0.26)
+        for westbound in [false, true] {
+            // A one-metre channel between the even-numbered rows or columns.
+            // The banks run directly to it, then the water drains south or west.
+            let channel = westbound ? 129 : 127
+            var heights = [UInt16]()
+            for z in 0..<n {
+                for x in 0..<n {
+                    let bank = abs((westbound ? z : x) - channel)
+                    let rise = westbound ? x : n - 1 - z
+                    heights.append(UInt16(1000 + bank * 10 + rise))
+                }
+            }
+            var p = try Engine.importing(TerrainWriter.binary(heights), named: "stream.u16", into: Project())
+            p["catchment"] = 0.75
+            p["overlay.flow"] = 1
+            let map = try Landscape(p, size: n)
+            let lines = map.water.rivers(threshold: map.threshold)
+            try #require(lines.count == 1)
+            // Project the exported centreline through the brush's normalized
+            // image coordinates, independently of the preview's integer bins.
+            func pixel(_ coordinate: Int) -> Int {
+                let fraction = Double(coordinate) / Double(n - 1)
+                return min(side - 1, Int(fraction * Double(side)))
+            }
+            let expected = Set(lines[0].map { pixel($0[1]) * side + pixel($0[0]) })
+            let oldCount = map.height.indices.count { i in
+                (i / n).isMultiple(of: 2) && (i % n).isMultiple(of: 2) && map.water.area[i] >= map.threshold
+            }
+            #expect(oldCount == 0 && expected.count == 128)
+            let outlet = westbound ? pixel(channel) * side : (side - 1) * side + pixel(channel)
+            var cache = TerrainPreviewCache()
+            func colors() throws -> [SIMD3<Float>] {
+                let frame = try Engine.preview(p, mode: 5, time: 0, cache: &cache)
+                #expect(frame.metrics[3].1 == "1")
+                return frame.mapColors
+            }
+            let shown = try colors()
+            try #require(shown.count == side * side)
+            let actual = Set(shown.indices.filter { shown[$0] == blue })
+            print("Brush map river pixels, stride sampling", oldCount, "projected", actual.count,
+                  "expected", expected.count, "outlet", outlet)
+            #expect(actual == expected && shown[outlet] == blue)
+            p["overlay.flow"] = 0
+            let hidden = try colors()
+            #expect(cache.reused.summary && !hidden.contains(blue))
+            #expect(Set(shown.indices.filter { shown[$0] != hidden[$0] }) == expected)
+
+            p["overlay.flow"] = 1
+            p["overlay.protection"] = 1
+            p.brushes = [BrushLayer(kind: .protect, path: [[0.5, 0.5]], radius: 0.025, strength: 1)]
+            let protected = try colors()
+            #expect(expected.contains { protected[$0] == gold })
+            #expect(protected[outlet] == blue)
+            p["overlay.protection"] = 0
+            let restored = try colors()
+            #expect(cache.reused.summary && restored == shown)
         }
     }
 
