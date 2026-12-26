@@ -15,6 +15,7 @@ public enum BrushKind: String, Codable, Sendable, CaseIterable {
 public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
     public enum AnchorSampling: String, Codable, Sendable { case surface }
     public enum MinimumRadius: String, Codable, Sendable { case oneCell }
+    public enum RampGrade: String, Codable, Sendable { case path }
 
     public let id: UUID
     public var kind: BrushKind
@@ -27,6 +28,8 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
     /// Older documents replay the exact fractional footprint, even if it
     /// missed every sample on the smallest grid.
     public let minimumRadius: MinimumRadius?
+    /// Unmarked ramps project onto the straight line between their endpoints.
+    public let rampGrade: RampGrade?
 
     public init(kind: BrushKind, path: [SIMD2<Double>], radius: Double, strength: Double) {
         id = UUID()
@@ -37,6 +40,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
         self.enabled = true
         anchorSampling = kind == .flatten || kind == .ramp ? .surface : nil
         minimumRadius = radius < 1.0 / 64 ? .oneCell : nil
+        rampGrade = kind == .ramp ? .path : nil
     }
 
     /// Display and solve use the same minimum support. A 1% dab at the
@@ -165,11 +169,18 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
             return row.offset + x - row.x.lowerBound
         }
         var weight = [Float](repeating: 0, count: bounds.count)
+        // Grade switchbacks by the distance walked along the stroke. A map
+        // drag can visit one sample several times. Keep the strongest pass
+        // (first on ties) using one byte per sample for up to 256 points.
+        let followsPath = kind == .ramp && rampGrade == .path && path.count > 2 && from != to
+        var nearest = [UInt8](repeating: 0, count: followsPath ? bounds.count : 0)
+        var distanceAlongPath = [Double]()
         var touched = [Int]()
         var a = start
-        for point in path {
+        for (index, point) in path.enumerated() {
             try Task.checkCancellation()
             let b = point * span, line = b - a
+            if followsPath { distanceAlongPath.append((distanceAlongPath.last ?? 0) + simd_length(line)) }
             let length = max(1e-12, simd_length_squared(line))
             let segment = Segment(a, b, radius: r, size: n)
             for z in segment.z {
@@ -185,6 +196,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
                     let value = Float((1 - distance) * (1 - distance) * (1 + 2 * distance))
                     let local = base + x
                     if weight[local] == 0 { touched.append(i) }
+                    if followsPath && value > weight[local] { nearest[local] = UInt8(index) }
                     weight[local] = max(weight[local],value)
                 }
             }
@@ -194,6 +206,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
         let original = kind == .smooth ? h : []
         for (position, i) in touched.enumerated() {
             if position.isMultiple(of: 16_384) { try Task.checkCancellation() }
+            let local = offset(i % n, i / n)
             let current = Double(h[i])
             let target: Double
             switch kind {
@@ -202,9 +215,21 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
             case .lower: target = current - relief * 25
             case .flatten: target = from
             case .ramp:
-                let p = SIMD2(Double(i % n),Double(i / n)) - start
-                let axis = end - start
-                let f = max(0,min(1,simd_dot(p,axis) / max(1e-12,simd_length_squared(axis))))
+                let point = SIMD2(Double(i % n),Double(i / n))
+                let f: Double
+                if let total = distanceAlongPath.last, total > 0 {
+                    // A stroke can end on an earlier leg. The endpoint
+                    // itself always retains its original sampled elevation.
+                    if point == end { continue }
+                    let j = Int(nearest[local]), k = max(0, j - 1)
+                    let origin = path[k] * span, direction = path[j] * span - origin
+                    let length = distanceAlongPath[j] - distanceAlongPath[k]
+                    let along = length > 0 ? simd_dot(point - origin, direction) / length : 0
+                    f = (distanceAlongPath[k] + min(length, max(0, along))) / total
+                } else {
+                    let axis = end - start
+                    f = max(0,min(1,simd_dot(point - start,axis) / max(1e-12,simd_length_squared(axis))))
+                }
                 target = from + f * (to - from)
             case .smooth:
                 let x = i % n, z = i / n
@@ -217,7 +242,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
                 }
                 target = Double(total) / Double(count)
             }
-            let value = current + (target - current) * strength * Double(weight[offset(i % n, i / n)])
+            let value = current + (target - current) * strength * Double(weight[local])
             h[i] = UInt16(min(65535,max(0,value.rounded())))
         }
     }

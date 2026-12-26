@@ -121,6 +121,10 @@ Raise and Lower change elevation by up to one quarter of the relief multiplied b
 
 Flatten uses the ground elevation at the start of the stroke. Ramp grades between the two endpoints. New strokes read the current layer's input heights at the exact coordinates, using the same triangle diagonal as the mesh. For example, a ramp along a straight slope keeps its centreline grade even when both ends fall between samples.
 
+When you drag a Ramp around bends, the grade follows the distance along the drawn path. A 96 m switchback that climbs 24 m gains 8 m on each 32 m leg at full strength. The brush still fades toward its edges and skips protected samples. Where the path crosses itself, the strongest pass wins and equal passes use the first one. If the stroke ends exactly on a grid sample, that sample keeps its original height.
+
+New Ramp layers store `"rampGrade": "path"`. Projects without this field retain the original grade along the straight line joining the endpoints. Redraw an older ramp to use the path distance. Earlier versions ignore the field when replaying a new project.
+
 The editor writes `"anchorSampling": "surface"` on new Flatten and Ramp layers. Include this field when writing these layers in project JSON for the CLI. Layers without it keep the original nearest-vertex heights, including after saving and reopening a project that mixes old and new strokes. Earlier versions ignore the field, so use the current app or CLI to replay new strokes accurately.
 
 Strokes are stored as normalized points in the document, so changing the export grid replays the same path. Each layer stores up to 256 points. There are at most 256 layers. The map first evaluates base heights and an optional protected plateau, then the ordered brush layers, erosion and drainage. The solver preview uses a 65 × 65 grid. The U-Net view uses up to 257 × 257 samples. Exports run the full configured resolution of 2 raised to the grid exponent, plus one sample on each axis. Exponents 6–11 span 65–2049 samples.

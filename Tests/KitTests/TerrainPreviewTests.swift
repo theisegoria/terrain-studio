@@ -327,6 +327,87 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
         }
     }
 
+    @Test func switchbackRampFollowsThePathAcrossPreviewUndoAndExport() throws {
+        let n = 65
+        let ground = (0..<(n*n)).map { UInt16(400 + 75 * ($0 / n)) }
+        var project = try Engine.importing(TerrainWriter.binary(ground), named: "hill.u16", into: Project())
+        func point(_ x: Double, _ z: Double) -> SIMD2<Double> { SIMD2(x, z) / 64 }
+        let path = [point(8, 8), point(40, 8), point(40, 40), point(8, 40)]
+        let locked = BrushLayer(kind: .protect, path: [point(16, 8)], radius: 1.0 / 64, strength: 1)
+        let ramp = BrushLayer(kind: .ramp, path: path, radius: 1.0 / 64, strength: 1)
+        project.brushes = [locked, ramp]
+        // Three 32 m legs climb 24 m in total. The two horizontal legs
+        // used to be level, with the entire climb on the middle leg.
+        var expected = ground
+        for step in 0...32 {
+            expected[8*n + 8 + step] = UInt16(1000 + 25*step)
+            expected[(8 + step)*n + 40] = UInt16(1800 + 25*step)
+            expected[40*n + 40 - step] = UInt16(2600 + 25*step)
+        }
+        expected[8*n + 16] = ground[8*n + 16]
+        let reopened = try Project.read(project.encoded())
+        var cache = TerrainPreviewCache()
+        let current = try cache.prepare(reopened, size: n).0
+        #expect(current.height == expected && current.protected[8*n + 16])
+
+        // The same layer IDs, anchors and geometry with the historical
+        // straight-line grade must invalidate just the ramp's undo patch.
+        var json = try #require(try JSONSerialization.jsonObject(with: project.encoded()) as? [String: Any])
+        var layers = try #require(json["brushes"] as? [[String: Any]])
+        #expect(layers[0]["rampGrade"] == nil && layers[1]["rampGrade"] as? String == "path")
+        layers[1].removeValue(forKey: "rampGrade")
+        json["brushes"] = layers
+        let old = try Project.read(JSONSerialization.data(withJSONObject: json))
+        let historical = try cache.prepare(old, size: n).0
+        #expect(cache.reused.strokes == 1 && cache.reused.restored == 1)
+        #expect(historical.height == ground)
+        #expect(try Project.read(old.encoded()).brushes?.last?.rampGrade == nil)
+        var reverse = reopened
+        reverse.brushes?[1].path.reverse()
+        let downhill = try cache.prepare(reverse, size: n).0
+        #expect(downhill.height == expected)
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Engine.export(reopened, to: folder)
+        #expect(try Data(contentsOf: folder.appendingPathComponent("height.u16")) == TerrainWriter.binary(expected))
+    }
+
+    @Test func switchbackRampMeasuresDiagonalDistanceBetweenFractionalAnchors() throws {
+        let n = 65
+        let ground = (0..<(n*n)).map { UInt16(1000 + 90 * ($0 % n)) }
+        var surface = TerrainSurface(n: n, relief: 70, height: ground, protected: Array(repeating: false, count: n*n))
+        let points: [SIMD2<Double>] = [[8.25, 8], [16, 8], [28, 24], [36.25, 24]]
+        try surface.apply(BrushLayer(kind: .ramp, path: points.map { $0 / 64 }, radius: 0.04, strength: 1))
+        // 7.75 + 20 (the 12 by 16 diagonal) + 8.25 = 36 m.
+        // The 1742.5 and 4262.5 cm anchors give a grade of 70 cm per metre.
+        #expect(surface.height[8*n + 16] == 2285)
+        #expect(surface.height[16*n + 22] == 2985)
+        #expect(surface.height[24*n + 28] == 3685)
+    }
+
+    @Test func switchbackRampChoosesOnePassAtCrossingsAndRetainsTheEndAnchor() throws {
+        let n = 65
+        func point(_ x: Double, _ z: Double) -> SIMD2<Double> { SIMD2(x, z) / 64 }
+        // Repeated points don't add distance. The last segment uses the
+        // final slot of the 256-point path.
+        var path = Array(repeating: point(8, 16), count: 252)
+        path += [point(56, 16), point(56, 24), point(32, 24), point(32, 8)]
+        var surface = TerrainSurface(n: n, relief: 30, height: Array(repeating: 1000, count: n*n),
+                                     protected: Array(repeating: false, count: n*n))
+        surface.height[8*n + 32] = 2920
+        try surface.apply(BrushLayer(kind: .ramp, path: path, radius: 2.0 / 64, strength: 0.5))
+        // 20 cm per metre at half strength. First pass wins the exact
+        // crossing at 24 m, the later pass wins one metre away at 87 m.
+        #expect(surface.height[16*n + 32] == 1240)
+        #expect(surface.height[17*n + 32] == 1870)
+        #expect(surface.height[17*n + 24] == 1080) // Half falloff at 16 m.
+        path[255] = point(32, 16)
+        surface.height[16*n + 32] = 2760
+        try surface.apply(BrushLayer(kind: .ramp, path: path, radius: 2.0 / 64, strength: 1))
+        #expect(surface.height[16*n + 32] == 2760)
+    }
+
     @Test func fractionalFlattenSamplesBothTrianglesAndOuterEdges() throws {
         let n = 65, last = n * n - 1
         var heights = [UInt16](repeating: 0, count: n * n)
