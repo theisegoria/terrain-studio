@@ -1,5 +1,9 @@
 # Ground Scan fixtures
 
+Launch with `-resetStore` to try an empty, temporary library with fresh settings and
+an in-memory pairing list. It leaves the saved scans and recordings in Documents alone.
+Use `-resetFirstRun` to show the introduction again for one session.
+
 The fixtures are recorded walks over surfaces whose true heights are known.
 They let the whole scan pipeline run without a phone: in `swift test` on the
 Mac, in the iOS unit tests, and in the app itself through the sample replays

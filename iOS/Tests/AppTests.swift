@@ -11,6 +11,35 @@ private func temporaryStore() throws -> ScanStore {
     return ScanStore(root: root)
 }
 
+@MainActor @Test func testLaunchDoesNotResetExistingWalksOrPreferences() throws {
+    let fm = FileManager.default
+    let original = try temporaryStore()
+    defer { try? fm.removeItem(at: original.root) }
+    let normal = LaunchOptions(arguments: [])
+    let test = LaunchOptions(arguments: ["-resetFirstRun", "-resetStore"])
+    #expect(normal.libraryRoot(documents: original.root) == original.root)
+    let first = test.libraryRoot(documents: original.root)
+    let next = test.libraryRoot(documents: original.root)
+    try #require(first != next && first != original.root && next != original.root)
+    try #require(first.deletingLastPathComponent().standardizedFileURL.path == fm.temporaryDirectory.standardizedFileURL.path)
+    try fm.createDirectory(at: first, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: first) }
+    let marker = first.appendingPathComponent("walk.gsfl")
+    try Data([42]).write(to:marker)
+    let reopened = ScanStore(root: next)
+    defer { try? fm.removeItem(at: next) }
+    #expect(reopened.scansFolder.deletingLastPathComponent().path == next.path)
+    #expect(try Data(contentsOf:marker) == Data([42]))
+    let suite = "GroundScanTests-" + UUID().uuidString
+    let saved = try #require(UserDefaults(suiteName:suite))
+    defer { saved.removePersistentDomain(forName:suite) }
+    saved.set(0.4, forKey:"percentile")
+    let local = test.settings(defaults:saved)
+    #expect(local.percentile == 0.2)
+    local.percentile = 0.1
+    #expect(normal.settings(defaults:saved).percentile == 0.4)
+}
+
 @MainActor
 private func wait(_ what: String, seconds: Double = 60, until done: () -> Bool) async throws {
     let end = Date().addingTimeInterval(seconds)

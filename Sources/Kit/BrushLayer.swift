@@ -14,6 +14,7 @@ public enum BrushKind: String, Codable, Sendable, CaseIterable {
 /// a change of export resolution. A layer stores a complete mouse stroke.
 public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
     public enum AnchorSampling: String, Codable, Sendable { case surface }
+    public enum MinimumRadius: String, Codable, Sendable { case oneCell }
 
     public let id: UUID
     public var kind: BrushKind
@@ -23,6 +24,9 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
     public var enabled: Bool
     /// Missing in earlier projects. Those strokes keep their nearest-vertex anchors.
     public let anchorSampling: AnchorSampling?
+    /// Older documents replay the exact fractional footprint, even if it
+    /// missed every sample on the smallest grid.
+    public let minimumRadius: MinimumRadius?
 
     public init(kind: BrushKind, path: [SIMD2<Double>], radius: Double, strength: Double) {
         id = UUID()
@@ -32,6 +36,19 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
         self.strength = strength
         self.enabled = true
         anchorSampling = kind == .flatten || kind == .ramp ? .surface : nil
+        minimumRadius = radius < 1.0 / 64 ? .oneCell : nil
+    }
+
+    /// Display and solve use the same minimum support. A 1% dab at the
+    /// centre of a 65 × 65 grid cell otherwise misses all four corners.
+    public static func effectiveRadius(_ requested: Double, cells: Int) -> Double {
+        guard cells > 0 else { return requested }
+        return max(requested, 1 / Double(cells))
+    }
+
+    private func radiusInCells(size n: Int) -> Double {
+        let fraction = minimumRadius == .oneCell ? Self.effectiveRadius(radius, cells: n-1) : radius
+        return fraction * Double(n-1)
     }
 
     static func validate(_ layers: [BrushLayer]) throws {
@@ -92,7 +109,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
 
     func bounds(size n: Int) throws -> Bounds {
         guard enabled, let first = path.first else { return Bounds(x: 0..<0, z: 0..<0, count: 0, rows: []) }
-        let span = Double(n - 1), r = radius * span
+        let span = Double(n - 1), r = radiusInCells(size: n)
         var low = first, high = first
         for point in path.dropFirst() {
             low = simd_min(low, point)
@@ -129,7 +146,7 @@ public struct BrushLayer: Identifiable, Codable, Equatable, Sendable {
     func apply(to h: inout [UInt16], mask: inout [Bool], size n: Int, relief: Double, bounds: Bounds) throws {
         guard enabled, let first = path.first, let last = path.last else { return }
         let span = Double(n - 1)
-        let r = radius * span
+        let r = radiusInCells(size: n)
         let start = first * span, end = last * span
         // Grade from the pre-stroke ground at each pointer location. Snapping
         // only the sampled height would shift a ramp on an already planar slope.

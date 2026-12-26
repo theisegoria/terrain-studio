@@ -103,6 +103,8 @@ Run `swift test -c release --filter TerrainReliefTests` to check grid sampling, 
 
 Choose **Brushes** (Shift-Command-B). Select **3D** for the surface or **Map** for a top-down view. Choose **Apply at coordinates…** (Option-Command-P) to enter precise start and end points, radius and strength. The upper-left corner of the map is (0, 0). The brush radius is a fraction of the map width.
 
+On the 65 × 65 grid, a 1% dab can fall between all four samples around the pointer. New strokes use a minimum radius of one grid cell for the preview ring, painting and export. The saved radius stays at the requested fraction, so a 1% brush returns to exactly 1% on grids of 129 × 129 or larger. Strokes narrower than 1/64 of the map width carry `"minimumRadius": "oneCell"` in the project. Strokes without this field keep their original footprint after reopening and saving.
+
 In **Map**, press and drag to paint, then release to commit one undoable stroke. Escape cancels it. The stroke keeps the tool, radius and strength you chose when you pressed. Resizing the map or changing its preview cancels an unfinished stroke.
 
 With **Flow** on, the brush map marks each pixel containing a river sample, including the outlet. This keeps one-metre channels visible between the map’s terrain samples in **Full**. Gold protection markers take priority. A blue pixel shows the river’s route and can cover more than one metre. Use the exported grid for precise measurements.

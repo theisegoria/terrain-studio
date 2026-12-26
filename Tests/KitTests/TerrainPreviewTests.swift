@@ -69,6 +69,39 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
         }
     }
 
+    @Test func brushMapGradesTheLastRowAndColumnAgainstLocalNeighbours() throws {
+        for n in [65, 257] {
+            // A uniform eastward descent of 20 or 5 cm per cell. The west
+            // edge is 12.8 m higher and cannot describe the eastern slope.
+            let heights = (0..<(n*n)).map { UInt16(2000 - 1280 * ($0 % n) / (n-1)) }
+            let side = min(129,n), last = side-1, centre = last/2
+            func preview(_ h: [UInt16]) throws -> Preview {
+                var p = try Engine.importing(TerrainWriter.binary(h), named: "grade.u16", into: Project())
+                p["catchment"] = 4
+                p["overlay.flow"] = 0
+                return try Engine.preview(p, mode: 5, time: 0)
+            }
+            let ramp = try preview(heights)
+            #expect(ramp.mapColors.count == side*side)
+            for (x,z) in [(last,centre), (centre,last), (last,last)] {
+                let fraction = Float(2000 - 1280*x/last) / 2000
+                let grass = SIMD3<Float>(0.21,0.38,0.12) + SIMD3<Float>(0.34,0.24,0.17) * fraction
+                #expect(ramp.mapColors[z*side+x] == grass)
+            }
+            // A real 2 m step one solver sample inland must still show
+            // rock, including when the brush map skips that inland row.
+            var ledges = heights
+            ledges[(n/2)*n+n-2] += 200
+            ledges[(n-2)*n+n/2] += 200
+            let cliff = try preview(ledges)
+            for (x,z) in [(last,centre), (centre,last)] {
+                let fraction = Float(2000 - 1280*x/last) / 2000
+                let rock = SIMD3<Float>(0.44,0.40,0.35) + SIMD3<Float>(repeating:fraction * 0.28)
+                #expect(cliff.mapColors[z*side+x] == rock)
+            }
+        }
+    }
+
     @Test func brushMapKeepsNarrowRiversBetweenDisplaySamples() throws {
         let n = 257, side = 129
         let blue = SIMD3<Float>(0.09, 0.53, 0.76), gold = SIMD3<Float>(0.98, 0.78, 0.26)
@@ -165,6 +198,78 @@ private func sameFrame(_ a: Preview, _ b: Preview) -> Bool {
         try check(reused: false)
         #expect(cache.reused.landscape)
         try check(reused: true)
+    }
+
+    @Test func minimumBrushReachesCellCornersWithoutChangingOldProjects() throws {
+        let n = 65
+        let flat = [UInt16](repeating: 400, count: n*n)
+        var project = try Engine.importing(TerrainWriter.binary(flat), named: "pad.u16", into: Project())
+        let point = SIMD2(10.5, 20.5) / 64
+        let raise = BrushLayer(kind: .raise, path: [point], radius: 0.01, strength: 1)
+        project.brushes = [raise]
+        let reopened = try Project.read(project.encoded())
+        #expect(reopened.brushes == [raise] && raise.radius == 0.01)
+        #expect(BrushLayer.effectiveRadius(raise.radius, cells: 64) == 1.0 / 64)
+        #expect(BrushLayer.effectiveRadius(raise.radius, cells: 128) == raise.radius)
+
+        var cache = TerrainPreviewCache()
+        let result = try cache.prepare(reopened, size: n).0
+        var expected = flat
+        // At sqrt(0.5) samples from the centre, the smooth falloff gives
+        // 20.71% of a 125 cm rise. The four corners get the same 26 cm.
+        for z in 20...21 { for x in 10...11 { expected[z*n+x] += 26 } }
+        #expect(result.height == expected)
+
+        var json = try #require(try JSONSerialization.jsonObject(with: project.encoded()) as? [String: Any])
+        var layers = try #require(json["brushes"] as? [[String: Any]])
+        #expect(layers[0]["minimumRadius"] as? String == "oneCell")
+        layers[0].removeValue(forKey: "minimumRadius")
+        json["brushes"] = layers
+        let old = try Project.read(JSONSerialization.data(withJSONObject: json))
+        let original = try cache.prepare(old, size: n).0
+        #expect(cache.reused.restored == 1 && original.height == flat)
+        let saved = String(decoding: try old.encoded(), as: UTF8.self)
+        #expect(!saved.contains("minimumRadius"))
+        let replayed = try cache.prepare(reopened, size: n).0
+        #expect(replayed.height == expected)
+
+        // Replaying the same path on a finer grid keeps its precise radius.
+        var fine = TerrainSurface(n: 129, relief: 5, height: Array(repeating: 400, count: 129*129),
+                                  protected: Array(repeating: false, count: 129*129))
+        var legacy = fine
+        try fine.apply(raise)
+        let originalLayer = try #require(old.brushes?.first)
+        try legacy.apply(originalLayer)
+        #expect(fine.height == legacy.height && fine.height[41*129+21] == 525)
+    }
+
+    @Test func minimumProtectSurvivesUndoRedoAndExportAtTheOuterEdge() throws {
+        let n = 65
+        let flat = [UInt16](repeating: 500, count: n*n)
+        var project = try Engine.importing(TerrainWriter.binary(flat), named: "pad.u16", into: Project())
+        let path = [SIMD2(63.5, 63.5) / 64]
+        let protect = BrushLayer(kind: .protect, path: path, radius: 0.01, strength: 1)
+        let lower = BrushLayer(kind: .lower, path: path, radius: 0.01, strength: 1)
+        var expected = [Bool](repeating: false, count: n*n)
+        for z in 63...64 { for x in 63...64 { expected[z*n+x] = true } }
+        var cache = TerrainPreviewCache()
+        project.brushes = [protect, lower]
+        let locked = try cache.prepare(project, size: n).0
+        #expect(locked.protected == expected && locked.height == flat)
+        project.brushes = [lower]
+        let unlocked = try cache.prepare(project, size: n).0
+        #expect(cache.reused.restored == 2 && !unlocked.protected.contains(true))
+        #expect(unlocked.height.last == 474)
+        project.brushes = [protect, lower]
+        let reopened = try Project.read(project.encoded())
+        let restored = try cache.prepare(reopened, size: n).0
+        #expect(restored.protected == expected && restored.height == flat)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Engine.export(reopened, to: folder)
+        let mask = try Data(contentsOf: folder.appendingPathComponent("protected.u8"))
+        let heights = try Data(contentsOf: folder.appendingPathComponent("height.u16"))
+        #expect(mask == Data(expected.map { $0 ? 255 : 0 }) && heights == TerrainWriter.binary(flat))
     }
 
     @Test func fractionalAnchorsPreserveUnmarkedLayersAndMixedProjectReplay() throws {

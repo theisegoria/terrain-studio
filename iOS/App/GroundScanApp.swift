@@ -1,34 +1,35 @@
 import SwiftUI
 import Observation
 import CompanionFormat
+import CompanionLink
 
 /// Capture options the Settings screen edits. Stored in UserDefaults.
 @MainActor
 @Observable
 final class ScanSettings {
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
 
-    var percentile: Double { didSet { defaults.set(percentile, forKey: "percentile") } }
-    var maximumDistanceM: Double { didSet { defaults.set(maximumDistanceM, forKey: "maximumDistanceM") } }
-    var includeMediumConfidence: Bool { didSet { defaults.set(includeMediumConfidence, forKey: "includeMedium") } }
-    var recordColour: Bool { didSet { defaults.set(recordColour, forKey: "recordColour") } }
-    var fieldSide: Int { didSet { defaults.set(fieldSide, forKey: "fieldSide") } }
-    var patchSide: Int { didSet { defaults.set(patchSide, forKey: "patchSide") } }
+    var percentile: Double { didSet { defaults?.set(percentile, forKey: "percentile") } }
+    var maximumDistanceM: Double { didSet { defaults?.set(maximumDistanceM, forKey: "maximumDistanceM") } }
+    var includeMediumConfidence: Bool { didSet { defaults?.set(includeMediumConfidence, forKey: "includeMedium") } }
+    var recordColour: Bool { didSet { defaults?.set(recordColour, forKey: "recordColour") } }
+    var fieldSide: Int { didSet { defaults?.set(fieldSide, forKey: "fieldSide") } }
+    var patchSide: Int { didSet { defaults?.set(patchSide, forKey: "patchSide") } }
 
     static let patchCellM = 0.02
     static let patchSides = [65, 129, 257]
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
-        let saved = defaults.double(forKey: "percentile")
+        let saved = defaults?.double(forKey: "percentile") ?? 0
         percentile = (0.05...0.5).contains(saved) ? saved : 0.20
-        let distance = defaults.double(forKey: "maximumDistanceM")
+        let distance = defaults?.double(forKey: "maximumDistanceM") ?? 0
         maximumDistanceM = (1...5).contains(distance) ? distance : 4
-        includeMediumConfidence = defaults.bool(forKey: "includeMedium")
-        recordColour = defaults.object(forKey: "recordColour") as? Bool ?? true
-        let field = defaults.integer(forKey: "fieldSide")
+        includeMediumConfidence = defaults?.bool(forKey: "includeMedium") ?? false
+        recordColour = defaults?.object(forKey: "recordColour") as? Bool ?? true
+        let field = defaults?.integer(forKey: "fieldSide") ?? 0
         fieldSide = GroundScan.fieldSides.contains(field) ? field : 65
-        let patch = defaults.integer(forKey: "patchSide")
+        let patch = defaults?.integer(forKey: "patchSide") ?? 0
         patchSide = Self.patchSides.contains(patch) ? patch : 129
     }
 
@@ -58,34 +59,44 @@ struct LaunchOptions {
             replayRate = rate
         }
     }
+
+    /// Only explicit tests get a fresh root. Normal sessions always keep
+    /// the same library across launches and app updates.
+    func libraryRoot(documents: URL) -> URL {
+        guard resetStore else { return documents }
+        return FileManager.default.temporaryDirectory.appendingPathComponent("GroundTest-" + UUID().uuidString, isDirectory: true)
+    }
+
+    @MainActor func settings(defaults: UserDefaults = .standard) -> ScanSettings {
+        ScanSettings(defaults: resetStore ? nil : defaults)
+    }
 }
 
 @main
 struct GroundScanApp: App {
-    @State private var link = PhoneLink()
+    @State private var link: PhoneLink
     @State private var store: ScanStore
-    @State private var resetting: Bool
-    @State private var settings = ScanSettings()
+    @State private var settings: ScanSettings
+    @State private var finishedTestIntro = false
     @AppStorage("firstRunDone") private var firstRunDone = false
-    private let launch = LaunchOptions()
+    private let launch: LaunchOptions
 
     init() {
-        let store = ScanStore(root: ScanStore.documents)
-        _resetting = State(initialValue: launch.resetStore)
-        if launch.resetFirstRun { UserDefaults.standard.removeObject(forKey: "firstRunDone") }
-        _store = State(initialValue: store)
+        let process = ProcessInfo.processInfo
+        let testing = process.environment["XCTestConfigurationFilePath"] != nil || process.environment["XCTestBundlePath"] != nil
+        let options = LaunchOptions(arguments: process.arguments + (testing ? ["-resetStore"] : []))
+        launch = options
+        _store = State(initialValue: ScanStore(root: options.libraryRoot(documents: ScanStore.documents)))
+        _settings = State(initialValue: options.settings())
+        _link = State(initialValue: options.resetStore ? PhoneLink(store: MemorySecretStore()) : PhoneLink())
     }
+
+    private var temporaryIntro: Bool { launch.resetFirstRun || launch.resetStore }
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if resetting {
-                    ProgressView("Preparing the library…")
-                        .task {
-                            await store.deleteAll()
-                            resetting = false
-                        }
-                } else if firstRunDone || launch.skipFirstRun {
+                if launch.skipFirstRun || (temporaryIntro ? finishedTestIntro : firstRunDone) {
                     TabView {
                         Tab("Scan", systemImage: "viewfinder") {
                             NavigationStack { ModeView(replayRate: launch.replayRate) }
@@ -98,7 +109,10 @@ struct GroundScanApp: App {
                         }
                     }
                 } else {
-                    FirstRunView { firstRunDone = true }
+                    FirstRunView {
+                        if temporaryIntro { finishedTestIntro = true }
+                        else { firstRunDone = true }
+                    }
                 }
             }
             .environment(link)

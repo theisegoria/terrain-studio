@@ -99,7 +99,8 @@ public struct TerrainStroke: Sendable {
 /// on a lake edits the underlying map at that point on the water plane.
 public struct TerrainPickingGrid: Sendable {
     public static let span: Float = 2.15
-    let cells: Int
+    /// Number of visible cells along either axis, excluding the shared outer vertex.
+    public let cells: Int
     let points: [SIMD3<Float>]
     public var vertexCount: Int { 6*cells*cells }
 

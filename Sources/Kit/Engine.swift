@@ -173,9 +173,12 @@ public enum Engine {
                     return V(0.09, 0.53, 0.76)
                 }
                 if h > 0.79 { return V(0.84,0.87,0.88) }
-                let next = min(map.height.count - 1,i + 1)
-                let below = min(map.height.count - 1,i + n)
-                let rise = max(abs(Int(map.height[next])-Int(map.height[i])),abs(Int(map.height[below])-Int(map.height[i])))
+                // The brush map includes the last row and column. Take a
+                // backward difference there, never a step into another row
+                // or a jump along the southern edge to the final sample.
+                let across = i % n == n-1 ? i-1 : i+1
+                let along = i >= map.height.count-n ? i-n : i+n
+                let rise = max(abs(Int(map.height[across])-Int(map.height[i])),abs(Int(map.height[along])-Int(map.height[i])))
                 if rise > 150 { return V(0.44,0.40,0.35) + V(repeating:h * 0.28) }
                 if moisture > 0.55 { return V(0.73,0.57,0.34) }
                 return V(0.21,0.38,0.12) + V(0.34,0.24,0.17) * h

@@ -91,7 +91,7 @@ struct SurfacePad: View {
         }
         guard center != nil || !path.isEmpty else { return nil }
         return BrushFootprint(vertexCount:grid.vertexCount,center:drag?.stroke.stopped == true ? nil : center,
-                              radius:drag?.radius ?? radius,path:path)
+                              radius:BrushLayer.effectiveRadius(drag?.radius ?? radius, cells:grid.cells),path:path)
     }
 
     private func input(_ event: SurfacePointer.Event, size: CGSize) {
@@ -215,7 +215,10 @@ struct TerrainPad: View {
 
     private var trail: some View {
         let path = drag?.layer.path ?? []
-        let width = drag?.layer.radius ?? radius
+        // Map decimation retains at least 128 cells on larger solves. Only
+        // the 64-cell grid can enlarge a valid brush radius.
+        let cells = Int(Double(colors.count).squareRoot()) - 1
+        let width = BrushLayer.effectiveRadius(drag?.layer.radius ?? radius, cells:cells)
         let pointer = ready ? cursor : nil
         return Canvas { context,size in
             let r = width * size.width
