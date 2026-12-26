@@ -240,6 +240,7 @@ struct WaterSheet: View {
                 select(cell(point.x),cell(point.y))
             }
             .accessibilityLabel("Water and protected areas")
+            .help("Each pixel shows the deepest water outside exclusions. The readout is for the selected cell.")
             Text("Blue water · amber exclusion · green support · red cut")
                 .font(.caption).foregroundStyle(.secondary)
             sourceControls(frame)
@@ -392,6 +393,14 @@ struct WaterSheet: View {
             default: saves.changed()
             }
             if next.ledger.ticks >= 120 { running = false }
+            // Selection and rate markers are drawn above the image. Moving
+            // them does not require packing the same pixels again.
+            if preview != nil {
+                switch action {
+                case .select, .rates, .clearRates: return
+                default: break
+                }
+            }
             var bytes = [UInt8]()
             bytes.reserveCapacity(next.colors.count*4)
             for c in next.colors {

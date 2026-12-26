@@ -149,6 +149,9 @@ public final class WaterSession {
     private var displaced = 0
     private var initialCount = 0
     private var support = [Int:[Double]]()
+    // Only the interactive map needs the reduced image. CLI runs and session
+    // exports keep using the full-resolution state without allocating a preview.
+    private var overview: Overview?
 
     public static let sessionExtension = "terrainsession"
     private static let magic = Data("TERRSESS".utf8)
@@ -377,6 +380,7 @@ public final class WaterSession {
         for tolerance in support[i] ?? [] where old <= tolerance && new > tolerance { displaced += 1 }
         excavated += UInt64(cut)*10
         digs += 1
+        overview?.cut(self, at: i)
         return Int(cut)
     }
 
@@ -427,6 +431,7 @@ public final class WaterSession {
         guard hydro_water_level_pools(&state,ground,&result) == 1 else {
             throw StudioError("The water state cannot be leveled.")
         }
+        overview?.refreshAll()
         _ = try ledger()
         let report = PoolLevelReport(result)
         leveling = report
@@ -447,6 +452,7 @@ public final class WaterSession {
         guard hydro_water_settle(&state,ground,limit,&result) == 1 else {
             throw StudioError("The water state cannot be settled.")
         }
+        overview?.refreshAll()
         _ = try ledger()
         let report = WaterSettlingReport(result,limit:limit)
         leveling = nil
@@ -460,6 +466,9 @@ public final class WaterSession {
         guard hydro_water_step(&state,ground,hydro_water_auto()) != 0 else {
             throw StudioError("Water exceeds 65.535 m. Reduce the water supply or stop earlier.")
         }
+        // The solver marks every cell whose depth changed, including cells
+        // that dried out. Accumulate bounds until the next displayed frame.
+        overview?.refresh(state.active)
         leveling = nil
         settling = nil
         _ = try ledger()
@@ -478,25 +487,99 @@ public final class WaterSession {
             cellRates:cellRates.isEmpty ? nil : cellRates)
     }
 
-    public func frame(x: Int,z: Int) throws -> WaterFrame {
-        let selected = try index(x,z), n = source.n, step = max(1,(n-1)/128), count = (n-1)/step+1
-        let colors: [SIMD3<Float>] = (0..<(count*count)).map { position in
-            let i = (position/count)*step*n+(position%count)*step
-            if blocked[i] { return SIMD3(0.81,0.52,0.21) }
-            if state.depth[i] > 0 {
-                let f = min(1,Float(state.depth[i])/200)
-                return SIMD3(0.08,0.64-0.32*f,0.89-0.16*f)
+    /// The sheet draws an unfiltered image and positions the cursor at x/(n-1).
+    /// Partition the source at those same pixel edges, including both endpoints.
+    /// Keep static features separate so a receding pool reveals the current cuts.
+    private final class Overview {
+        let n, side: Int
+        private let edges: [Int]
+        private var dry, image: [SIMD3<Float>]
+        private var dirty = hydro_water_auto()
+
+        init(_ session: WaterSession) {
+            let n = session.source.n, side = min(n,129), step = (n-1)/(side-1)
+            self.n = n
+            self.side = side
+            edges = (0..<side).map { ($0*(n-1)+side-1)/side } + [n]
+            dry = (0..<(side*side)).map { pixel in
+                let i = ((pixel/side)*n+pixel%side)*step
+                let f = Float(session.ground[i])/(Float(session.source.relief)*100)
+                return SIMD3<Float>(0.15,0.19,0.2)+SIMD3(repeating:f*0.32)
             }
-            let drop = Double(source.height[i]-ground[i])/100
-            if support[i]?.contains(where:{ drop <= $0 }) == true { return SIMD3(0.43,0.79,0.35) }
-            if drop > 0 { return SIMD3(0.85,0.44,0.35) }
-            let f = Float(ground[i])/(Float(source.relief)*100)
-            return SIMD3(0.15,0.19,0.2)+SIMD3(repeating:f*0.32)
+            image = []
+            for i in session.support.keys where supported(session, at:i) {
+                dry[pixel(i)] = SIMD3(0.43,0.79,0.35)
+            }
+            for i in session.blocked.indices where session.blocked[i] {
+                dry[pixel(i)] = SIMD3(0.81,0.52,0.21)
+            }
+            if session.digs > 0 {
+                for i in session.ground.indices where session.ground[i] < session.source.height[i] {
+                    cut(session, at:i)
+                }
+            }
+            image = dry
+            refreshAll()
         }
-        return WaterFrame(ledger:try ledger(),leveling:leveling,settling:settling,width:n,displayWidth:count,elevationCM:ground[selected],
+
+        private func bin(_ x: Int) -> Int { min(side-1,x*side/(n-1)) }
+        private func pixel(_ i: Int) -> Int { bin(i/n)*side+bin(i%n) }
+        private func supported(_ session: WaterSession, at i: Int) -> Bool {
+            let drop = Double(session.source.height[i]-session.ground[i])/100
+            return session.support[i]?.contains(where: { drop <= $0 }) == true
+        }
+
+        func cut(_ session: WaterSession, at i: Int) {
+            let p = pixel(i)
+            if !supported(session, at:i) { dry[p] = SIMD3(0.85,0.44,0.35) }
+            hydro_mark(&dirty,Int32(p%side),Int32(p/side))
+        }
+
+        func refreshAll() {
+            dirty = hydro_region(x0:0,z0:0,x1:Int32(side),z1:Int32(side))
+        }
+
+        func refresh(_ region: hydro_region) {
+            guard region.x1 > region.x0, region.z1 > region.z0 else { return }
+            hydro_mark(&dirty,Int32(bin(Int(region.x0))),Int32(bin(Int(region.z0))))
+            hydro_mark(&dirty,Int32(bin(Int(region.x1)-1)),Int32(bin(Int(region.z1)-1)))
+        }
+
+        func colors(_ session: WaterSession) -> [SIMD3<Float>] {
+            guard dirty.x1 > dirty.x0 else { return image }
+            let depth = UnsafeBufferPointer(start:session.state.depth,count:n*n)
+            let blocked = session.blocked
+            for z in Int(dirty.z0)..<Int(dirty.z1) {
+                for x in Int(dirty.x0)..<Int(dirty.x1) {
+                    let p = z*side+x
+                    var deepest: UInt16 = 0
+                    for row in edges[z]..<edges[z+1] {
+                        let start = row*n
+                        for i in (start+edges[x])..<(start+edges[x+1]) where depth[i] > deepest && !blocked[i] {
+                            deepest = depth[i]
+                        }
+                    }
+                    if deepest > 0 {
+                        let f = min(1,Float(deepest)/200)
+                        image[p] = SIMD3(0.08,0.64-0.32*f,0.89-0.16*f)
+                    } else {
+                        image[p] = dry[p]
+                    }
+                }
+            }
+            dirty = hydro_water_auto()
+            return image
+        }
+    }
+
+    public func frame(x: Int,z: Int) throws -> WaterFrame {
+        let selected = try index(x,z)
+        let map = overview ?? Overview(self)
+        overview = map
+        return WaterFrame(ledger:try ledger(),leveling:leveling,settling:settling,width:source.n,displayWidth:map.side,elevationCM:ground[selected],
             depthMM:state.depth[selected],blocked:blocked[selected],
             coordinate:source.gridReference?.coordinate(x:x,z:z,heightCM:ground[selected]),
-            place:source.gridReference?.place(x:Double(x),z:Double(z)),colors:colors)
+            place:source.gridReference?.place(x:Double(x),z:Double(z)),colors:map.colors(self))
     }
 
     public func export(to folder: URL, replacing: Bool = false) throws {

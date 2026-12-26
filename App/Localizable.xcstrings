@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Each pixel shows the deepest water outside exclusions. The readout is for the selected cell.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Each pixel shows the deepest water outside exclusions. The readout is for the selected cell."}},"ja":{"stringUnit":{"state":"translated","value":"各ピクセルには掘削禁止区域を除いた最大水深を表示します。数値は選択したセルの水深です。"}}}},
     "The manifest includes this map’s location.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The manifest includes this map’s location."}},"ja":{"stringUnit":{"state":"translated","value":"マニフェストにはこの地図の位置情報が含まれます。"}}}},
     "Check the heightmap size, scale and raw format in the maps manifest.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Check the heightmap size, scale and raw format in the maps manifest."}},"ja":{"stringUnit":{"state":"translated","value":"マップのマニフェストでハイトマップのサイズ、縮尺、RAW 形式を確認してください。"}}}},
     "The height sample does not match the exported scale.": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"The height sample does not match the exported scale."}},"ja":{"stringUnit":{"state":"translated","value":"高さのサンプルが書き出した縮尺と一致しません。"}}}},

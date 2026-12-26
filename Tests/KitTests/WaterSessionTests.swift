@@ -54,6 +54,69 @@ private func bowlSource() throws -> Project {
     #expect(throws:Error.self) { try GridReference(datumM:.infinity).validate() }
 }
 
+private func overviewWater(_ depth: UInt16) -> SIMD3<Float> {
+    let f = min(1,Float(depth)/200)
+    return SIMD3(0.08,0.64-0.32*f,0.89-0.16*f)
+}
+
+@Test func waterOverviewKeepsSingleCellPoolsAndCutsBetweenDisplaySamples() throws {
+    let n = 257
+    // Every odd/odd sample is a 10 cm cut in a slope rising 2 cm per row.
+    // Its lowest neighbour is the preceding row, leaving exactly 80 mm of
+    // water. A stride-two preview missed all 128 × 128 of these pools.
+    var heights = (0..<(n*n)).map { UInt16(1000 + 2*($0/n)) }
+    for z in stride(from:1,to:n,by:2) {
+        for x in stride(from:1,to:n,by:2) { heights[z*n+x] -= 10 }
+    }
+    var project = try Engine.importing(TerrainWriter.binary(heights),named:"pools.u16",into:Project())
+    project["catchment"] = 4
+    let session = try WaterSession(project:project,rainMM:0)
+    let initial = try session.saved()
+    let pools = try session.frame(x:255,z:255)
+    #expect(pools.displayWidth == 129 && pools.depthMM == 80)
+    #expect(pools.colors.count(where: { $0 == overviewWater(80) }) == 128*128)
+    #expect(pools.colors.first == overviewWater(80) && pools.colors.last == overviewWater(80))
+    // The corner shares a pixel with the last pool but its own readout stays dry.
+    let corner = try session.frame(x:256,z:256)
+    #expect(corner.depthMM == 0 && corner.colors.last == overviewWater(80))
+    #expect(try session.saved() == initial)
+
+    try session.dig(x:255,z:255,centimetres:1)
+    let cut = try session.frame(x:255,z:255)
+    #expect(cut.depthMM == 0 && cut.ledger.drainedWaterL == 80)
+    #expect(cut.colors.last == SIMD3<Float>(0.85,0.44,0.35))
+    #expect(pools.colors.last == overviewWater(80)) // A published frame remains immutable.
+    let resumed = try WaterSession(project:project,resuming:session.saved())
+    let same = try resumed.frame(x:255,z:255).colors == cut.colors
+    #expect(same)
+}
+
+@Test func waterOverviewRefreshesActiveCellsAcrossSkippedFrames() throws {
+    let n = 257
+    let heights = (0..<(n*n)).map { UInt16(1000 + 2*($0/n)) }
+    var project = try Engine.importing(TerrainWriter.binary(heights),named:"slope.u16",into:Project())
+    project["catchment"] = 4
+    let session = try WaterSession(project:project,rainMM:0)
+    var source = WaterCellRates(x:255,z:256)
+    source.inflowMM = 90
+    try session.setCellRates([source])
+    let before = try session.frame(x:255,z:256)
+    #expect(before.ledger.waterL == 0)
+    try session.step()
+    let first = try session.frame(x:255,z:256)
+    #expect(first.depthMM == 90 && first.colors.last == overviewWater(90))
+    try session.dig(x:255,z:256,centimetres:3)
+    let dry = try session.frame(x:255,z:256)
+    #expect(dry.colors.last == SIMD3<Float>(0.85,0.44,0.35))
+    for _ in 0..<6 { try session.step() }
+    let later = try session.frame(x:255,z:256)
+    let resumed = try WaterSession(project:project,resuming:session.saved())
+    let fresh = try resumed.frame(x:255,z:256)
+    let equal = later.colors == fresh.colors
+    #expect(equal && later.colors.last != dry.colors.last)
+    #expect(later.ledger == fresh.ledger && later.depthMM == fresh.depthMM)
+}
+
 @Test func liveDigsObserveProtectionVolumeAndCumulativeSupport() throws {
     let p = try bowlSource()
     let s = try WaterSession(project:p,rainMM:1)
@@ -67,6 +130,8 @@ private func bowlSource() throws -> Project {
     #expect(try s.ledger() == original)
     let bowl = try s.frame(x:20,z:20)
     #expect(bowl.depthMM == 2000 && bowl.coordinate == SIMD3(600020,-102,6099980))
+    #expect(bowl.colors[20*65+20] == overviewWater(2000))
+    #expect(bowl.colors[8*65+8] == SIMD3<Float>(0.81,0.52,0.21))
     let soil = s.soil[20*65+20]
     #expect(try s.dig(x:20,z:20,centimetres:100) == 100)
     #expect(s.soil[20*65+20] == soil-100)
@@ -156,6 +221,7 @@ private func bowlSource() throws -> Project {
     #expect(result.leveled == 1 && result.changedCells == 4 && result.movedLitres == 3)
     #expect(result.spreadBeforeMM == 4 && result.spreadAfterMM == 0)
     #expect(try channel() == [46,46,46,46,56])
+    #expect(try session.frame(x:33,z:32).colors[32*65+33] == overviewWater(46))
     #expect(try session.frame(x:33,z:32).leveling == result)
     #expect(try session.ledger() == ledger)
     let balanced = try session.saved()
@@ -199,6 +265,7 @@ private func bowlSource() throws -> Project {
     #expect(result.edgeLitres > 0 && result.blockedEdges == 0)
     let after = try session.frame(x:34,z:32)
     #expect(after.depthMM == 56 && after.settling == result && after.leveling == nil)
+    #expect(after.colors[32*65+34] == overviewWater(56))
     #expect(try session.ledger() == before && before.ticks == 0)
     let channel = try (30...34).map { try session.frame(x:$0,z:32).depthMM }
     #expect(channel == [46,46,46,46,56])

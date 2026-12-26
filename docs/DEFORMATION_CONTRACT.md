@@ -160,6 +160,8 @@ The lower total error comes with local regressions. A terraced pool can leave 1 
 
 In **Hydrology solve → Dig and flow**, set the uniform rain and choose **Reset**. Select the sample with the map or X and Z controls. Choose **Cell rates…**, set the desired amounts and choose **Apply**. Purple dots mark edited cells. **Local rates** lists their coordinates, including on a downsampled preview. **Clear** restores the selected cell to uniform rain. **Clear cell rates** removes all overrides. Rates are fixed once the first tick starts. **Reset** clears the water changes and digs, retains the configured rates and unlocks editing. Save the session before resetting if you need to continue it.
 
+The overview is at most 129 × 129 pixels. On larger grids, each pixel shows the deepest water among cells you can dig. In dry areas a cut without surviving support takes priority over an exclusion, then a surviving support point, then the terrain. The elevation, depth and permission to dig always refer to the exact selected cell. A dry cell can share a blue pixel with a narrow pool.
+
 Each option takes `x,z,mm`. Coordinates are zero-based samples from the north-west corner. Amounts are whole millimetres per 50 ms tick. Over a one-square-metre cell, 1 mm is 1 L.
 
 | Flag | Range | Effect |
