@@ -1,0 +1,25 @@
+name: Headless smoke (manual)
+
+# Opt-in until the runner and full test coverage have been verified.
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  headless-smoke:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; pin matches the existing checked-in workflow
+        with:
+          persist-credentials: false
+      - name: Run focused validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          swift test --no-parallel -j 2 --filter 'versionAgreesInTheAppAndProject|versionIsRecordedInNewHistories' 2>&1 | tee "$RUNNER_TEMP/headless-test.log"
+          # A filter that matches nothing must not produce a green check.
+          grep -Eq 'Test run with [1-9][0-9]* test(s)?|Executed [1-9][0-9]* tests?, with 0 failures' "$RUNNER_TEMP/headless-test.log"
