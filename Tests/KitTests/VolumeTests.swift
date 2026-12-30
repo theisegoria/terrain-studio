@@ -369,7 +369,7 @@ private func checkTerrainSurface(_ surface: VolumeMesh,span: Float) throws {
         #expect(field.sample(centre &+ [0,7,0]).inside)
     }
     let mesh = try VolumeMesh.build(field)
-    #expect(field.bricks.count == 153 && mesh.positions.count == 137_599 && mesh.count == 273_572)
+    #expect(field.bricks.count == 153 && mesh.positions.count == 137_597 && mesh.count == 273_568)
     try checkTerrainSurface(mesh,span:256)
 }
 

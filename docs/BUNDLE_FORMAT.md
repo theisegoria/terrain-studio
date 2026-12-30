@@ -109,8 +109,10 @@ Run `swift test -j 2 --filter volume` for signed distances, seeded displacement,
 
 | River valley example | Bricks | Vertices | Triangles | Paired edges | Pinched vertices before → after |
 |---|---:|---:|---:|---:|---:|
-| [Caves](../Examples/Caves.json), surface nets | 37 | 133,755 | 265,876 | 397,996 | 76 → 0 |
-| [ThreeCaves](../Examples/ThreeCaves.json), dual contouring | 153 | 137,599 | 273,572 | 409,540 | 102 → 0 |
+| [Caves](../Examples/Caves.json), surface nets | 37 | 133,753 | 265,872 | 397,990 | 76 → 0 |
+| [ThreeCaves](../Examples/ThreeCaves.json), dual contouring | 153 | 137,597 | 273,568 | 409,534 | 102 → 0 |
+
+The sizes are from the exact drainage rule of December 25, 2026. The pinched vertices were counted before it, on meshes with two more vertices.
 
 Both exported glTF files had 1,636 open map perimeter edges, opposite winding on every paired edge, no degenerate triangles and no duplicate vertex positions. The signed sample and material files were byte-identical to the earlier exports. Both earlier archives also passed exact replay with the updated CLI. The audit checks mesh connectivity. It cannot rule out intersections between unrelated triangles.
 

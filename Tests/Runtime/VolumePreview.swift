@@ -180,7 +180,7 @@ extension Renderer {
             let duration = msSince(t)
             print("volumePreviewMS=\(pretty(duration)) complete Export-equivalent solve, sparse field, surface extraction, colours, preview mesh and metrics")
             print(preview.metrics.map { $0.0+"="+$0.1 }.joined(separator:" "))
-            let expected = name == "Caves" ? 265876 : 273572
+            let expected = name == "Caves" ? 265872 : 273568
             try requireOK(preview.mesh.vertices.count == expected*3,"Unexpected cave geometry.")
             try Renderer().probe(preview)
         } catch {

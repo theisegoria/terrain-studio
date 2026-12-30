@@ -8,8 +8,9 @@ import Testing
         let p = Project()
         let map = try Landscape(p,size:257)
         let hash = map.height.withUnsafeBytes { SHA256.hash(data:Data($0)) }
+        // Changed once, when drainage began to compare exact slopes (365b051). See docs/Engine.md.
         #expect(hash.map { String(format:"%02x",$0) }.joined() ==
-                "403aa4c85cc1389f7064f35b2be11939ac182a5bff9de67e43ccd70088ca731a")
+                "ce075eab24a51f4847939665df759be144f1a01c74dff6315cc23c4fe9168400")
         let json = String(decoding: try p.encoded(),as:UTF8.self)
         #expect(!json.contains("landform") && !json.contains("featureScale") && !json.contains("warp"))
         #expect(Engine.supportsNeuralPreview(p))
