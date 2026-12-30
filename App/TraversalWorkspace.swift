@@ -114,9 +114,11 @@ private actor TraversalWorker {
     }
 }
 
-struct TraversalWorkspace: View {
+struct TraversalWorkspace<Tools: View>: View {
     let project: Project
     @Binding var inspector: Bool
+    /// The editor's other toolbar buttons, which follow the main action.
+    @ViewBuilder let tools: Tools
     @SceneStorage("traversalGrade") private var grade = 35
     @SceneStorage("traversalDepth") private var depth = 450
     @State private var layer = TraversalLayer.overview
@@ -178,11 +180,15 @@ struct TraversalWorkspace: View {
                 .inspectorColumnWidth(min:224,ideal:252,max:340)
         }
         .toolbar {
-            Button("Export maps…",systemImage:"square.and.arrow.up") {
-                if let current { save(current) }
+            ToolbarItemGroup(placement:.primaryAction) {
+                Button("Export maps…",systemImage:"square.and.arrow.up") {
+                    if let current { save(current) }
+                }
+                .labelStyle(.titleAndIcon)
+                .primaryStudioAction().keyboardShortcut(.studioExport)
+                .disabled(current == nil || exporting)
+                tools
             }
-            .primaryStudioAction().keyboardShortcut(.studioExport)
-            .disabled(current == nil || exporting)
         }
         .onChange(of:project) { selected = nil }
         .task(id:input) {

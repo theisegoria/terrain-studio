@@ -73,7 +73,7 @@ struct Editor: View {
                 .navigationSplitViewColumnWidth(min:165,ideal:190,max:260)
         } detail: {
             if selected == .traversal {
-                TraversalWorkspace(project:document.project,inspector:$inspector)
+                TraversalWorkspace(project:document.project,inspector:$inspector) { commonTools }
             } else {
                 terrainWorkspace
             }
@@ -96,27 +96,18 @@ struct Editor: View {
         }
         .onChange(of:hasVolume) { if hasVolume { showVolume = true } }
         .toolbar {
-            GameLinkButton(document:document)
-            StudioHistoryButton(document:document)
-            if document.project.input == nil && selected != .traversal {
-                Button("Landforms…",systemImage:"mountain.2") { choosingLandform = true }
-                    .keyboardShortcut("g",modifiers:[.option,.command])
-            }
-            Button("Import",systemImage:"square.and.arrow.down") { importing = true }
-                .keyboardShortcut("i",modifiers:[.command,.shift])
+            // Traversal has its own main action, so it puts the other buttons after that itself.
             if selected != .traversal {
-                Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }
-                    .keyboardShortcut("0",modifiers:.command)
-            }
-            Button("Apply at coordinates…",systemImage:"scope") { numeric = true }
-                .keyboardShortcut("p",modifiers:[.command,.option])
-            Button("Inspector",systemImage:"sidebar.right") { inspector.toggle() }
-            if selected != .traversal {
-                Button("Export",systemImage:"square.and.arrow.up",action:save)
-                    .primaryStudioAction().keyboardShortcut(.studioExport)
-                    .disabled(exporting || failure != nil || preview == nil)
+                ToolbarItemGroup(placement:.primaryAction) {
+                    Button("Export",systemImage:"square.and.arrow.up",action:save)
+                        .labelStyle(.titleAndIcon)
+                        .primaryStudioAction().keyboardShortcut(.studioExport)
+                        .disabled(exporting || failure != nil || preview == nil)
+                    commonTools
+                }
             }
         }
+        .background { moreItems.hidden() }
         .sheet(isPresented:$choosingLandform) {
             LandformGallery(project:document.project) { result in
                 document.change(result,undo:undo,name:String(localized:"Change landform"))
@@ -139,6 +130,30 @@ struct Editor: View {
         .tint(Theme.accent)
     }
 
+    @ViewBuilder private var commonTools: some View {
+        StudioHistoryButton(document:document)
+        GameLinkButton(document:document)
+        Menu("More",systemImage:"ellipsis.circle") { moreItems }
+        Button("Inspector",systemImage:"sidebar.right") { inspector.toggle() }
+    }
+
+    /// What the More menu holds. SwiftUI finds no shortcut in a toolbar menu that is closed, so it is in the window too, out of sight.
+    @ViewBuilder private var moreItems: some View {
+        Button("Import",systemImage:"square.and.arrow.down") { importing = true }
+            .keyboardShortcut("i",modifiers:[.command,.shift])
+        if document.project.input == nil && selected != .traversal {
+            Button("Landforms…",systemImage:"mountain.2") { choosingLandform = true }
+                .keyboardShortcut("g",modifiers:[.option,.command])
+        }
+        Button("Apply at coordinates…",systemImage:"scope") { numeric = true }
+            .keyboardShortcut("p",modifiers:[.command,.option])
+        if selected != .traversal {
+            Divider()
+            Button("Reset camera",systemImage:"viewfinder") { camera = Camera() }
+                .keyboardShortcut("0",modifiers:.command)
+        }
+    }
+
     private var terrainWorkspace: some View {
         VStack(spacing:0) {
             toolbarRow
@@ -155,7 +170,7 @@ struct Editor: View {
             Controls(document:document,selected:selected ?? .hydraulic,painting:$painting,brush:$brush,
                      radius:$radius,strength:$strength,overlays:$overlays,learned:$learned,numeric:$numeric,
                      placement:preview == nil || busy || mode == 6 ? nil : PlacementSummary(previewCache.scatter))
-                .inspectorColumnWidth(min:210,ideal:230,max:340)
+                .inspectorColumnWidth(min:230,ideal:230,max:340)
         }
         .task(id: request) { await refresh(request) }
     }
