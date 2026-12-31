@@ -8,7 +8,8 @@ Make eroded terrain with rivers, lakes, caves and plants on your Mac, then expor
 
 ## Get it
 
-There is no download yet. The first one will be version 0.2.0, on this repository's Releases page. Until then, [build it from source](#build-from-source).
+Check [Releases](https://github.com/theisegoria/terrain-studio/releases) for Mac downloads or [build from source](#build-from-source).
+If you have a disk image, drag Terrain Studio to Applications and copy the Examples folder somewhere writable.
 
 You need a Mac with Apple silicon and macOS 27. The app works offline and has no account.
 

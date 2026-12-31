@@ -8,7 +8,9 @@
 
 ## 入手方法
 
-ダウンロード版はまだありません。最初の版は0.2.0で、このリポジトリのReleasesページで公開する予定です。それまではXcode 27でソースからビルドしてください。
+Mac用の配布状況は[リリースページ](https://github.com/theisegoria/terrain-studio/releases)で確認できます。
+ディスクイメージをお持ちの場合は、Terrain Studioを「アプリケーション」にドラッグし、Examplesフォルダを書き込み可能な場所にコピーしてください。
+ソースからビルドするにはXcode 27を使います。
 
 ```sh
 git clone https://github.com/theisegoria/terrain-studio.git
